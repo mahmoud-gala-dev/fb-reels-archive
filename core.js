@@ -367,6 +367,10 @@
     const raw = String(hash == null ? '' : hash).replace(/^#/, '');
     const m = raw.match(/^\/watch\/([A-Za-z0-9_-]+)/);
     if (m) return { view: 'watch', id: m[1] };
+    if (/^\/add(\?|$)/.test(raw)) {
+      const q = raw.split('?')[1] || '';
+      return { view: 'add', id: '', q: q };
+    }
     if (/^\/search(\?|$)/.test(raw)) {
       const q = raw.split('?')[1] || '';
       return { view: 'search', id: '', q: q };
@@ -762,8 +766,10 @@
     if (!initials) initials = '؟';
     let h = 0;
     for (const ch of Array.from(raw || '?')) h = (h * 31 + ch.codePointAt(0)) % 100003;
-    return { initials: Array.from(initials).slice(0, 2).join(''), color: TAG_PALETTE[h % TAG_PALETTE.length], hue: h % 360 };
+    return { initials: Array.from(initials).slice(0, 2).join(''), color: TAG_PALETTE[h % TAG_PALETTE.length], hue: h % 360, variant: Math.floor(h / 7) % 3 === 0 ? 1 : 0 };
   }
+
+  let LOCALE = 'ar-EG';
 
   /** وقت نسبي بالعربي: دلوقتي / من 5 دقيقة / امبارح / من 3 أيام / التاريخ */
   function relativeTime(iso, nowIso) {
@@ -778,6 +784,17 @@
       return n + ' ' + many;
     };
     const mins = Math.floor(diff / 60000);
+    if (/^en/i.test(LOCALE)) {
+      const en = (n, word) => n + ' ' + word + (n === 1 ? '' : 's') + ' ago';
+      if (mins < 1) return 'just now';
+      if (mins < 60) return en(mins, 'minute');
+      const h = Math.floor(mins / 60);
+      if (h < 24) return en(h, 'hour');
+      const dd = Math.floor(h / 24);
+      if (dd === 1) return 'yesterday';
+      if (dd < 7) return en(dd, 'day');
+      return formatDate(iso);
+    }
     if (mins < 1) return 'دلوقتي';
     if (mins < 60) return 'من ' + plural(mins, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة');
     const hours = Math.floor(mins / 60);
@@ -788,11 +805,17 @@
     return formatDate(iso);
   }
 
+  /** لغة تنسيق التواريخ والأرقام — 'ar-EG' أو 'en-GB' */
+  function setLocale(next) {
+    LOCALE = /^en/i.test(String(next || '')) ? 'en-GB' : 'ar-EG';
+    return LOCALE;
+  }
+
   function formatDate(iso, locale) {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
     try {
-      return new Intl.DateTimeFormat(locale || 'ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+      return new Intl.DateTimeFormat(locale || LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
     } catch (e) {
       return d.toISOString().slice(0, 10);
     }
@@ -862,6 +885,7 @@
     parseBulkLines,
     stepId,
     formatDate,
+    setLocale,
     toMarkdown,
     toLinkList,
     normArabic,
