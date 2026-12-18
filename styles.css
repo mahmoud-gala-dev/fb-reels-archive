@@ -1300,3 +1300,132 @@ main { max-width: 1440px; padding: 20px clamp(14px, 2.6vw, 40px) 44px; }
   .site-footer { padding: 22px 14px 14px; }
   .foot-base { flex-direction: column; align-items: flex-start; }
 }
+
+/* ============================================================
+   v12 — مساحة أنفس حول المحتوى + صفحة بحث + أدوات المشغل
+   ============================================================ */
+:root { --gutter: clamp(18px, 3.4vw, 56px); }
+main { padding: 24px var(--gutter) 48px; }
+.os-titlebar { padding-inline: var(--gutter); }
+.os-statusbar { padding-inline: var(--gutter); }
+.site-footer { padding: 34px var(--gutter) 18px; }
+.foot-grid, .foot-base { max-width: 1440px; }
+@media (max-width: 860px) {
+  :root { --gutter: 16px; }
+  main { padding: 16px var(--gutter) 36px; }
+  .rail { margin: 10px; }
+}
+@media (max-width: 560px) {
+  :root { --gutter: 14px; }
+  .grid, .grid[data-view="large"] { gap: 16px; }
+  .vcard-title { font-size: 15.5px; }
+  .vcard-comment { font-size: 13.5px; }
+}
+
+/* ===== أدوات المشغل ===== */
+.stage-tools {
+  position: absolute; inset-inline: 8px; bottom: 8px; z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 8px 10px; border-radius: 14px;
+  background: color-mix(in srgb, #05070c 78%, transparent);
+  border: 1px solid rgba(255, 255, 255, .12);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
+  color: #e8ecf4;
+}
+.st-rate { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.st-label { font-size: 11px; opacity: .7; margin-inline-end: 2px; }
+.st-chip {
+  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06);
+  color: #e8ecf4; font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 8px; cursor: pointer;
+}
+.st-chip:hover { background: rgba(255, 255, 255, .14); }
+.st-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.st-actions { display: flex; gap: 4px; margin-inline-start: auto; flex-wrap: wrap; }
+.st-btn {
+  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06);
+  color: #e8ecf4; font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
+}
+.st-btn:hover { background: rgba(255, 255, 255, .14); }
+.st-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 70%, transparent); border-color: var(--accent); }
+.st-hint { flex: 1 1 100%; margin: 0; font-size: 11px; color: #fbbf24; }
+.watch-stage.is-cinema {
+  position: fixed; inset: 0; z-index: 80; max-height: none; border-radius: 0; width: 100vw; height: 100dvh;
+}
+.watch-stage.is-cinema .stage-tools { inset-inline: 16px; bottom: 16px; }
+
+/* ===== صفحة البحث والفلترة ===== */
+.search-page { display: flex; flex-direction: column; gap: 18px; }
+.search-head h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.3px; }
+.search-head p { margin: 0 0 14px; font-size: 13px; }
+.search-big {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .5);
+}
+.search-big svg { color: var(--muted); flex: 0 0 auto; }
+.search-big input {
+  flex: 1 1 auto; border: 0; background: transparent; font-size: 16px; padding: 10px 0;
+}
+.search-big input:focus { outline: none; }
+.search-big:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+.search-facets {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;
+  padding: 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line);
+}
+.facet { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.facet h3 { margin: 0; font-size: 11px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.facet .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.facet .chip {
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text); font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 99px; cursor: pointer;
+}
+.facet .chip:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.facet .chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--text);
+}
+.facet-dates { display: flex; gap: 8px; }
+.facet-dates label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); flex: 1 1 0; }
+.facet-dates input { padding: 6px 8px; font-size: 12px; }
+.facet .check { font-size: 12.5px; }
+.search-resultbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+#searchResults { margin-top: 2px; }
+.btn.ghost.tiny { font-size: 11px; padding: 2px 8px; }
+
+/* ============================================================
+   v13 — تباعد أوسع بين المكونات (فورم، فلاتر، كروت)
+   ============================================================ */
+.composer { padding: 24px; gap: 20px; }
+.composer-head { gap: 12px; margin-bottom: 4px; }
+#addForm { gap: 18px 20px; }
+.field { gap: 9px; }
+.field label { font-size: 12.5px; }
+.taginput { padding: 8px 10px; gap: 8px; }
+.composer-actions { gap: 12px; margin-top: 6px; }
+.bulk-block { margin-top: 6px; padding-top: 14px; }
+.toolbar { gap: 14px; padding: 6px 0 2px; }
+.toolbar-right { gap: 12px; row-gap: 10px; }
+.toolbar-right .btn, .toolbar-right .select-wrap { margin-inline-start: 2px; }
+.chips { gap: 8px; }
+.search-hint { margin: 10px 0 4px; }
+.filter-note { margin: 8px 0 0; }
+.grid { gap: 26px; }
+.vcard-body { padding: 16px; gap: 12px; }
+.vcard-foot { padding-top: 12px; }
+.pager { margin-top: 26px; gap: 10px; }
+.side-block, .watch-side { gap: 16px; }
+.watch-grid { gap: 24px; }
+.comments { margin-top: 24px; padding: 18px; }
+.comment-list { gap: 12px; }
+.comment { padding: 12px 14px; }
+.comment-form { margin-top: 16px; }
+@media (max-width: 560px) {
+  .composer { padding: 18px; gap: 16px; }
+  #addForm { gap: 14px; }
+  .grid, .grid[data-view="large"] { gap: 18px; }
+  .vcard-body { padding: 14px; gap: 10px; }
+  .comments { padding: 14px; }
+}
