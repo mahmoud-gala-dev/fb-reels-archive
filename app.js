@@ -866,6 +866,21 @@
     return art;
   }
 
+  // عدادات الفوتر
+  function renderFooter() {
+    const footStats = document.getElementById('footStats');
+    if (!footStats) return;
+    const st = F.statsFor(state.entries, posters.size);
+    const tagCount = F.tagList(state.entries, state.tagMeta).length;
+    const commentCount = state.entries.reduce((n, e) => n + ((e.comments || []).length), 0);
+    footStats.innerHTML = '';
+    [['ريل', st.entries], ['تاج', tagCount], ['تعليق', commentCount], ['مفضلة', st.fav]].forEach(([label, n]) => {
+      const s = document.createElement('span');
+      s.textContent = label + ' ' + n;
+      footStats.appendChild(s);
+    });
+  }
+
   /* ===== طريقة العرض + قائمة السياق ===== */
   function currentViewMode() {
     const v = state.prefs && state.prefs.view;
@@ -954,6 +969,7 @@
     els.list.appendChild(frag);
     renderPager(paged);
     writeHashFilters();
+    renderFooter();
 
     const hasEntries = state.entries.length > 0;
     const filtered = hasEntries && paged.total === 0;
@@ -1940,6 +1956,36 @@
     els.watchDelete.addEventListener('click', () => deleteEntry(route.id));
     els.watchPrev.addEventListener('click', () => stepWatch(-1));
     els.watchNext.addEventListener('click', () => stepWatch(1));
+    renderFooter();
+    $$('.foot-link').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (b.dataset.footView) {
+          state.prefs.onlyFav = b.dataset.footView === 'fav';
+          filter.untagged = b.dataset.footView === 'untagged';
+          filter.tags = []; filter.source = ''; filter.query = ''; filter.page = 1;
+          if (els.search) els.search.value = '';
+          if (route.view === 'watch') navigateTo('#/'); else renderGrid();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        if (b.dataset.footSrc) {
+          filter.source = b.dataset.footSrc === 'other' ? '' : b.dataset.footSrc;
+          filter.page = 1;
+          if (b.dataset.footSrc === 'other') { filter.source = ''; filter.query = 'source:other'; }
+          if (route.view === 'watch') navigateTo('#/'); else renderGrid();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        if (b.dataset.footAdd) { if (els.addToggle) els.addToggle.click(); return; }
+        if (b.dataset.foot) {
+          const target = document.querySelector('[data-menu="' + b.dataset.foot + '"]');
+          if (target) target.click();
+        }
+      });
+    });
+    const footTheme = document.getElementById('footTheme');
+    if (footTheme && els.themeToggle) footTheme.addEventListener('click', () => els.themeToggle.click());
+
     $$('.view-btn').forEach((b) => {
       b.addEventListener('click', () => { setViewMode(b.dataset.view); renderGrid(); });
     });
