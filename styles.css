@@ -1840,3 +1840,6 @@ html[dir="ltr"] .watch-crumb { text-align: start; }
 .watch-top { gap: 12px; }
 .watch-crumb { max-width: min(46ch, 60%); font-size: 13px; color: var(--muted); }
 @media (max-width: 700px) { .watch-crumb { max-width: 60%; font-size: 12px; } }
+
+/* v63: سطر الحالة ميقصّرش بعنوان طويل */
+#statusLeft { display: block; min-width: 0; max-width: min(46ch, 52vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
