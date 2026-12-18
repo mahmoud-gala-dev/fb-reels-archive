@@ -67,6 +67,8 @@
     const p = new URLSearchParams();
     p.set('rel', '0');
     p.set('playsinline', '1');
+    p.set('enablejsapi', '1');
+    if (o.origin) p.set('origin', o.origin);
     if (o.autoplay !== false) p.set('autoplay', '1');
     return 'https://www.youtube-nocookie.com/embed/' + id + '?' + p.toString();
   }
@@ -190,7 +192,7 @@
     const o = opts || {};
     const info = normalizeUrl(entry && entry.url);
     if (!info.ok) return '';
-    if (info.isYouTube) return ytEmbed(info.id, { autoplay: o.autoplay !== false });
+    if (info.isYouTube) return ytEmbed(info.id, { autoplay: o.autoplay !== false, origin: o.origin });
     if (!info.isFacebook) return '';
     if (info.kind === 'other' || info.kind === 'photo' || info.kind === 'story') return '';
     const params = new URLSearchParams();
@@ -365,6 +367,10 @@
     const raw = String(hash == null ? '' : hash).replace(/^#/, '');
     const m = raw.match(/^\/watch\/([A-Za-z0-9_-]+)/);
     if (m) return { view: 'watch', id: m[1] };
+    if (/^\/search(\?|$)/.test(raw)) {
+      const q = raw.split('?')[1] || '';
+      return { view: 'search', id: '', q: q };
+    }
     return { view: 'grid', id: '' };
   }
 
