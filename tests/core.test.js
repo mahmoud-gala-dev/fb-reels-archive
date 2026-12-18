@@ -137,3 +137,21 @@ test('tagCounts: بيرتب التاجات حسب التكرار', () => {
   assert.equal(counts[0].tag, 'a');
   assert.equal(counts[0].count, 2);
 });
+
+test('parseMetaTags: بيطلع og tags ويفك الـentities', () => {
+  const html = `<html><head>
+    <meta property="og:title" content="عنوان &amp; حاجة">
+    <meta property="og:image" content="https://scontent.xx.fbcdn.net/a.jpg?x=1&amp;y=2">
+    <meta name="og:description" content="وصف&#39; بكلمة">
+    <meta property="og:image:secure_url" content="https://secure/x.jpg">
+  </head></html>`;
+  const og = F.parseMetaTags(html);
+  assert.equal(og.title, 'عنوان & حاجة');
+  assert.equal(og.image, 'https://secure/x.jpg');
+  assert.match(og.desc, /وصف/);
+});
+
+test('parseMetaTags: بيرجع فاضي لو مفيش og', () => {
+  assert.deepEqual(F.parseMetaTags('<html><body>hi</body></html>'), { title: '', desc: '', image: '' });
+  assert.deepEqual(F.parseMetaTags(null), { title: '', desc: '', image: '' });
+});
