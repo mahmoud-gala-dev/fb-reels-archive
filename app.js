@@ -1343,6 +1343,7 @@
     els.editPoster.value = '';
     els.editPosterFile.value = '';
     els.editPosterHint.textContent = '';
+    if (els.editPosterFetch) els.editPosterFetch.textContent = 'جيب من ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك');
     if (editState.poster) { els.editPosterPreview.src = editState.poster; els.editPosterPreview.hidden = false; }
     else { els.editPosterPreview.removeAttribute('src'); els.editPosterPreview.hidden = true; }
     els.watchEditor.hidden = false;
