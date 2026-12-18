@@ -36,6 +36,41 @@
     return FB_BASE_HOSTS.some((b) => h === b || h.endsWith('.' + b));
   }
 
+  // ===== يوتيوب =====
+  function ytIdFromUrl(u) {
+    const host = baseHost(u.hostname);
+    const path = u.pathname || '';
+    if (host === 'youtu.be') {
+      const m = path.match(/^\/([A-Za-z0-9_-]{6,})/);
+      return m ? m[1] : '';
+    }
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const v = u.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{6,}$/.test(v)) return v;
+      const m = path.match(/^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{6,})/);
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  function isYouTubeHost(host) {
+    const h = baseHost(host);
+    return h === 'youtu.be' || h === 'youtube.com' || h === 'youtube-nocookie.com' || h === 'm.youtube.com';
+  }
+
+  function ytThumb(id, quality) {
+    return 'https://i.ytimg.com/vi/' + id + '/' + (quality || 'maxresdefault') + '.jpg';
+  }
+
+  function ytEmbed(id, opts) {
+    const o = opts || {};
+    const p = new URLSearchParams();
+    p.set('rel', '0');
+    p.set('playsinline', '1');
+    if (o.autoplay !== false) p.set('autoplay', '1');
+    return 'https://www.youtube-nocookie.com/embed/' + id + '?' + p.toString();
+  }
+
   function guessKind(pathname) {
     const p = String(pathname || '').toLowerCase();
     if (/\/(reel|reels)\//.test(p)) return 'reel';
@@ -68,10 +103,27 @@
     }
     if (!u.hostname || u.hostname.indexOf('.') === -1) return { ok: false, reason: 'bad', url: '' };
 
+    if (isYouTubeHost(u.hostname)) {
+      const yid = ytIdFromUrl(u);
+      if (!yid) return { ok: false, reason: 'bad', url: '' };
+      const ypath = u.pathname || '';
+      const kind = /\/shorts\//.test(ypath) ? 'shorts' : /\/live\//.test(ypath) ? 'live' : 'youtube';
+      return {
+        ok: true,
+        url: 'https://www.youtube.com/watch?v=' + yid,
+        isFacebook: false,
+        isYouTube: true,
+        source: 'youtube',
+        kind,
+        id: yid,
+        note: ''
+      };
+    }
+
     if (!isFacebookHost(u.hostname)) {
       // رابط مش فيسبوك: بنحفظه زي ما هو (ممكن يبقى مصدر تاني لنفس الريل)
       u.hash = '';
-      return { ok: true, url: u.toString(), isFacebook: false, kind: 'other', id: '', note: 'not-facebook' };
+      return { ok: true, url: u.toString(), isFacebook: false, isYouTube: false, source: 'other', kind: 'other', id: '', note: 'not-facebook' };
     }
 
     const host = baseHost(u.hostname);
@@ -103,7 +155,7 @@
     const kind = guessKind(path);
     const short = /\/share\/|\/r\//i.test(path) || host === 'fb.watch' || host === 'fb.me';
 
-    return { ok: true, url: u.toString(), isFacebook: true, kind, id, note: short ? 'short-link' : '' };
+    return { ok: true, url: u.toString(), isFacebook: true, isYouTube: false, source: 'facebook', kind, id, note: short ? 'short-link' : '' };
   }
 
   function deriveTitle(info) {
@@ -120,6 +172,12 @@
         return 'صورة';
       case 'share':
         return 'ريل مشارك';
+      case 'shorts':
+        return 'شورتس يوتيوب';
+      case 'live':
+        return 'بث يوتيوب';
+      case 'youtube':
+        return 'فيديو يوتيوب';
       case 'other':
         return 'رابط خارجي';
       default:
@@ -131,7 +189,9 @@
   function embedUrl(entry, opts) {
     const o = opts || {};
     const info = normalizeUrl(entry && entry.url);
-    if (!info.ok || !info.isFacebook) return '';
+    if (!info.ok) return '';
+    if (info.isYouTube) return ytEmbed(info.id, { autoplay: o.autoplay !== false });
+    if (!info.isFacebook) return '';
     if (info.kind === 'other' || info.kind === 'photo' || info.kind === 'story') return '';
     const params = new URLSearchParams();
     params.set('href', info.url);
@@ -145,7 +205,21 @@
 
   function isPortrait(entry) {
     const info = normalizeUrl(entry && entry.url);
-    return info.kind === 'reel' || info.kind === 'share' || info.kind === 'story';
+    return info.kind === 'reel' || info.kind === 'share' || info.kind === 'story' || info.kind === 'shorts';
+  }
+
+  function sourceOf(entry) {
+    const info = normalizeUrl(entry && entry.url);
+    if (info.isYouTube) return 'youtube';
+    if (info.isFacebook) return 'facebook';
+    return 'other';
+  }
+
+  function sourceLabel(entry) {
+    const info = normalizeUrl(entry && entry.url);
+    if (info.isYouTube) return info.kind === 'shorts' ? 'شورتس' : 'يوتيوب';
+    if (info.isFacebook) return info.kind === 'reel' || info.kind === 'share' ? 'ريلز' : 'فيسبوك';
+    return 'رابط';
   }
 
   /** عنوان فيسبوك جاي طويل: "344K views · 3.2K reactions | نص البوست | اسم الصفحة" */
@@ -314,6 +388,153 @@
     const next = i + delta;
     if (next < 0 || next >= list.length) return currentId;
     return list[next];
+  }
+
+  // ===== بحث متقدم: tag: / is:fav / has:cover / after: / before: / sort: =====
+  const SORT_ALIASES = {
+    new: 'new', newest: 'new', 'الأحدث': 'new',
+    old: 'old', oldest: 'old', 'الأقدم': 'old',
+    title: 'title', az: 'title', 'أبجدي': 'title',
+    comments: 'comments', 'الأكثر-تعليقات': 'comments'
+  };
+
+  function parseSearch(input) {
+    const out = { text: '', tags: [], fav: false, cover: '', after: '', before: '', sort: '', source: '' };
+    const raw = String(input == null ? '' : input);
+    const parts = raw.split(/\s+/);
+    const words = [];
+    parts.forEach((part) => {
+      const m = part.match(/^([a-z]+):(.*)$/i);
+      if (!m) { if (part) words.push(part); return; }
+      const key = m[1].toLowerCase();
+      const val = m[2].replace(/^["']|["']$/g, '');
+      if (!val) return;
+      if (key === 'tag') {
+        val.split(/[|,،]/).forEach((t) => { const clean = cleanTag(t); if (clean) out.tags.push(clean); });
+      } else if (key === 'is') {
+        if (val.toLowerCase() === 'fav' || val === 'مفضلة') out.fav = true;
+      } else if (key === 'has') {
+        const v = val.toLowerCase();
+        if (v === 'cover' || v === 'غلاف') out.cover = 'yes';
+        else if (v === 'nocover' || v === 'بدون-غلاف') out.cover = 'no';
+      } else if (key === 'after' || key === 'before') {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(val)) out[key] = val;
+      } else if (key === 'source') {
+        const v = val.toLowerCase();
+        if (v === 'youtube' || v === 'yt' || v === 'يوتيوب') out.source = 'youtube';
+        else if (v === 'facebook' || v === 'fb' || v === 'فيسبوك') out.source = 'facebook';
+        else if (v === 'reels' || v === 'ريلز') out.source = 'reels';
+      } else if (key === 'sort') {
+        out.sort = SORT_ALIASES[val.toLowerCase()] || '';
+      } else {
+        words.push(part);
+      }
+    });
+    out.text = words.join(' ').trim();
+    return out;
+  }
+
+  function dateOf(entry) {
+    const d = String((entry && entry.createdAt) || '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+  }
+
+  function filterAdvanced(entries, opts) {
+    const o = opts || {};
+    const q = normArabic(o.text || '');
+    const tags = (o.tags || []).map(tagKey);
+    const mode = o.tagMode === 'and' ? 'and' : 'or';
+    const cover = o.cover || '';
+    return (entries || []).filter((e) => {
+      if (o.onlyFav && !e.fav) return false;
+      if (o.source) {
+        const info = normalizeUrl(e.url);
+        const src = info.isYouTube ? 'youtube' : info.isFacebook ? 'facebook' : 'other';
+        if (o.source === 'reels') {
+          if (!(src === 'facebook' && (info.kind === 'reel' || info.kind === 'share'))) return false;
+        } else if (src !== o.source) return false;
+      }
+      if (o.hasCover === true && !o.posterIds) { /* المعرفة من التطبيق */ }
+      if (cover === 'yes' && o.posterIds && !o.posterIds.has(e.id)) return false;
+      if (cover === 'no' && o.posterIds && o.posterIds.has(e.id)) return false;
+      if (o.after && dateOf(e) < o.after) return false;
+      if (o.before && dateOf(e) > o.before) return false;
+      if (tags.length) {
+        const keys = (e.tags || []).map(tagKey);
+        const hit = mode === 'and' ? tags.every((t) => keys.indexOf(t) !== -1) : tags.some((t) => keys.indexOf(t) !== -1);
+        if (!hit) return false;
+      }
+      if (q && entryHaystack(e).indexOf(q) === -1) return false;
+      return true;
+    });
+  }
+
+  function sortAdvanced(entries, mode) {
+    const list = (entries || []).slice();
+    const byNew = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
+    if (mode === 'old') return list.sort((a, b) => byNew(b, a));
+    if (mode === 'title') return list.sort((a, b) => normArabic(a.title || '').localeCompare(normArabic(b.title || ''), 'ar'));
+    if (mode === 'comments') {
+      return list.sort((a, b) => ((b.comments || []).length - (a.comments || []).length) || byNew(a, b));
+    }
+    if (mode === 'tags') return list.sort((a, b) => (b.tags || []).length - (a.tags || []).length || byNew(a, b));
+    return list.sort(byNew);
+  }
+
+  function paginate(list, page, size) {
+    const total = (list || []).length;
+    const per = Number(size) > 0 ? Number(size) : total || 1;
+    const pages = Math.max(1, Math.ceil(total / per));
+    const current = Math.min(Math.max(1, Number(page) || 1), pages);
+    const start = (current - 1) * per;
+    const items = (list || []).slice(start, start + per);
+    return { items, page: current, pages, size: per, total, from: total ? start + 1 : 0, to: start + items.length };
+  }
+
+  /** أرقام الصفحات بنمط 1 … 4 5 6 … 12 */
+  function pageRange(page, pages, span) {
+    const gap = span || 1;
+    if (pages <= 7) {
+      const all = [];
+      for (let i = 1; i <= pages; i += 1) all.push(i);
+      return all;
+    }
+    const out = [1];
+    const left = Math.max(2, page - gap);
+    const right = Math.min(pages - 1, page + gap);
+    if (left > 2) out.push('…');
+    for (let i = left; i <= right; i += 1) out.push(i);
+    if (right < pages - 1) out.push('…');
+    out.push(pages);
+    return out;
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  /** تظليل كلمة البحث في نص (بيرجع HTML آمن) — بيتحمل الهمزات والتاء المربوطة */
+  function highlight(text, query) {
+    const src = String(text == null ? '' : text);
+    const q = String(query || '').trim();
+    if (!q) return escapeHtml(src);
+    const normQ = normArabic(q);
+    if (!normQ) return escapeHtml(src);
+    let norm = '';
+    const map = [];
+    for (let i = 0; i < src.length; i += 1) {
+      const piece = normArabic(src[i]);
+      if (!piece) continue;
+      norm += piece;
+      for (let k = 0; k < piece.length; k += 1) map.push(i);
+    }
+    const idx = norm.indexOf(normQ);
+    if (idx === -1) return escapeHtml(src);
+    const startSrc = map[idx];
+    const endSrc = map[Math.min(map.length - 1, idx + normQ.length - 1)] + 1;
+    return escapeHtml(src.slice(0, startSrc)) +
+      '<mark>' + escapeHtml(src.slice(startSrc, endSrc)) + '</mark>' +
+      escapeHtml(src.slice(endSrc));
   }
 
   function filterEntries(entries, opts) {
@@ -495,6 +716,8 @@
       tags: parseTags((data && data.tags) || []),
       fav: !!(data && data.fav),
       kind: info.kind,
+      source: info.isYouTube ? 'youtube' : info.isFacebook ? 'facebook' : 'other',
+      ytId: info.isYouTube ? info.id : '',
       createdAt: (data && data.createdAt) || now,
       updatedAt: now
     };
@@ -554,6 +777,10 @@
     normalizeUrl,
     deriveTitle,
     embedUrl,
+    ytThumb,
+    ytEmbed,
+    sourceOf,
+    sourceLabel,
     isPortrait,
     cleanFbTitle,
     parseMetaTags,
@@ -561,6 +788,13 @@
     parseTags,
     tagKey,
     filterEntries,
+    parseSearch,
+    filterAdvanced,
+    sortAdvanced,
+    paginate,
+    pageRange,
+    highlight,
+    escapeHtml,
     sortEntries,
     tagCounts,
     TAG_PALETTE,
