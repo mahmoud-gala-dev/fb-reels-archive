@@ -42,7 +42,7 @@
   const els = {};
   function cacheEls() {
     [
-      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats',
+      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats', 'railSourcesTitle',
       'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail', 'railSearch', 'railTabs', 'railSources',
       'tagManager', 'tagManagerList', 'tagManagerClose',
       'viewGrid', 'viewWatch', 'composer', 'composerClose', 'addToggle', 'addForm', 'url', 'urlHint',
@@ -659,8 +659,11 @@
     addBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">＋</span><span class="rail-item-label">ضيف ريل</span><span class="kbd-hint">N</span>';
     els.railViews.appendChild(addBtn);
 
-    // المصادر
+    // المصادر (مش بنعرضها في صفحة العنصر عشان الصفحة تخص عنصر واحد بس)
+    const hideSources = route.view === 'watch';
+    if (els.railSourcesTitle) els.railSourcesTitle.hidden = hideSources;
     if (els.railSources) {
+      els.railSources.hidden = hideSources;
       const counts = { youtube: 0, facebook: 0, other: 0 };
       state.entries.forEach((e) => {
         const s = F.sourceOf(e);
