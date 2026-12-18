@@ -343,6 +343,120 @@
     return list.sort(byNew);
   }
 
+  // لوحة ألوان ثابتة للتاجات (بتشتغل على الداكن والفاتح)
+  const TAG_PALETTE = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#f59e0b', '#22c55e', '#14b8a6', '#06b6d4', '#ef4444', '#a855f7'];
+
+  function tagHash(key) {
+    const s = normArabic(key);
+    let h = 7;
+    for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 100003;
+    return h;
+  }
+
+  function autoTagColor(tag) {
+    return TAG_PALETTE[tagHash(tag) % TAG_PALETTE.length];
+  }
+
+  function tagMetaFor(meta, tag) {
+    const m = (meta || {})[tagKey(tag)];
+    return m && typeof m === 'object' ? m : {};
+  }
+
+  function tagColor(meta, tag) {
+    const m = tagMetaFor(meta, tag);
+    return m.color || autoTagColor(tag);
+  }
+
+  /** قائمة التاجات مع اللون والعدد والتثبيت والإخفاء */
+  function tagList(entries, meta) {
+    const map = new Map();
+    (entries || []).forEach((e) => {
+      (e.tags || []).forEach((t) => {
+        const k = tagKey(t);
+        const cur = map.get(k);
+        if (cur) cur.count += 1;
+        else map.set(k, { key: k, tag: t, count: 1 });
+      });
+    });
+    const out = Array.from(map.values()).map((item) => {
+      const m = tagMetaFor(meta, item.tag);
+      return Object.assign({}, item, {
+        color: m.color || autoTagColor(item.tag),
+        pinned: !!m.pinned,
+        hidden: !!m.hidden
+      });
+    });
+    return out.sort((a, b) => (b.pinned - a.pinned) || (b.count - a.count) || normArabic(a.tag).localeCompare(normArabic(b.tag), 'ar'));
+  }
+
+  function untaggedCount(entries) {
+    return (entries || []).filter((e) => !(e.tags || []).length).length;
+  }
+
+  function withTagMeta(meta, tag, patch) {
+    const next = Object.assign({}, meta || {});
+    const key = tagKey(tag);
+    next[key] = Object.assign({}, next[key] || {}, patch);
+    return next;
+  }
+
+  /** إعادة تسمية تاج في كل الريلز + نقل إعداداته */
+  function renameTag(entries, meta, oldTag, newTag) {
+    const from = tagKey(oldTag);
+    const clean = cleanTag(newTag);
+    if (!clean) return { entries: entries || [], meta: meta || {}, changed: false };
+    const to = tagKey(clean);
+    const nextEntries = (entries || []).map((e) => {
+      const tags = e.tags || [];
+      if (!tags.some((t) => tagKey(t) === from)) return e;
+      const mapped = [];
+      tags.forEach((t) => {
+        const key = tagKey(t) === from ? to : tagKey(t);
+        if (!mapped.some((x) => tagKey(x) === key)) mapped.push(tagKey(t) === from ? clean : t);
+      });
+      return Object.assign({}, e, { tags: mapped });
+    });
+    const nextMeta = Object.assign({}, meta || {});
+    if (from !== to && nextMeta[from]) {
+      nextMeta[to] = Object.assign({}, nextMeta[from], nextMeta[to] || {});
+      delete nextMeta[from];
+    }
+    return { entries: nextEntries, meta: nextMeta, changed: true };
+  }
+
+  /** حذف تاج من كل الريلز + إعداداته */
+  function deleteTag(entries, meta, tag) {
+    const key = tagKey(tag);
+    const nextEntries = (entries || []).map((e) => {
+      const tags = e.tags || [];
+      if (!tags.some((t) => tagKey(t) === key)) return e;
+      return Object.assign({}, e, { tags: tags.filter((t) => tagKey(t) !== key) });
+    });
+    const nextMeta = Object.assign({}, meta || {});
+    delete nextMeta[key];
+    return { entries: nextEntries, meta: nextMeta };
+  }
+
+  function statsFor(entries, postersCount) {
+    const list = entries || [];
+    const tags = new Set();
+    let comments = 0;
+    let fav = 0;
+    list.forEach((e) => {
+      (e.tags || []).forEach((t) => tags.add(tagKey(t)));
+      comments += (e.comments || []).length;
+      if (e.fav) fav += 1;
+    });
+    return {
+      entries: list.length,
+      tags: tags.size,
+      comments,
+      fav,
+      untagged: untaggedCount(list),
+      withPoster: postersCount || 0
+    };
+  }
+
   function tagCounts(entries) {
     const map = new Map();
     (entries || []).forEach((e) => {
@@ -449,6 +563,16 @@
     filterEntries,
     sortEntries,
     tagCounts,
+    TAG_PALETTE,
+    autoTagColor,
+    tagColor,
+    tagMetaFor,
+    tagList,
+    untaggedCount,
+    withTagMeta,
+    renameTag,
+    deleteTag,
+    statsFor,
     makeEntry,
     mergeEntries,
     migrateEntry,
