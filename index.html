@@ -100,6 +100,7 @@
   <div class="os-body">
     <!-- ===== الشريط الجانبي ===== -->
     <nav class="rail" id="rail" aria-label="تنقّل النظام">
+      <div class="rail-grip" aria-hidden="true"><span></span></div>
       <div class="rail-head">
         <span class="rail-title">المكتبة</span>
         <button type="button" id="railClose" class="icon-btn tiny rail-close" aria-label="اقفل القائمة">
@@ -107,26 +108,26 @@
         </button>
       </div>
 
-      <div class="rail-scroll">
-        <section class="rail-sec" data-sec="views">
-          <button type="button" class="rail-sec-head" data-sec-toggle="views" aria-expanded="true">
-            <span>العرض</span>
-            <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-          </button>
-          <div class="rail-sec-body" id="railViews"></div>
-        </section>
+      <div class="rail-tabs" id="railTabs" role="tablist" aria-label="تبويبات القائمة">
+        <button type="button" role="tab" data-tab="views" aria-selected="true">الوجهات</button>
+        <button type="button" role="tab" data-tab="tags" aria-selected="false">التاجات</button>
+        <button type="button" role="tab" data-tab="stats" aria-selected="false">إحصائيات</button>
+      </div>
 
-        <section class="rail-sec" data-sec="tags">
-          <div class="rail-sec-row">
-            <button type="button" class="rail-sec-head" data-sec-toggle="tags" aria-expanded="true">
-              <span>التاجات <span class="badge" id="railTagCount">0</span></span>
-              <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-            </button>
-            <button type="button" id="tagManageBtn" class="rail-mini">إدارة</button>
-          </div>
-          <div class="rail-sec-body" id="railTags"></div>
-        </section>
+      <div class="rail-search">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <input id="railSearch" type="search" placeholder="ابحث في التاجات…" aria-label="بحث في التاجات" autocomplete="off">
+        <kbd>/</kbd>
+      </div>
 
+      <div class="rail-panel" data-panel="views">
+        <p class="rail-grp-title">الوجهات</p>
+        <div id="railViews"></div>
+      </div>
+
+      <div class="rail-panel" data-panel="tags">
+        <div id="railTags"></div>
+        <button type="button" id="tagManageBtn" class="rail-manage-btn">إدارة التاجات</button>
         <section class="rail-sec rail-manage" id="tagManager" hidden aria-label="إدارة التاجات">
           <div class="rail-sec-row">
             <span class="rail-sec-head"><span>إدارة التاجات</span></span>
@@ -135,14 +136,11 @@
           <p class="rail-hint">اضغط اللون لتغييره، وعدّل الاسم من الخانة.</p>
           <div id="tagManagerList" class="tag-manager-list"></div>
         </section>
+      </div>
 
-        <section class="rail-sec" data-sec="stats">
-          <button type="button" class="rail-sec-head" data-sec-toggle="stats" aria-expanded="true">
-            <span>إحصائيات</span>
-            <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-          </button>
-          <div class="rail-sec-body" id="railStats"></div>
-        </section>
+      <div class="rail-panel rail-foot" data-panel="stats">
+        <p class="rail-grp-title">إحصائيات</p>
+        <div id="railStats"></div>
       </div>
     </nav>
     <div id="railBackdrop" class="rail-backdrop" hidden></div>
