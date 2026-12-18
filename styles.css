@@ -1661,5 +1661,4 @@ h1 .bi-en, h2 .bi-en, h3 .bi-en { text-align: inherit; }
 /* زرار اللغة */
 .lang-btn { width: auto; min-width: 46px; padding: 0 10px; gap: 6px; }
 .lang-btn .lang-label { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; }
-.search-wrap input { padding-inline-end: 58px; }
-html[dir="ltr"] .search-wrap input { padding-inline-start: 12px; }
+.search-wrap input { padding-block: 10px; padding-inline: 56px 44px; }
