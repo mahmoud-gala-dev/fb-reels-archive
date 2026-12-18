@@ -484,6 +484,8 @@
     els.viewWatch.hidden = route.view !== 'watch';
     if (route.view === 'watch') renderWatch(entry);
     else renderGrid();
+    renderSidebar();
+    renderStats();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
