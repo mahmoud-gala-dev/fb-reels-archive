@@ -1,5 +1,5 @@
 /* أرشيف ريلز — Service Worker: أصول التطبيق offline-first + كاش للصور */
-const CACHE = 'fra-shell-v3';
+const CACHE = 'fra-shell-v4';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './core.js'];
 
 self.addEventListener('install', (event) => {
@@ -24,33 +24,31 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // صفحات: من الكاش فورًا، والتحديث في الخلفية (stale-while-revalidate)
+  // صفحات وأصول التطبيق: من الشبكة الأول عشان التحديثات توصل فورًا، والكاش لو أوفلاين
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((hit) => {
-        const network = fetch(req)
-          .then((res) => {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
-            return res;
-          })
-          .catch(() => hit);
-        return hit || network;
-      })
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match('./index.html').then((hit) => hit || caches.match(req)))
     );
     return;
   }
 
-  // أصول نفس الموقع: cache-first
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-        }
-        return res;
-      }))
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }
