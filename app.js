@@ -53,7 +53,7 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc',
+      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
@@ -61,6 +61,8 @@
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
+    els.viewSearch = document.getElementById('view-search');
+    els.stageTools = document.getElementById('stageTools');
   }
 
   /* ===== الحالة ===== */
@@ -482,7 +484,16 @@
     }
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
+    if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
     if (route.view === 'watch') renderWatch(entry);
+    else if (route.view === 'search') {
+      if (route.q) {
+        const qp = new URLSearchParams(route.q);
+        const qv = qp.get('q');
+        if (qv != null && qv !== sState.q) sState.q = qv;
+      }
+      renderSearch();
+    }
     else renderGrid();
     renderSidebar();
     renderStats();
@@ -491,7 +502,126 @@
 
   function refreshCurrentView() {
     if (route.view === 'watch') renderWatch(findEntry(route.id));
+    else if (route.view === 'search') {
+      if (route.q) {
+        const qp = new URLSearchParams(route.q);
+        const qv = qp.get('q');
+        if (qv != null && qv !== sState.q) sState.q = qv;
+      }
+      renderSearch();
+    }
     else renderGrid();
+  }
+
+  /* ===== صفحة البحث والفلترة ===== */
+  const sState = { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or', view: 'large' };
+
+  function searchView() {
+    const parsed = F.parseSearch(sState.q);
+    const tags = sState.tags.slice();
+    (parsed.tags || []).forEach((t) => { if (!tags.some((x) => F.tagKey(x) === F.tagKey(t))) tags.push(t); });
+    let list = F.filterAdvanced(state.entries, {
+      query: parsed.text,
+      tags: tags,
+      tagMode: sState.mode,
+      source: sState.source || parsed.source || '',
+      fav: sState.fav || parsed.fav,
+      hasCover: sState.cover || parsed.cover === 'yes',
+      untagged: sState.untagged,
+      after: sState.after || parsed.after,
+      before: sState.before || parsed.before
+    }, (e) => !!posters.get(e.id));
+    list = F.sortAdvanced(list, parsed.sort || sState.sort);
+    return list;
+  }
+
+  function renderSearchFacets() {
+    const srcBox = document.getElementById('sqSources');
+    if (srcBox) {
+      srcBox.innerHTML = '';
+      [['', 'الكل'], ['youtube', 'يوتيوب'], ['facebook', 'فيسبوك'], ['other', 'روابط تانية']].forEach(([key, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.setAttribute('aria-pressed', sState.source === key ? 'true' : 'false');
+        b.textContent = label;
+        b.addEventListener('click', () => { sState.source = key; renderSearch(); });
+        srcBox.appendChild(b);
+      });
+    }
+    const tagBox = document.getElementById('sqTags');
+    if (tagBox) {
+      tagBox.innerHTML = '';
+      const tags = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+      if (!tags.length) {
+        const p = document.createElement('span');
+        p.className = 'muted small';
+        p.textContent = 'مفيش تاجات لسه';
+        tagBox.appendChild(p);
+      }
+      tags.forEach((t) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.style.setProperty('--tc', F.tagColor(state.tagMeta, t.tag));
+        b.setAttribute('aria-pressed', sState.tags.some((x) => F.tagKey(x) === F.tagKey(t.tag)) ? 'true' : 'false');
+        b.textContent = t.tag + ' · ' + t.count;
+        b.addEventListener('click', () => {
+          const i = sState.tags.findIndex((x) => F.tagKey(x) === F.tagKey(t.tag));
+          if (i === -1) sState.tags.push(t.tag); else sState.tags.splice(i, 1);
+          renderSearch();
+        });
+        tagBox.appendChild(b);
+      });
+    }
+    const tm = document.getElementById('sqTagMode');
+    if (tm) tm.textContent = sState.mode === 'and' ? 'و (AND)' : 'أو (OR)';
+  }
+
+  function renderSearch() {
+    if (!els.viewSearch) return;
+    const input = document.getElementById('sq');
+    if (input && input.value !== sState.q) input.value = sState.q;
+    const fav = document.getElementById('sqFav');
+    if (fav) fav.checked = sState.fav;
+    const cover = document.getElementById('sqCover');
+    if (cover) cover.checked = sState.cover;
+    const untagged = document.getElementById('sqUntagged');
+    if (untagged) untagged.checked = sState.untagged;
+    const after = document.getElementById('sqAfter');
+    if (after) after.value = sState.after;
+    const before = document.getElementById('sqBefore');
+    if (before) before.value = sState.before;
+    const sort = document.getElementById('sqSort');
+    if (sort) sort.value = sState.sort;
+    $$('[data-sview]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sview === sState.view ? 'true' : 'false'));
+
+    renderSearchFacets();
+    const list = searchView();
+    const box = document.getElementById('searchResults');
+    box.dataset.view = sState.view;
+    box.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    list.forEach((e) => frag.appendChild(cardEl(e)));
+    box.appendChild(frag);
+    const empty = document.getElementById('sqEmpty');
+    if (empty) empty.hidden = list.length > 0;
+    const count = document.getElementById('sqCount');
+    if (count) {
+      const bits = [];
+      if (sState.q) bits.push('«' + sState.q + '»');
+      if (sState.tags.length) bits.push('تاجات: ' + sState.tags.join('، '));
+      if (sState.source) bits.push('المصدر: ' + ({ youtube: 'يوتيوب', facebook: 'فيسبوك', other: 'روابط تانية' }[sState.source] || sState.source));
+      if (sState.fav) bits.push('المفضلة');
+      if (sState.cover) bits.push('بغلاف');
+      if (sState.untagged) bits.push('بدون تاج');
+      if (sState.after) bits.push('من ' + sState.after);
+      if (sState.before) bits.push('إلى ' + sState.before);
+      count.textContent = list.length + ' نتيجة من ' + state.entries.length + (bits.length ? ' — ' + bits.join(' · ') : '');
+    }
+    const hash = '#/search' + (sState.q ? '?q=' + encodeURIComponent(sState.q) : '');
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+    setStatus('بحث: ' + list.length + ' نتيجة');
   }
 
   /* ===== الشبكة ===== */
@@ -652,6 +782,15 @@
         '<span class="rail-item-label">' + esc(v.label) + '</span><span class="count">' + v.count + '</span>';
       els.railViews.appendChild(b);
     });
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'rail-item';
+    searchBtn.dataset.rail = 'search';
+    searchBtn.setAttribute('aria-pressed', route.view === 'search' ? 'true' : 'false');
+    searchBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">⌕</span><span class="rail-item-label">بحث وفلترة</span><span class="kbd-hint">↵</span>';
+    searchBtn.addEventListener('click', () => navigateTo('#/search'));
+    els.railViews.appendChild(searchBtn);
+
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'rail-item rail-add';
@@ -936,11 +1075,21 @@
       hint.textContent = entry.url.replace(/^https?:\/\//, '').slice(0, 34);
       menu.appendChild(hint);
     } else {
+      item('بحث وفلترة (صفحة كاملة)', () => navigateTo('#/search'));
       item('ضيف ريل جديد', () => els.addToggle.click());
+      sep();
+      item('كل الريلز', () => { state.prefs.onlyFav = false; filter.untagged = false; filter.tags = []; filter.source = ''; filter.page = 1; navigateTo('#/'); });
+      item('المفضلة', () => { state.prefs.onlyFav = true; navigateTo('#/'); });
+      item('بدون تاج', () => { filter.untagged = true; state.prefs.onlyFav = false; navigateTo('#/'); });
       if (filter.query || filter.tags.length || filter.source || filter.untagged || state.prefs.onlyFav) item('إلغاء الفلتر', () => els.clearFilters.click());
-      item('طريقة العرض: شبكة كبيرة', () => setViewMode('large'));
-      item('طريقة العرض: شبكة مصغّرة', () => setViewMode('compact'));
-      item('طريقة العرض: قايمة', () => setViewMode('list'));
+      sep();
+      item('طريقة العرض: شبكة كبيرة', () => { setViewMode('large'); navigateTo('#/'); });
+      item('طريقة العرض: شبكة مصغّرة', () => { setViewMode('compact'); navigateTo('#/'); });
+      item('طريقة العرض: قايمة', () => { setViewMode('list'); navigateTo('#/'); });
+      sep();
+      item('تبديل الوضع الليلي/النهاري', () => els.themeToggle.click());
+      item('نسخة احتياطية (JSON)', () => { const m = document.querySelector('[data-menu="export"]'); if (m) m.click(); });
+      item('تنزيل المصغرات الناقصة', () => { const m = document.querySelector('[data-menu="posters"]'); if (m) m.click(); });
     }
     menu.hidden = false;
     const r = menu.getBoundingClientRect();
@@ -1244,6 +1393,7 @@
 
     // البوستر والسكيلتون (بنحافظ على المشغل لو نفس الريل شغال)
     const isPlaying = playingId === entry.id && els.watchFrame.querySelector('iframe');
+    if (els.stageTools) els.stageTools.hidden = !isPlaying;
     if (!isPlaying) {
       els.watchFrame.hidden = true;
       els.watchFrame.innerHTML = '';
@@ -1400,6 +1550,15 @@
     setStatus((entry.title || 'ريل') + (i >= 0 ? ' · ' + (i + 1) + '/' + viewIds.length : ''));
   }
 
+  // أمر لمشغل يوتيوب عبر postMessage (المشغل لازم يكون مفتوح بـenablejsapi=1)
+  function ytCmd(func, args) {
+    const frame = els.watchFrame && els.watchFrame.querySelector('iframe');
+    if (!frame || !frame.contentWindow) return false;
+    if (!/youtube(-nocookie)?\.com/.test(frame.src)) return false;
+    frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), '*');
+    return true;
+  }
+
   function watchPlay() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -1409,12 +1568,24 @@
     const src = F.embedUrl(entry, { width, height, autoplay: true });
     if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
+    if (els.stageTools) els.stageTools.hidden = false;
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML =
       '<iframe src="' + esc(src) + '" title="مشغل ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
     els.watchPlay.hidden = true;
     els.watchPoster.hidden = true;
     els.watchPh.hidden = true;
+    // طبّق السرعة/التكرار المحفوظين على مشغل يوتيوب
+    const frame = els.watchFrame.querySelector('iframe');
+    if (frame) {
+      const apply = () => {
+        const rate = Number(state.prefs && state.prefs.rate) || 1;
+        ytCmd('setPlaybackRate', [rate]);
+        if (state.prefs && state.prefs.loop) ytCmd('setLoop', [1]);
+      };
+      frame.addEventListener('load', () => { apply(); setTimeout(apply, 900); });
+      setTimeout(apply, 1200);
+    }
   }
 
   function stepWatch(delta) {
@@ -1976,6 +2147,7 @@
           window.scrollTo({ top: 0, behavior: 'smooth' });
           return;
         }
+        if (b.dataset.footSearch) { navigateTo('#/search'); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         if (b.dataset.footAdd) { if (els.addToggle) els.addToggle.click(); return; }
         if (b.dataset.foot) {
           const target = document.querySelector('[data-menu="' + b.dataset.foot + '"]');
@@ -1986,6 +2158,86 @@
     const footTheme = document.getElementById('footTheme');
     if (footTheme && els.themeToggle) footTheme.addEventListener('click', () => els.themeToggle.click());
 
+    // ===== صفحة البحث والفلترة =====
+    const sq = document.getElementById('sq');
+    if (sq) {
+      sq.addEventListener('input', () => { sState.q = sq.value; renderSearch(); });
+      sq.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { sq.value = ''; sState.q = ''; renderSearch(); } });
+    }
+    const sqClear = document.getElementById('sqClear');
+    if (sqClear) sqClear.addEventListener('click', () => { sState.q = ''; renderSearch(); if (sq) sq.focus(); });
+    const sqFav = document.getElementById('sqFav');
+    if (sqFav) sqFav.addEventListener('change', () => { sState.fav = sqFav.checked; renderSearch(); });
+    const sqCover = document.getElementById('sqCover');
+    if (sqCover) sqCover.addEventListener('change', () => { sState.cover = sqCover.checked; renderSearch(); });
+    const sqUntagged = document.getElementById('sqUntagged');
+    if (sqUntagged) sqUntagged.addEventListener('change', () => { sState.untagged = sqUntagged.checked; renderSearch(); });
+    const sqAfter = document.getElementById('sqAfter');
+    if (sqAfter) sqAfter.addEventListener('change', () => { sState.after = sqAfter.value; renderSearch(); });
+    const sqBefore = document.getElementById('sqBefore');
+    if (sqBefore) sqBefore.addEventListener('change', () => { sState.before = sqBefore.value; renderSearch(); });
+    const sqSort = document.getElementById('sqSort');
+    if (sqSort) sqSort.addEventListener('change', () => { sState.sort = sqSort.value; renderSearch(); });
+    const sqTagMode = document.getElementById('sqTagMode');
+    if (sqTagMode) sqTagMode.addEventListener('click', () => { sState.mode = sState.mode === 'and' ? 'or' : 'and'; renderSearch(); });
+    const sqReset = document.getElementById('sqReset');
+    if (sqReset) sqReset.addEventListener('click', () => {
+      Object.assign(sState, { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or' });
+      renderSearch();
+    });
+    $$('[data-sview]').forEach((b) => b.addEventListener('click', () => { sState.view = b.dataset.sview; renderSearch(); }));
+    // Enter في بحث الهيدر → صفحة البحث الكاملة
+    if (els.search) {
+      els.search.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          sState.q = els.search.value;
+          navigateTo('#/search' + (sState.q ? '?q=' + encodeURIComponent(sState.q) : ''));
+        }
+      });
+    }
+
+    // ===== أدوات المشغل =====
+    const setRateChips = (rate) => {
+      $$('.st-chip').forEach((c) => c.setAttribute('aria-pressed', Number(c.dataset.rate) === rate ? 'true' : 'false'));
+    };
+    $$('.st-chip').forEach((c) => {
+      c.addEventListener('click', () => {
+        const rate = Number(c.dataset.rate) || 1;
+        state.prefs.rate = rate;
+        save();
+        setRateChips(rate);
+        if (!ytCmd('setPlaybackRate', [rate])) toast('المشغل ده مش بيسمح بتغيير السرعة من برّه — السرعة من إعدادات المشغل نفسه.', 'warn', 4200);
+      });
+    });
+    const stLoop = document.getElementById('stLoop');
+    if (stLoop) stLoop.addEventListener('click', () => {
+      const on = stLoop.getAttribute('aria-pressed') !== 'true';
+      stLoop.setAttribute('aria-pressed', on ? 'true' : 'false');
+      state.prefs.loop = on; save();
+      if (!ytCmd('setLoop', [on ? 1 : 0])) toast('التكرار متاح في مشغل يوتيوب بس.', 'warn', 3500);
+    });
+    const stMute = document.getElementById('stMute');
+    if (stMute) stMute.addEventListener('click', () => {
+      const on = stMute.getAttribute('aria-pressed') !== 'true';
+      stMute.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (!ytCmd(on ? 'mute' : 'unMute')) toast('الكتم متاح في مشغل يوتيوب بس.', 'warn', 3500);
+    });
+    const stReload = document.getElementById('stReload');
+    if (stReload) stReload.addEventListener('click', () => watchPlay());
+    const stCinema = document.getElementById('stCinema');
+    if (stCinema) stCinema.addEventListener('click', () => {
+      const on = !els.watchStage.classList.contains('is-cinema');
+      els.watchStage.classList.toggle('is-cinema', on);
+      stCinema.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const stFull = document.getElementById('stFull');
+    if (stFull) stFull.addEventListener('click', () => {
+      const el = els.watchStage;
+      if (document.fullscreenElement) { document.exitFullscreen(); return; }
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    });
+
     $$('.view-btn').forEach((b) => {
       b.addEventListener('click', () => { setViewMode(b.dataset.view); renderGrid(); });
     });
@@ -1993,8 +2245,10 @@
       document.addEventListener('click', (e) => { if (!els.ctxMenu.contains(e.target)) closeCtx(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtx(); });
       document.addEventListener('scroll', closeCtx, true);
-      els.list.addEventListener('contextmenu', (ev) => {
-        const card = ev.target.closest('.vcard');
+      document.addEventListener('contextmenu', (ev) => {
+        const t = ev.target;
+        if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+        const card = t && t.closest ? t.closest('.vcard') : null;
         ev.preventDefault();
         openCtx(ev.clientX, ev.clientY, card ? findEntry(card.dataset.id) : null);
       });
