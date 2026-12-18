@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -401,6 +401,68 @@
     </main>
   </div>
 
+
+  <footer class="site-footer" id="siteFooter" aria-label="فوتر الأرشيف">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <span class="foot-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="7" width="26" height="18" rx="4"/>
+            <path d="M13 12.5l7 3.5-7 3.5z" fill="currentColor" stroke="none"/>
+            <path d="M7 4h18"/>
+          </svg>
+        </span>
+        <div class="foot-brand-text">
+          <strong>أرشيف ريلز</strong>
+          <p>كل ريل أو فيديو تحفظه في مكان واحد: اللينك، تعليقك، وتاجاتك — والبيانات كلها في متصفحك.</p>
+        </div>
+        <p class="foot-stats" id="footStats"></p>
+      </div>
+
+      <nav class="foot-col" aria-label="الوجهات">
+        <h4>الوجهات</h4>
+        <button type="button" class="foot-link" data-foot-view="all">كل الريلز</button>
+        <button type="button" class="foot-link" data-foot-view="fav">المفضلة</button>
+        <button type="button" class="foot-link" data-foot-view="untagged">بدون تاج</button>
+        <button type="button" class="foot-link" data-foot-add="1">ضيف ريل جديد</button>
+      </nav>
+
+      <nav class="foot-col" aria-label="المصادر">
+        <h4>المصادر</h4>
+        <button type="button" class="foot-link" data-foot-src="youtube"><span class="src-dot src-youtube" aria-hidden="true"></span> يوتيوب</button>
+        <button type="button" class="foot-link" data-foot-src="facebook"><span class="src-dot src-facebook" aria-hidden="true"></span> فيسبوك</button>
+        <button type="button" class="foot-link" data-foot-src="other"><span class="src-dot src-other" aria-hidden="true"></span> روابط تانية</button>
+      </nav>
+
+      <nav class="foot-col" aria-label="أدوات">
+        <h4>أدوات</h4>
+        <button type="button" class="foot-link" data-foot="posters">جيب المصغرات الناقصة</button>
+        <button type="button" class="foot-link" data-foot="export">نسخة احتياطية (JSON)</button>
+        <button type="button" class="foot-link" data-foot="import">استيراد نسخة</button>
+        <button type="button" class="foot-link" data-foot="markdown">تنزيل Markdown</button>
+        <button type="button" class="foot-link" data-foot="copyall">نسخ كل الروابط</button>
+      </nav>
+
+      <div class="foot-col foot-keys" aria-label="اختصارات">
+        <h4>اختصارات</h4>
+        <p><kbd>Ctrl</kbd><kbd>K</kbd> بحث</p>
+        <p><kbd>N</kbd> إضافة</p>
+        <p><kbd>/</kbd> بحث التاجات</p>
+        <p><kbd>←</kbd><kbd>→</kbd> تنقّل بين الريلز</p>
+        <p><kbd>[</kbd><kbd>]</kbd> صفحة قبل/بعد</p>
+        <p><kbd>Esc</kbd> رجوع</p>
+      </div>
+    </div>
+
+    <div class="foot-base">
+      <span class="foot-note">مفيش سيرفر ولا حساب — كل حاجة محفوظة محليًا في متصفحك.</span>
+      <span class="foot-actions">
+        <button type="button" class="foot-btn" id="footTheme">تبديل الوضع</button>
+        <a class="foot-btn" href="https://github.com/mahmoud-gala-dev/fb-reels-archive" target="_blank" rel="noopener noreferrer">الكود على GitHub ↗</a>
+      </span>
+    </div>
+  </footer>
+
   <footer class="os-statusbar">
     <span id="statusLeft" class="status-left">جاهز</span>
     <span class="status-keys">
@@ -422,7 +484,7 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="core.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="core.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
