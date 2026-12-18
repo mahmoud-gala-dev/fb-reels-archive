@@ -1,5 +1,5 @@
 /* أرشيف ريلز — Service Worker: أصول التطبيق offline-first + كاش للصور */
-const CACHE = 'fra-shell-v4';
+const CACHE = 'fra-shell-v5';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './core.js'];
 
 self.addEventListener('install', (event) => {
