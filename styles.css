@@ -965,3 +965,81 @@ mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: var(
   background: rgba(10, 14, 22, .72); color: #e8ecf4;
 }
 .stage-badge { font-weight: 600; }
+
+/* ============================================================
+   v8 — صفحة العنصر: الفيديو هو العنصر الأساسي + قسم تعليقات جديد
+   ============================================================ */
+.watch-grid { grid-template-columns: minmax(0, 1.75fr) minmax(300px, .8fr); gap: 18px; align-items: start; }
+.watch-stage { max-height: 76dvh; border-radius: 16px; box-shadow: 0 18px 48px rgba(0, 0, 0, .28); }
+@media (min-width: 1081px) { .watch-stage { position: sticky; top: 10px; } }
+@media (max-width: 1080px) {
+  .watch-grid { grid-template-columns: 1fr; gap: 14px; }
+  .watch-stage { width: 100%; max-height: 70dvh; justify-self: stretch; }
+  .watch-stage[data-shape="portrait"] { width: auto; max-width: min(100%, 430px); justify-self: center; }
+}
+
+.comments {
+  margin-top: 18px; max-width: 980px; padding: 14px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card);
+}
+.cmt-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.cmt-header h3 { margin: 0; font-size: 15px; }
+.cmt-count-pill {
+  font-size: 11.5px; color: var(--muted); padding: 3px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.comment-list { max-height: none; gap: 10px; }
+.comment {
+  display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px;
+  padding: 10px; border-radius: 12px; border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  transition: background .15s ease, border-color .15s ease;
+}
+.comment:hover { background: color-mix(in srgb, var(--text) 6%, transparent); border-color: var(--line); }
+.comment-body { gap: 0; }
+.cmt-avatar, .cmt-me {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 13px; font-weight: 700; color: #fff; background: var(--av, var(--accent));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 2px 8px rgba(0, 0, 0, .18);
+  user-select: none; letter-spacing: .3px;
+}
+.cmt-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cmt-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.cmt-time { font-size: 11px; color: var(--muted); }
+.cmt-text { margin: 4px 0 0; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-acts { display: flex; gap: 2px; margin-top: 6px; opacity: 0; transition: opacity .15s ease; }
+.comment:hover .cmt-acts, .comment:focus-within .cmt-acts { opacity: 1; }
+@media (hover: none) { .cmt-acts { opacity: 1; } }
+.cmt-act {
+  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px;
+  padding: 3px 8px; border-radius: 8px; cursor: pointer;
+}
+.cmt-act:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.cmt-act.danger:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.comment-empty { display: grid; place-items: center; gap: 6px; padding: 18px 10px; color: var(--muted); text-align: center; font-size: 12.5px; }
+.comment-empty svg { opacity: .55; }
+.comment-empty p { margin: 0; }
+.comment-form { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: start; margin-top: 12px; }
+.cmt-inputs { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cmt-row { display: flex; gap: 6px; align-items: center; }
+.cmt-row #commentAuthor { max-width: 170px; }
+.comment-form input[type="text"] { width: 100%; padding: 8px 10px; font-size: 13px; }
+.toast-undo { display: flex; align-items: center; gap: 10px; }
+.toast-undo-btn {
+  border: 1px solid currentColor; background: transparent; color: inherit; font: inherit;
+  font-size: 12px; padding: 3px 9px; border-radius: 8px; cursor: pointer;
+}
+@media (max-width: 560px) {
+  .comments { padding: 12px; }
+  .comment { grid-template-columns: 32px minmax(0, 1fr); }
+  .cmt-avatar, .cmt-me { width: 32px; height: 32px; font-size: 12px; }
+  .comment-form { grid-template-columns: 32px minmax(0, 1fr); }
+}
+
+/* v8.1 — ضبط دقيق لصف التعليق */
+.comment { align-items: start; }
+.cmt-head { justify-content: flex-start; }
+.cmt-text, .cmt-name, .cmt-time { text-align: start; }
+.cmt-avatar, .cmt-me { letter-spacing: -0.5px; line-height: 1; }
+.comments header { align-items: center; }
