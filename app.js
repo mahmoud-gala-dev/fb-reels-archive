@@ -327,18 +327,58 @@
   }
 
   /* ===== جلب البيانات والمصغرات ===== */
-  async function fetchMeta(url) {
-    const endpoint = 'https://api.microlink.io/?meta=true&url=' + encodeURIComponent(url);
-    const res = await fetch(endpoint, { mode: 'cors' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+  // مصدر أول: قارئ jina بيرجع HTML الصفحة (فيه og:image و og:title) وبيسمح بالـCORS
+  async function fetchMetaJina(url) {
+    const res = await fetch('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html' } });
+    if (!res.ok) throw new Error('jina HTTP ' + res.status);
+    const html = await res.text();
+    const og = F.parseMetaTags(html);
+    if (!og.title && !og.image) throw new Error('jina: مفيش og tags');
+    return {
+      title: F.cleanFbTitle(og.title || ''),
+      desc: String(og.desc || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+      image: og.image || ''
+    };
+  }
+
+  // مصدر تاني: microlink (حدود استخدام يومية)
+  async function fetchMetaMicrolink(url) {
+    const res = await fetch('https://api.microlink.io/?meta=true&url=' + encodeURIComponent(url), { mode: 'cors' });
+    if (!res.ok) throw new Error('microlink HTTP ' + res.status);
     const json = await res.json();
-    if (!json || json.status !== 'success' || !json.data) throw new Error((json && json.message) || 'فشل الجلب');
+    if (!json || json.status !== 'success' || !json.data) throw new Error((json && json.message) || 'microlink فشل');
     const d = json.data;
     return {
       title: F.cleanFbTitle(d.title || ''),
       desc: String(d.description || '').replace(/\s+/g, ' ').trim().slice(0, 400),
       image: (d.image && d.image.url) || ''
     };
+  }
+
+  async function fetchMeta(url) {
+    const errors = [];
+    let best = null;
+    const sources = [fetchMetaJina, fetchMetaMicrolink];
+    for (const source of sources) {
+      try {
+        const meta = await source(url);
+        if (meta && (meta.title || meta.image)) {
+          if (!best) best = meta;
+          else {
+            if (!best.image && meta.image) best.image = meta.image;
+            if (!best.title && meta.title) best.title = meta.title;
+            if (!best.desc && meta.desc) best.desc = meta.desc;
+          }
+          if (best.image && best.title) return best;
+        } else {
+          errors.push(source.name + ': فاضي');
+        }
+      } catch (e) {
+        errors.push(source.name + ': ' + (e && e.message ? e.message : 'خطأ'));
+      }
+    }
+    if (best) return best;
+    throw new Error(errors.join(' · '));
   }
 
   async function blobToPoster(blob) {
@@ -513,6 +553,15 @@
         chips.appendChild(c);
       });
       body.appendChild(chips);
+    }
+
+    if (!posters.get(entry.id) && !busy.has(entry.id)) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'chip tag-link retry-chip';
+      retry.dataset.act = 'poster';
+      retry.textContent = 'جيب المصغرة';
+      body.appendChild(retry);
     }
 
     if (entry.comment) {
