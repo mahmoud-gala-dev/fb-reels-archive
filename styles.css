@@ -1220,3 +1220,83 @@ html[data-theme="light"] .rail {
 html[data-theme="light"] .rail-tabs { background: #f4f6fb; border-color: #e3e8f2; }
 html[data-theme="light"] .rail-search { background: #f6f8fd; border-color: #e3e8f2; }
 html[data-theme="light"] .rail-item .count { background: #eef1f8; }
+
+/* ============================================================
+   v11 — صفحة كاملة: هيدر + محتوى + فوتر حقيقي
+   ============================================================ */
+.os-shell { grid-template-rows: auto 1fr auto auto; }
+main { max-width: 1440px; padding: 20px clamp(14px, 2.6vw, 40px) 44px; }
+
+/* صفحة المشاهدة بقت صفحة مش كارت جوه الشل */
+.watch {
+  padding: 0; gap: 16px;
+  background: transparent; border: 0; box-shadow: none; overflow: visible;
+}
+.watch-top {
+  position: sticky; top: 56px; z-index: 12;
+  padding: 10px 0 12px;
+  background: linear-gradient(180deg, var(--bg) 72%, transparent);
+}
+.watch-grid { margin-top: 2px; }
+
+.site-footer {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--bg-soft) 70%, var(--bg));
+  padding: 30px clamp(14px, 2.6vw, 40px) 18px;
+}
+.foot-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.5fr) repeat(3, minmax(120px, .8fr)) minmax(150px, .9fr);
+  gap: 22px 26px;
+  max-width: 1440px; margin: 0 auto;
+}
+.foot-brand { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: start; }
+.foot-logo {
+  width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+  color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.foot-brand-text strong { font-size: 15px; display: block; margin-bottom: 4px; }
+.foot-brand-text p { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--muted); max-width: 42ch; }
+.foot-stats { grid-column: 1 / -1; margin: 8px 0 0; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
+.foot-stats span { padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.foot-col h4 { margin: 0 0 8px; font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.foot-col { display: flex; flex-direction: column; gap: 2px; }
+.foot-link {
+  display: flex; align-items: center; gap: 7px;
+  border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px;
+  padding: 5px 6px; border-radius: 8px; text-align: start; cursor: pointer;
+}
+.foot-link:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.foot-keys p { margin: 0; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.foot-keys kbd {
+  border: 1px solid var(--line); border-radius: 5px; padding: 0 5px;
+  font-size: 10px; line-height: 1.7; background: var(--bg-soft); color: var(--text);
+}
+.foot-base {
+  max-width: 1440px; margin: 22px auto 0; padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  font-size: 11.5px; color: var(--muted);
+}
+.foot-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.foot-btn {
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text); font: inherit; font-size: 12px; padding: 6px 12px; border-radius: 10px;
+  text-decoration: none; cursor: pointer;
+}
+.foot-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+@media (max-width: 1080px) {
+  .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .foot-brand { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .foot-grid { grid-template-columns: 1fr 1fr; gap: 18px 14px; }
+  .foot-brand { grid-column: 1 / -1; }
+  .site-footer { padding: 22px 14px 14px; }
+  .foot-base { flex-direction: column; align-items: flex-start; }
+}
