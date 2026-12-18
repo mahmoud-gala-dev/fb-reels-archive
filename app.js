@@ -54,7 +54,7 @@
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
       'commentList', 'commentCount', 'commentForm', 'commentInput', 'watchDescBlock', 'watchDesc',
-      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'statusLeft',
+      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'statusLeft',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
       'editPosterHint', 'editCancel', 'editCancel2', 'importFile'
@@ -1112,6 +1112,10 @@
     els.watchOpen.href = entry.url;
     els.watchBadge.textContent = sourceInfo(entry).label;
     els.watchBadge.className = 'stage-badge src-' + sourceInfo(entry).key;
+    const sKey = sourceInfo(entry).key;
+    const sName = sKey === 'youtube' ? 'يوتيوب' : 'فيسبوك';
+    if (els.watchNote) els.watchNote.textContent = 'المشغل ده هو مشغل ' + sName + ' الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على ' + sName + '».';
+    els.watchOpen.textContent = 'افتح على ' + sName + ' ↗';
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
     els.watchFav.textContent = entry.fav ? '★ في المفضلة' : 'مفضلة';
     els.watchFav.setAttribute('aria-pressed', entry.fav ? 'true' : 'false');
@@ -1209,11 +1213,11 @@
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
     const src = F.embedUrl(entry, { width, height, autoplay: true });
-    if (!src) { toast('الرابط ده مش فيديو فيسبوك، فمش هيتشغل جوه المشغل.', 'warn', 6000); return; }
+    if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML =
-      '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
+      '<iframe src="' + esc(src) + '" title="مشغل ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
     els.watchPlay.hidden = true;
     els.watchPoster.hidden = true;
     els.watchPh.hidden = true;
