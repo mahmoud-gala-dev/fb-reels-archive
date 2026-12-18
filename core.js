@@ -237,8 +237,83 @@
     return normArabic(tag);
   }
 
+  function commentTexts(entry) {
+    const list = (entry && entry.comments) || [];
+    return list.map((c) => (c && c.text) || '').join(' ');
+  }
+
   function entryHaystack(entry) {
-    return normArabic([entry.title, entry.comment, entry.desc, entry.url, (entry.tags || []).join(' ')].join(' '));
+    return normArabic([entry.title, commentTexts(entry), entry.comment, entry.desc, entry.url, (entry.tags || []).join(' ')].join(' '));
+  }
+
+  /** ترحيل من الإصدار القديم (تعليق واحد) لتعليقات متعددة */
+  function migrateEntry(entry) {
+    if (!entry || typeof entry !== 'object') return entry;
+    if (!Array.isArray(entry.comments)) {
+      entry.comments = entry.comment
+        ? [{ id: 'c_' + String(entry.id || 'x'), text: String(entry.comment), createdAt: entry.createdAt || new Date().toISOString() }]
+        : [];
+    }
+    if (!Array.isArray(entry.tags)) entry.tags = parseTags(entry.tags || []);
+    return entry;
+  }
+
+  function migrateState(data) {
+    const out = { entries: [], prefs: {} };
+    if (!data) return out;
+    out.entries = (Array.isArray(data.entries) ? data.entries : []).filter((e) => e && e.url).map(migrateEntry);
+    out.prefs = data.prefs && typeof data.prefs === 'object' ? data.prefs : {};
+    return out;
+  }
+
+  function addComment(entry, text, nowIso) {
+    const value = String(text == null ? '' : text).trim();
+    if (!entry || !value) return null;
+    if (!Array.isArray(entry.comments)) entry.comments = [];
+    const comment = { id: uid(), text: value.slice(0, 1000), createdAt: nowIso || new Date().toISOString() };
+    entry.comments.push(comment);
+    entry.updatedAt = comment.createdAt;
+    return comment;
+  }
+
+  function removeComment(entry, commentId) {
+    if (!entry || !Array.isArray(entry.comments)) return false;
+    const i = entry.comments.findIndex((c) => c && c.id === commentId);
+    if (i === -1) return false;
+    entry.comments.splice(i, 1);
+    entry.updatedAt = new Date().toISOString();
+    return true;
+  }
+
+  /** #/  أو  #/watch/<id> */
+  function parseRoute(hash) {
+    const raw = String(hash == null ? '' : hash).replace(/^#/, '');
+    const m = raw.match(/^\/watch\/([A-Za-z0-9_-]+)/);
+    if (m) return { view: 'watch', id: m[1] };
+    return { view: 'grid', id: '' };
+  }
+
+  /** سطور الإضافة المتعددة: كل سطر → {url, ok, normalized, reason} */
+  function parseBulkLines(text) {
+    const lines = String(text == null ? '' : text).split(/\r?\n/);
+    const out = [];
+    lines.forEach((line) => {
+      const raw = line.trim();
+      if (!raw) return;
+      const info = normalizeUrl(raw);
+      out.push({ raw, url: info.ok ? info.url : '', ok: !!info.ok, reason: info.ok ? '' : info.reason || 'bad' });
+    });
+    return out;
+  }
+
+  function stepId(ids, currentId, delta) {
+    const list = ids || [];
+    if (!list.length) return '';
+    const i = list.indexOf(currentId);
+    if (i === -1) return list[0];
+    const next = i + delta;
+    if (next < 0 || next >= list.length) return currentId;
+    return list[next];
   }
 
   function filterEntries(entries, opts) {
@@ -298,7 +373,11 @@
       title: typedTitle || deriveTitle(info),
       titleTyped: !!typedTitle,
       desc: String((data && data.desc) || '').trim(),
-      comment: String((data && data.comment) || '').trim(),
+      comments: (function () {
+        const text = String((data && data.comment) || '').trim();
+        if (Array.isArray(data && data.comments)) return data.comments.slice();
+        return text ? [{ id: 'c_' + now, text: text, createdAt: now }] : [];
+      })(),
       tags: parseTags((data && data.tags) || []),
       fav: !!(data && data.fav),
       kind: info.kind,
@@ -345,7 +424,7 @@
     sortEntries(entries, 'new').forEach((e) => {
       lines.push('## ' + (e.title || 'ريل'));
       lines.push('- الرابط: ' + e.url);
-      if (e.comment) lines.push('- تعليقي: ' + e.comment);
+      (e.comments || []).forEach((cm) => lines.push('- تعليقي: ' + cm.text));
       if ((e.tags || []).length) lines.push('- تاجات: ' + e.tags.join('، '));
       lines.push('- تاريخ الحفظ: ' + String(e.createdAt).slice(0, 10));
       lines.push('');
@@ -372,6 +451,14 @@
     tagCounts,
     makeEntry,
     mergeEntries,
+    migrateEntry,
+    migrateState,
+    addComment,
+    removeComment,
+    commentTexts,
+    parseRoute,
+    parseBulkLines,
+    stepId,
     formatDate,
     toMarkdown,
     toLinkList,
