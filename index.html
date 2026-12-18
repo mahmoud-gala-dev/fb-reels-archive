@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -212,6 +212,11 @@
         <section class="toolbar" aria-label="أدوات الترتيب والفلترة">
           <div id="tagBar" class="chips" role="group" aria-label="فلترة بالتاجات"></div>
           <div class="toolbar-right">
+            <div class="view-switch" role="group" aria-label="طريقة العرض">
+              <button type="button" class="view-btn" data-view="large" aria-pressed="true" title="شبكة كبيرة">▦</button>
+              <button type="button" class="view-btn" data-view="compact" aria-pressed="false" title="شبكة مصغّرة">▤</button>
+              <button type="button" class="view-btn" data-view="list" aria-pressed="false" title="قايمة">☰</button>
+            </div>
             <button type="button" id="addToggle" class="btn primary small">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               ضيف ريل
@@ -408,6 +413,8 @@
   </footer>
 </div>
 
+<div id="ctxMenu" class="ctx-menu" role="menu" hidden></div>
+
 <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
@@ -415,7 +422,7 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="core.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="core.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
