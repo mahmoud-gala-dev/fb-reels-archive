@@ -54,7 +54,7 @@
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
       'commentList', 'commentCount', 'commentForm', 'commentInput', 'watchDescBlock', 'watchDesc',
-      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'statusLeft',
+      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
       'editPosterHint', 'editCancel', 'editCancel2', 'importFile'
@@ -1116,6 +1116,7 @@
     const sName = sKey === 'youtube' ? 'يوتيوب' : 'فيسبوك';
     if (els.watchNote) els.watchNote.textContent = 'المشغل ده هو مشغل ' + sName + ' الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على ' + sName + '».';
     els.watchOpen.textContent = 'افتح على ' + sName + ' ↗';
+    if (els.watchDescHead) els.watchDescHead.textContent = 'الوصف من ' + sName;
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
     els.watchFav.textContent = entry.fav ? '★ في المفضلة' : 'مفضلة';
     els.watchFav.setAttribute('aria-pressed', entry.fav ? 'true' : 'false');
