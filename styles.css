@@ -1043,3 +1043,52 @@ mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: var(
 .cmt-text, .cmt-name, .cmt-time { text-align: start; }
 .cmt-avatar, .cmt-me { letter-spacing: 0; line-height: 1; }
 .comments header { align-items: center; }
+
+/* ============================================================
+   v9 — تصميم أوسع وأكثر تباعد + طرق عرض + قائمة سياق
+   ============================================================ */
+.grid { gap: 22px; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); }
+.vcard-body { padding: 14px; gap: 10px; }
+.vcard-title { font-size: 15px; }
+.vcard-comment { font-size: 13px; }
+.view-switch {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card-2);
+}
+.view-btn {
+  border: 0; background: transparent; color: var(--muted); font-size: 15px; line-height: 1;
+  width: 30px; height: 26px; border-radius: 7px; cursor: pointer;
+}
+.view-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.view-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+.grid[data-view="large"] { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 24px; }
+.grid[data-view="compact"] { grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 12px; }
+.grid[data-view="compact"] .vcard-body { padding: 10px; gap: 6px; }
+.grid[data-view="compact"] .vcard-title { font-size: 12.5px; }
+.grid[data-view="compact"] .vcard-comment { font-size: 11.5px; }
+.grid[data-view="compact"] .thumb { aspect-ratio: 1 / 1; }
+.grid[data-view="list"] { grid-template-columns: 1fr; gap: 12px; }
+.grid[data-view="list"] .vcard { display: grid; grid-template-columns: 210px minmax(0, 1fr); }
+.grid[data-view="list"] .thumb { height: 100%; aspect-ratio: auto; min-height: 132px; }
+.grid[data-view="list"] .vcard-body { padding: 12px 16px; }
+
+.ctx-menu {
+  position: fixed; z-index: 90; min-width: 190px; padding: 6px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, .42);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px;
+  text-align: start; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+}
+.ctx-item:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ctx-item.danger { color: var(--danger); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.ctx-hint { font-size: 11px; color: var(--muted); padding: 4px 10px 6px; }
+@media (max-width: 560px) {
+  .grid, .grid[data-view="large"] { grid-template-columns: 1fr; gap: 14px; }
+  .grid[data-view="compact"] { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .grid[data-view="list"] .vcard { grid-template-columns: 140px minmax(0, 1fr); }
+}
