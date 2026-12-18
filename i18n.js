@@ -49,6 +49,17 @@
     [/^(\d+) تعليق$/, function (m) { return m[1] + ' comments'; }],
     [/^بتعرض (\d+[–-]\d+) من (\d+) \(من (\d+)\) — (.+)$/, function (m) { return 'Showing ' + m[1] + ' of ' + m[2] + ' (of ' + m[3] + ') — ' + tr(m[4]); }],
     [/^بتعرض (\d+[–-]\d+) من (\d+) \(من (\d+)\)$/, function (m) { return 'Showing ' + m[1] + ' of ' + m[2] + ' (of ' + m[3] + ')'; }],
+    [/^(\d+) محدد$/, function (m) { return m[1] + ' selected'; }],
+    [/^اتحفظ في فولدر: (.+)$/, function (m) { return 'Saved to folder: ' + m[1]; }],
+    [/^اتحفظ في قسم: (.+)$/, function (m) { return 'Saved to section: ' + m[1]; }],
+    [/^اتعمل فولدر: (.+)$/, function (m) { return 'Folder created: ' + m[1]; }],
+    [/^اتعمل قسم: (.+)$/, function (m) { return 'Section created: ' + m[1]; }],
+    [/^اتعمل فولدر واتحفظ: (.+)$/, function (m) { return 'Folder created and saved: ' + m[1]; }],
+    [/^اتعمل قسم واتحفظ: (.+)$/, function (m) { return 'Section created and saved: ' + m[1]; }],
+    [/^اتشال من الفولدر$/, function () { return 'Removed from folder'; }],
+    [/^اتشال من القسم$/, function () { return 'Removed from section'; }],
+    [/^هتحذف (\d+) ريل من الأرشيف. متأكد؟$/, function (m) { return 'This deletes ' + m[1] + ' reels from the archive. Are you sure?'; }],
+    [/^اتحذف (\d+) ريل.$/, function (m) { return m[1] + ' reels deleted.'; }],
     [/^محفوظ (.+)$/, function (m) { return 'saved ' + (trDate(m[1]) || m[1]); }],
     [/^محفوظ$/, function () { return 'saved'; }],
     [/^(.+) · (.+)$/, function (m) { return tr(m[1]) + ' · ' + tr(m[2]); }],
@@ -543,6 +554,49 @@
     'بحث في الأرشيف': 'Search the archive',
     'إضافة ريل جديد': 'Add a new reel',
     'اضغط اللون لتغييره، وعدّل الاسم من الخانة.': 'Click a color to change it, and edit the name in its field.'
+  });
+
+  /* أدوات المشغل */
+  Object.assign(DICT, {
+    'السرعة من داخل المشغل': 'Speed inside the player',
+    'افتح في تاب جديد ↗': 'Open in new tab ↗',
+    'السرعة': 'Speed',
+    'المشغل ده مش بيسمح بتغيير السرعة من برّه — السرعة من إعدادات المشغل نفسه.': 'This player does not allow changing speed from outside — use the speed control in the player itself.',
+    'التكرار متاح في مشغل يوتيوب بس.': 'Loop is only available in the YouTube player.',
+    'الكتم متاح في مشغل يوتيوب بس.': 'Mute is only available in the YouTube player.'
+  });
+
+  /* فولدرات وأقسام + تحديد + لها علاقة */
+  Object.assign(DICT, {
+    'الفولدرات': 'Folders',
+    'الأقسام': 'Sections',
+    'فولدر جديد': 'New folder',
+    'قسم جديد': 'New section',
+    'ضيف لفولدر': 'Add to folder',
+    'ضيف لقسم': 'Add to section',
+    'تحديد': 'Select',
+    'تحديد متعدد': 'Multi-select',
+    'إلغاء التحديد': 'Clear selection',
+    'بدون فولدر': 'No folder',
+    'بدون قسم': 'No section',
+    'فيديوهات لها علاقة': 'Related videos',
+    'اسم الفولدر الجديد': 'New folder name',
+    'اسم القسم الجديد': 'New section name',
+    'اسم الفولدر أو القسم': 'Folder or section name',
+    'إنشاء': 'Create',
+    'ضيف تاج واضغط Enter': 'Add a tag and press Enter',
+    'عرض واسع': 'Wide view',
+    'حائط': 'Wall',
+    'مفيش فولدرات لسه — اضغط ＋': 'No folders yet — press ＋',
+    'مفيش أقسام لسه — اضغط ＋': 'No sections yet — press ＋',
+    'هتحذف التعليق ده. متأكد؟': 'Delete this comment. Are you sure?',
+    'الفولدر': 'Folder',
+    'القسم': 'Section'
+  });
+
+  Object.assign(DICT, {
+    'ده فيديو مباشر — بيتشغل جوه الصفحة بأدوات المتصفح، والسرعة والتكرار شغالين.': 'This is a direct video file — it plays inside the page with the browser controls, and speed and loop work.',
+    'الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على المصدر.': 'This link is not a supported video inside the player — open it at the source.'
   });
 
   window.FRA_I18N = {
