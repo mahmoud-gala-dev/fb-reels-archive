@@ -989,7 +989,9 @@
 
   function openTagManager() {
     renderTagManager();
-    if (!els.tagManager.open) els.tagManager.showModal();
+    els.tagManager.hidden = false;
+    if (window.matchMedia('(max-width: 860px)').matches) openRailDrawer();
+    els.tagManager.scrollIntoView({ block: 'nearest' });
   }
 
   function openRailDrawer() {
@@ -1349,7 +1351,7 @@
     els.railToggle.addEventListener('click', () => openRailDrawer());
     els.railClose.addEventListener('click', () => closeRailDrawer());
     els.railBackdrop.addEventListener('click', () => closeRailDrawer());
-    els.tagManagerClose.addEventListener('click', () => els.tagManager.close());
+    els.tagManagerClose.addEventListener('click', () => { els.tagManager.hidden = true; });
 
     els.tagManagerList.addEventListener('click', (ev) => {
       const sw = ev.target.closest('[data-color]');
