@@ -1092,3 +1092,131 @@ mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: var(
   .grid[data-view="compact"] { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .grid[data-view="list"] .vcard { grid-template-columns: 140px minmax(0, 1fr); }
 }
+
+/* ============================================================
+   v10 — الشريط الجانبي العائم (طبقة معلّقة فوق المحتوى)
+   ============================================================ */
+@media (min-width: 861px) {
+  .os-body { grid-template-columns: 262px minmax(0, 1fr); column-gap: 18px; }
+  .rail {
+    position: sticky; top: 70px;
+    margin: 14px 0 18px;
+    padding: 14px 12px 12px;
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto; overflow-x: hidden;
+    border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+    border-inline-end: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+    border-radius: 22px;
+    background:
+      linear-gradient(180deg,
+        color-mix(in srgb, var(--card) 96%, transparent),
+        color-mix(in srgb, var(--bg-soft) 90%, transparent));
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    box-shadow:
+      0 26px 60px -22px rgba(0, 0, 0, .72),
+      0 8px 20px -12px rgba(0, 0, 0, .5),
+      inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent);
+  }
+  /* خط ضوء رفيع على الحرف المواجه للمحتوى — إحساس إن اللوحة معلّقة */
+  .rail::before {
+    content: ''; position: absolute; inset-inline-start: -1px; top: 26px; bottom: 26px;
+    width: 1px; border-radius: 2px;
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent) 35%, color-mix(in srgb, var(--accent) 20%, transparent) 70%, transparent);
+    pointer-events: none;
+  }
+  .rail::-webkit-scrollbar { width: 6px; }
+  .rail::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 14%, transparent); border-radius: 99px; }
+  .rail::-webkit-scrollbar-track { background: transparent; }
+
+  .rail-grip { display: flex; justify-content: center; padding-bottom: 6px; }
+  .rail-grip span { width: 34px; height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+  .rail-head { padding: 0 4px 2px; }
+  .rail-title { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; opacity: .8; }
+
+  .rail-tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    padding: 3px; margin: 8px 0 10px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg) 55%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .rail-tabs button {
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px;
+    padding: 6px 4px; border-radius: 9px; cursor: pointer; transition: background .15s, color .15s;
+  }
+  .rail-tabs button:hover { color: var(--text); }
+  .rail-tabs button[aria-selected="true"] {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+    color: var(--text);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent), 0 6px 14px -8px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+
+  .rail-search {
+    margin-bottom: 10px; border-radius: 12px;
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .rail-search:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .rail-panel { gap: 4px; }
+  .rail-grp-title {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 10px; letter-spacing: .8px; text-transform: uppercase;
+    color: var(--muted); margin: 10px 2px 4px; opacity: .85;
+  }
+  .rail-grp-title::after {
+    content: ''; flex: 1 1 auto; height: 1px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--text) 14%, transparent), transparent);
+  }
+
+  .rail-item {
+    position: relative; border-radius: 12px; padding: 8px 10px; font-size: 12.5px;
+    transition: background .15s, color .15s, transform .12s;
+  }
+  .rail-item:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .rail-item[aria-pressed="true"] {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--text);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent);
+  }
+  .rail-item[aria-pressed="true"]::before {
+    content: ''; position: absolute; inset-inline-end: 0; top: 18%; bottom: 18%;
+    width: 3px; border-radius: 3px; background: var(--accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .rail-item .count {
+    font-size: 10px; padding: 1px 7px; border-radius: 99px;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .rail-item[aria-pressed="true"] .count { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text); }
+  .rail-tag { border-radius: 11px; padding: 6px 10px; }
+  .rail-tag:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .rail-sec-head { border-radius: 10px; }
+  .rail-sec-head:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  .rail-manage-btn {
+    margin-top: 8px; border-radius: 11px;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+    border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .rail-manage-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+  .rail-foot { margin-top: auto; padding-top: 6px; }
+}
+
+/* لايت: نفس الفكرة بظل أهدى وحدود أوضح */
+html[data-theme="light"] .rail {
+  border-color: color-mix(in srgb, #16203a 10%, transparent);
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, #eef1f8 92%, transparent));
+  box-shadow:
+    0 24px 50px -24px rgba(22, 32, 58, .28),
+    0 6px 16px -12px rgba(22, 32, 58, .18),
+    inset 0 1px 0 #fff;
+}
+html[data-theme="light"] .rail-tabs { background: #f4f6fb; border-color: #e3e8f2; }
+html[data-theme="light"] .rail-search { background: #f6f8fd; border-color: #e3e8f2; }
+html[data-theme="light"] .rail-item .count { background: #eef1f8; }
