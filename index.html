@@ -123,6 +123,8 @@
       <div class="rail-panel" data-panel="views">
         <p class="rail-grp-title">الوجهات</p>
         <div id="railViews"></div>
+        <p class="rail-grp-title">المصادر</p>
+        <div id="railSources"></div>
       </div>
 
       <div class="rail-panel" data-panel="tags">
@@ -215,12 +217,23 @@
               ضيف ريل
             </button>
             <label class="check"><input type="checkbox" id="onlyFav"> المفضلة بس</label>
+            <button type="button" id="tagMode" class="btn ghost small" aria-pressed="false" title="دمج التاجات: أو / و">تاجات: أو (OR)</button>
+            <label class="select-wrap">
+              <span class="sr-only">عدد في الصفحة</span>
+              <select id="pageSize" title="عدد الريلز في الصفحة">
+                <option value="12">12 في الصفحة</option>
+                <option value="24">24 في الصفحة</option>
+                <option value="48">48 في الصفحة</option>
+                <option value="0">الكل</option>
+              </select>
+            </label>
             <label class="select-wrap">
               <span class="sr-only">ترتيب</span>
               <select id="sort">
                 <option value="new">الأحدث أولاً</option>
                 <option value="old">الأقدم أولاً</option>
                 <option value="title">حسب العنوان</option>
+                <option value="comments">الأكتر تعليقات</option>
                 <option value="tags">الأكتر تاجات</option>
               </select>
             </label>
@@ -228,9 +241,17 @@
           </div>
         </section>
 
+        <p class="search-hint">أوامر البحث: <code>tag:طبخ</code> · <code>is:fav</code> · <code>has:cover</code> · <code>after:2026-12-01</code> · <code>before:2026-12-31</code> · <code>sort:comments</code></p>
         <p class="filter-note" id="filterNote" hidden></p>
 
         <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
+
+        <nav class="pager" id="pager" aria-label="صفحات الأرشيف" hidden>
+          <button type="button" id="prevPage" class="btn ghost small">‹ السابق</button>
+          <div class="pages" id="pageNums"></div>
+          <button type="button" id="nextPage" class="btn ghost small">التالي ›</button>
+        </nav>
+        <p class="range-note" id="rangeNote" hidden></p>
 
         <div id="empty" class="empty card" hidden>
           <svg class="art art-empty" aria-hidden="true"><use href="#art-reel"/></svg>
