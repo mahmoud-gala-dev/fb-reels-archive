@@ -155,3 +155,49 @@ test('parseMetaTags: بيرجع فاضي لو مفيش og', () => {
   assert.deepEqual(F.parseMetaTags('<html><body>hi</body></html>'), { title: '', desc: '', image: '' });
   assert.deepEqual(F.parseMetaTags(null), { title: '', desc: '', image: '' });
 });
+
+test('migrateState + addComment + removeComment', () => {
+  const s = F.migrateState({
+    entries: [{ id: 'a', url: 'https://www.facebook.com/reel/1/', comment: 'قديم', createdAt: '2026-01-01T00:00:00Z' }],
+    prefs: { sort: 'old' }
+  });
+  assert.equal(s.entries[0].comments.length, 1);
+  assert.equal(s.entries[0].comments[0].text, 'قديم');
+  assert.equal(s.prefs.sort, 'old');
+  const entry = s.entries[0];
+  const c = F.addComment(entry, 'تعليق تاني', '2026-02-02T00:00:00Z');
+  assert.ok(c && c.id);
+  assert.equal(entry.comments.length, 2);
+  assert.equal(F.removeComment(entry, c.id), true);
+  assert.equal(entry.comments.length, 1);
+  assert.equal(F.removeComment(entry, 'nope'), false);
+  assert.equal(F.addComment(entry, '   '), null);
+});
+
+test('parseRoute + stepId', () => {
+  assert.deepEqual(F.parseRoute('#/'), { view: 'grid', id: '' });
+  assert.deepEqual(F.parseRoute('#/watch/abc123'), { view: 'watch', id: 'abc123' });
+  assert.deepEqual(F.parseRoute(''), { view: 'grid', id: '' });
+  const ids = ['a', 'b', 'c'];
+  assert.equal(F.stepId(ids, 'a', 1), 'b');
+  assert.equal(F.stepId(ids, 'c', 1), 'c');
+  assert.equal(F.stepId(ids, 'a', -1), 'a');
+  assert.equal(F.stepId(ids, 'x', 1), 'a');
+  assert.equal(F.stepId([], 'a', 1), '');
+});
+
+test('parseBulkLines: حالة كل سطر', () => {
+  const rows = F.parseBulkLines('https://www.facebook.com/reel/1/?fbclid=z\n\nكلام\nhttps://fb.watch/x1/');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].ok, true);
+  assert.equal(rows[0].url, 'https://www.facebook.com/reel/1');
+  assert.equal(rows[1].ok, false);
+  assert.equal(rows[2].ok, true);
+  assert.equal(rows[2].url, 'https://fb.watch/x1');
+});
+
+test('البحث بيشمل كل التعليقات', () => {
+  const entry = F.migrateEntry({ id: 'a', url: 'https://x/1', title: 't', comments: [{ id: 'c1', text: 'كلام مهم' }, { id: 'c2', text: 'حاجة تانية' }], tags: [], createdAt: '2026-01-01' });
+  assert.equal(F.filterEntries([entry], { query: 'تانيه' }).length, 1);
+  assert.equal(F.filterEntries([entry], { query: 'مهم' }).length, 1);
+});
