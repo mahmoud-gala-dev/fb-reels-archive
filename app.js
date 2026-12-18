@@ -1541,7 +1541,12 @@
     const idx = viewIds.indexOf(entry.id);
     const poster = posters.get(entry.id);
     els.watchEditor.hidden = true;
-    els.watchCrumb.textContent = entry.title || 'ريل';
+    const crumbSrc = sourceInfo(entry);
+    const crumbEn = { youtube: 'YouTube', facebook: 'Facebook', other: 'Link' };
+    const crumbName = I18.lang() === 'en' ? (crumbEn[crumbSrc.key] || 'Link') : crumbSrc.short;
+    const rawTitle = (entry.title || 'ريل').replace(/\s+/g, ' ').trim();
+    const shortTitle = rawTitle.length > 44 ? rawTitle.slice(0, 44).replace(/\s+\S*$/, '') + '…' : rawTitle;
+    els.watchCrumb.textContent = crumbName ? crumbName + ' · ' + shortTitle : shortTitle;
     if (entry.title) els.watchCrumb.setAttribute('data-raw', '1'); else els.watchCrumb.removeAttribute('data-raw');
     els.watchTitle.textContent = entry.title || 'ريل';
     if (entry.title) els.watchTitle.setAttribute('data-raw', '1'); else els.watchTitle.removeAttribute('data-raw');
