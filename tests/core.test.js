@@ -340,6 +340,7 @@ test('avatarFor: حروف أولى عربية + لون ثابت لنفس الا�
   assert.equal(a.initials, 'مج');
   assert.match(a.color, /^#[0-9a-f]{6}$/i);
   assert.deepEqual(F.avatarFor('محمود جلال'), a);
+  assert.equal(F.avatarFor('شسي').initials, 'ش');
   assert.notEqual(F.avatarFor('سارة').initials, a.initials);
   assert.equal(F.avatarFor('').initials, '؟');
 });
