@@ -1,6 +1,6 @@
 /* أرشيف ريلز — Service Worker: أصول التطبيق offline-first + كاش للصور */
-const CACHE = 'fra-shell-v5';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './core.js'];
+const CACHE = 'fra-shell-v6';
+const SHELL = ['./', './index.html', './styles.css', './app.js', './core.js', './i18n.js', './vendor/flatpickr.min.js', './vendor/flatpickr.min.css', './vendor/flatpickr.ar.js', './vendor/tom-select.min.js', './vendor/tom-select.min.css'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
