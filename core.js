@@ -752,7 +752,7 @@
     const raw = String(name == null ? '' : name).trim();
     const words = raw.split(/\s+/).filter(Boolean);
     let initials = words.slice(0, 2).map((w) => Array.from(w)[0] || '').join('');
-    if (words.length === 1) initials = Array.from(words[0]).slice(0, 2).join('');
+    if (words.length === 1) initials = Array.from(words[0]).slice(0, 1).join('');
     if (!initials) initials = '؟';
     let h = 0;
     for (const ch of Array.from(raw || '?')) h = (h * 31 + ch.codePointAt(0)) % 100003;
