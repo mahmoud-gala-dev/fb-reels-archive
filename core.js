@@ -340,11 +340,12 @@
     return out;
   }
 
-  function addComment(entry, text, nowIso) {
+  function addComment(entry, text, nowIso, author) {
     const value = String(text == null ? '' : text).trim();
     if (!entry || !value) return null;
     if (!Array.isArray(entry.comments)) entry.comments = [];
-    const comment = { id: uid(), text: value.slice(0, 1000), createdAt: nowIso || new Date().toISOString() };
+    const who = String(author == null ? '' : author).trim().slice(0, 40);
+    const comment = { id: uid(), text: value.slice(0, 1000), author: who, createdAt: nowIso || new Date().toISOString() };
     entry.comments.push(comment);
     entry.updatedAt = comment.createdAt;
     return comment;
@@ -746,6 +747,41 @@
     return { entries: list, added, skipped };
   }
 
+  /** أفاتار محلي بالكامل: حروف أولى + لون ثابت مشتق من الاسم */
+  function avatarFor(name) {
+    const raw = String(name == null ? '' : name).trim();
+    const words = raw.split(/\s+/).filter(Boolean);
+    let initials = words.slice(0, 2).map((w) => Array.from(w)[0] || '').join('');
+    if (words.length === 1) initials = Array.from(words[0]).slice(0, 2).join('');
+    if (!initials) initials = '؟';
+    let h = 0;
+    for (const ch of Array.from(raw || '?')) h = (h * 31 + ch.codePointAt(0)) % 100003;
+    return { initials: Array.from(initials).slice(0, 2).join(''), color: TAG_PALETTE[h % TAG_PALETTE.length], hue: h % 360 };
+  }
+
+  /** وقت نسبي بالعربي: دلوقتي / من 5 دقيقة / امبارح / من 3 أيام / التاريخ */
+  function relativeTime(iso, nowIso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const n = nowIso ? new Date(nowIso) : new Date();
+    const diff = Math.max(0, n.getTime() - d.getTime());
+    const plural = (n, one, two, few, many) => {
+      if (n === 1) return one;
+      if (n === 2) return two;
+      if (n >= 3 && n <= 10) return n + ' ' + few;
+      return n + ' ' + many;
+    };
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return 'دلوقتي';
+    if (mins < 60) return 'من ' + plural(mins, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة');
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return 'من ' + plural(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+    const days = Math.floor(hours / 24);
+    if (days === 1) return 'امبارح';
+    if (days < 7) return 'من ' + plural(days, '', 'يومين', 'أيام', 'يوم');
+    return formatDate(iso);
+  }
+
   function formatDate(iso, locale) {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
@@ -813,6 +849,8 @@
     migrateState,
     addComment,
     removeComment,
+    avatarFor,
+    relativeTime,
     commentTexts,
     parseRoute,
     parseBulkLines,
