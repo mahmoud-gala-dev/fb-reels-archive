@@ -248,3 +248,89 @@ test('deleteTag + untaggedCount + statsFor', () => {
   assert.equal(s.untagged, 1);
   assert.equal(s.withPoster, 1);
 });
+
+test('parseSearch: بارامترات tag:/is:fav/has:cover/after:/sort:', () => {
+  const q = F.parseSearch('كيك tag:طبخ|حلويات is:fav has:cover after:2026-12-01 sort:comments');
+  assert.equal(q.text, 'كيك');
+  assert.deepEqual(q.tags, ['طبخ', 'حلويات']);
+  assert.equal(q.fav, true);
+  assert.equal(q.cover, 'yes');
+  assert.equal(q.after, '2026-12-01');
+  assert.equal(q.sort, 'comments');
+  assert.equal(F.parseSearch('كلام عادي').text, 'كلام عادي');
+});
+
+test('filterAdvanced: AND/OR + غلاف + تواريخ', () => {
+  const entries = [
+    { id: '1', title: 'أ', tags: ['س', 'ص'], createdAt: '2026-12-10T00:00:00Z', fav: true, comments: [] },
+    { id: '2', title: 'ب', tags: ['س'], createdAt: '2026-12-15T00:00:00Z', fav: false, comments: [] }
+  ];
+  const posterIds = new Set(['1']);
+  assert.equal(F.filterAdvanced(entries, { tags: ['س'], tagMode: 'or' }).length, 2);
+  assert.equal(F.filterAdvanced(entries, { tags: ['س', 'ص'], tagMode: 'and' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { cover: 'yes', posterIds }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { cover: 'no', posterIds }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { after: '2026-12-12' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { before: '2026-12-11' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { onlyFav: true }).length, 1);
+});
+
+test('paginate + pageRange', () => {
+  const list = Array.from({ length: 50 }, (_, i) => ({ id: String(i) }));
+  const p2 = F.paginate(list, 2, 12);
+  assert.equal(p2.page, 2);
+  assert.equal(p2.pages, 5);
+  assert.equal(p2.from, 13);
+  assert.equal(p2.to, 24);
+  assert.equal(p2.items.length, 12);
+  assert.equal(F.paginate(list, 99, 12).page, 5);
+  assert.equal(F.paginate([], 1, 12).pages, 1);
+  assert.deepEqual(F.pageRange(5, 12), [1, '…', 4, 5, 6, '…', 12]);
+  assert.deepEqual(F.pageRange(2, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(F.pageRange(1, 12), [1, 2, '…', 12]);
+});
+
+test('highlight: تظليل آمن', () => {
+  assert.equal(F.highlight('وصفة كيك سريعة', 'كيك'), 'وصفة <mark>كيك</mark> سريعة');
+  assert.equal(F.highlight('<b>كيك</b>', 'كيك'), '&lt;b&gt;<mark>كيك</mark>&lt;/b&gt;');
+  assert.equal(F.highlight('مفيش', ''), 'مفيش');
+  assert.equal(F.highlight('احمد', 'أحمد'), '<mark>احمد</mark>');
+});
+
+test('يوتيوب: تطبيع كل أشكال الروابط', () => {
+  const a = F.normalizeUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s');
+  assert.equal(a.source, 'youtube');
+  assert.equal(a.id, 'dQw4w9WgXcQ');
+  assert.equal(a.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(F.normalizeUrl('https://youtu.be/dQw4w9WgXcQ?si=abc').id, 'dQw4w9WgXcQ');
+  assert.equal(F.normalizeUrl('https://www.youtube.com/shorts/abc123XYZ').kind, 'shorts');
+  assert.equal(F.normalizeUrl('https://www.youtube.com/embed/abc123XYZ').id, 'abc123XYZ');
+  assert.equal(F.normalizeUrl('https://m.youtube.com/live/abc123XYZ').kind, 'live');
+  assert.equal(F.normalizeUrl('https://www.youtube.com/').ok, false);
+});
+
+test('يوتيوب: مصغرة + مشغل + مصدر', () => {
+  assert.equal(F.ytThumb('abc'), 'https://i.ytimg.com/vi/abc/maxresdefault.jpg');
+  assert.equal(F.ytThumb('abc', 'hqdefault'), 'https://i.ytimg.com/vi/abc/hqdefault.jpg');
+  assert.match(F.ytEmbed('abc'), /^https:\/\/www\.youtube-nocookie\.com\/embed\/abc\?/);
+  const entry = { url: 'https://youtu.be/abc123XYZ' };
+  assert.match(F.embedUrl(entry), /youtube-nocookie\.com\/embed\/abc123XYZ/);
+  assert.equal(F.sourceOf(entry), 'youtube');
+  assert.equal(F.sourceLabel(entry), 'يوتيوب');
+  assert.equal(F.sourceOf({ url: 'https://www.facebook.com/reel/123/' }), 'facebook');
+  assert.equal(F.sourceLabel({ url: 'https://www.facebook.com/reel/123/' }), 'ريلز');
+  assert.equal(F.isPortrait({ url: 'https://www.youtube.com/shorts/abc123XYZ' }), true);
+  assert.equal(F.isPortrait({ url: 'https://www.youtube.com/watch?v=abc123XYZ' }), false);
+});
+
+test('فلتر المصدر: source:youtube / facebook / reels', () => {
+  const entries = [
+    { id: '1', url: 'https://www.youtube.com/watch?v=abc123XYZ', tags: [], comments: [] },
+    { id: '2', url: 'https://www.facebook.com/reel/123/', tags: [], comments: [] },
+    { id: '3', url: 'https://www.facebook.com/watch/?v=999', tags: [], comments: [] }
+  ];
+  assert.equal(F.parseSearch('source:youtube').source, 'youtube');
+  assert.equal(F.filterAdvanced(entries, { source: 'youtube' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { source: 'facebook' }).length, 2);
+  assert.equal(F.filterAdvanced(entries, { source: 'reels' }).length, 1);
+});
