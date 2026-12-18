@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أوفلاين — أرشيف ريلز</title>
+<meta name="theme-color" content="#0f1117">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<style>
+  :root { color-scheme: dark light; --bg:#0f1117; --card:#161b26; --line:#252c3a; --fg:#e8ecf4; --muted:#93a0b8; --acc:#8b5cf6; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f5f6fa; --card:#ffffff; --line:#e3e7ef; --fg:#161a22; --muted:#5b6577; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
+         background:var(--bg); color:var(--fg); font-family:"Alexandria","Segoe UI",system-ui,sans-serif; }
+  .box { width:min(460px,100%); background:var(--card); border:1px solid var(--line); border-radius:20px; padding:28px 24px; text-align:center; }
+  img { width:76px; height:76px; border-radius:18px; margin-bottom:14px; }
+  h1 { font-size:19px; margin:0 0 8px; }
+  p { margin:0 0 6px; color:var(--muted); font-size:14px; line-height:1.75; }
+  .en { direction:ltr; text-align:center; font-size:13px; margin-top:14px; }
+  button { margin-top:18px; width:100%; padding:12px 16px; border-radius:12px; border:1px solid var(--line);
+           background:var(--acc); color:#fff; font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+  button:focus-visible { outline:2px solid var(--acc); outline-offset:3px; }
+</style>
+</head>
+<body>
+  <main class="box">
+    <img src="./icon-192.png" alt="">
+    <h1>مفيش اتصال بالإنترنت</h1>
+    <p>الأرشيف المحفوظ عندك على الجهاز لسه موجود. رجّع الاتصال واضغط «حاول تاني» وهيفتح عادي.</p>
+    <button type="button" onclick="location.replace('./')">حاول تاني</button>
+    <div class="en">
+      <p><strong>You are offline.</strong></p>
+      <p>Your saved archive is still on this device. Reconnect and tap retry.</p>
+      <button type="button" onclick="location.replace('./')">Try again</button>
+    </div>
+  </main>
+</body>
+</html>
