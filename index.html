@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -266,6 +266,72 @@
         </div>
       </section>
 
+      <!-- ===== صفحة البحث والفلترة ===== -->
+      <section id="view-search" class="view" hidden>
+        <div class="search-page">
+          <header class="search-head">
+            <h1>بحث وفلترة</h1>
+            <p class="muted">ابحث في اللينكات والتعليقات والتاجات، وضيّق النتايج بالفلاتر — كل حاجة بتتحدّث وأنت بتكتب.</p>
+            <div class="search-big">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+              <input id="sq" type="search" placeholder="اكتب كلمة، أو tag:تقنية أو is:fav أو after:2026-12-01" autocomplete="off" aria-label="بحث">
+              <button type="button" class="btn ghost small" id="sqClear">مسح</button>
+            </div>
+          </header>
+
+          <div class="search-facets">
+            <section class="facet" aria-label="المصدر">
+              <h3>المصدر</h3>
+              <div class="chips" id="sqSources"></div>
+            </section>
+            <section class="facet" aria-label="التاجات">
+              <h3>التاجات <button type="button" class="btn ghost tiny" id="sqTagMode">أو (OR)</button></h3>
+              <div class="chips" id="sqTags"></div>
+            </section>
+            <section class="facet" aria-label="خيارات">
+              <h3>خيارات</h3>
+              <label class="check"><input type="checkbox" id="sqFav"> المفضلة بس</label>
+              <label class="check"><input type="checkbox" id="sqCover"> بغلاف بس</label>
+              <label class="check"><input type="checkbox" id="sqUntagged"> بدون تاج</label>
+            </section>
+            <section class="facet" aria-label="التاريخ">
+              <h3>تاريخ الإضافة</h3>
+              <div class="facet-dates">
+                <label>من <input type="date" id="sqAfter"></label>
+                <label>إلى <input type="date" id="sqBefore"></label>
+              </div>
+            </section>
+            <section class="facet" aria-label="الترتيب">
+              <h3>الترتيب والعرض</h3>
+              <select id="sqSort">
+                <option value="new">الأحدث أولاً</option>
+                <option value="old">الأقدم أولاً</option>
+                <option value="title">حسب العنوان</option>
+                <option value="comments">الأكتر تعليقات</option>
+                <option value="tags">الأكتر تاجات</option>
+              </select>
+              <div class="view-switch" role="group" aria-label="طريقة عرض النتايج">
+                <button type="button" class="view-btn" data-sview="large" aria-pressed="true">▦</button>
+                <button type="button" class="view-btn" data-sview="compact" aria-pressed="false">▤</button>
+                <button type="button" class="view-btn" data-sview="list" aria-pressed="false">☰</button>
+              </div>
+            </section>
+          </div>
+
+          <div class="search-resultbar">
+            <p id="sqCount" class="muted small"></p>
+            <button type="button" class="btn ghost small" id="sqReset">إلغاء كل الفلاتر</button>
+          </div>
+
+          <section id="searchResults" class="grid" data-view="large" aria-label="نتايج البحث"></section>
+          <div id="sqEmpty" class="empty card" hidden>
+            <svg class="art art-search" aria-hidden="true"><use href="#art-search"/></svg>
+            <h2>مفيش نتايج</h2>
+            <p>جرّب كلمة أوسع أو شيل بعض الفلاتر.</p>
+          </div>
+        </div>
+      </section>
+
       <!-- ===== صفحة المشغل ===== -->
       <section id="view-watch" class="view" hidden>
         <div class="watch card">
@@ -295,6 +361,26 @@
                 <span class="stage-play-label">تشغيل الريل</span>
               </button>
               <div id="watchFrame" class="stage-frame" hidden></div>
+              <div class="stage-tools" id="stageTools" hidden>
+                <div class="st-rate" role="group" aria-label="سرعة التشغيل">
+                  <span class="st-label">السرعة</span>
+                  <button type="button" class="st-chip" data-rate="0.5">0.5×</button>
+                  <button type="button" class="st-chip" data-rate="0.75">0.75×</button>
+                  <button type="button" class="st-chip" data-rate="1" aria-pressed="true">1×</button>
+                  <button type="button" class="st-chip" data-rate="1.25">1.25×</button>
+                  <button type="button" class="st-chip" data-rate="1.5">1.5×</button>
+                  <button type="button" class="st-chip" data-rate="1.75">1.75×</button>
+                  <button type="button" class="st-chip" data-rate="2">2×</button>
+                </div>
+                <div class="st-actions">
+                  <button type="button" class="st-btn" id="stLoop" aria-pressed="false" title="تكرار الفيديو">تكرار</button>
+                  <button type="button" class="st-btn" id="stMute" aria-pressed="false" title="كتم الصوت">كتم</button>
+                  <button type="button" class="st-btn" id="stReload" title="إعادة تحميل المشغل">إعادة</button>
+                  <button type="button" class="st-btn" id="stCinema" aria-pressed="false" title="عرض سينما">سينما</button>
+                  <button type="button" class="st-btn" id="stFull" title="ملء الشاشة">ملء الشاشة</button>
+                </div>
+                <p class="st-hint" id="stHint" hidden></p>
+              </div>
               <span class="stage-badge" id="watchBadge">ريل</span>
               <div id="watchSkeleton" class="stage-skeleton" hidden>
                 <span class="sk sk-block"></span>
@@ -424,6 +510,7 @@
         <button type="button" class="foot-link" data-foot-view="all">كل الريلز</button>
         <button type="button" class="foot-link" data-foot-view="fav">المفضلة</button>
         <button type="button" class="foot-link" data-foot-view="untagged">بدون تاج</button>
+        <button type="button" class="foot-link" data-foot-search="1">بحث وفلترة</button>
         <button type="button" class="foot-link" data-foot-add="1">ضيف ريل جديد</button>
       </nav>
 
@@ -484,7 +571,7 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="core.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="core.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>
