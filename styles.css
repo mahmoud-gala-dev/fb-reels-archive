@@ -1041,5 +1041,5 @@ mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: var(
 .comment { align-items: start; }
 .cmt-head { justify-content: flex-start; }
 .cmt-text, .cmt-name, .cmt-time { text-align: start; }
-.cmt-avatar, .cmt-me { letter-spacing: -0.5px; line-height: 1; }
+.cmt-avatar, .cmt-me { letter-spacing: 0; line-height: 1; }
 .comments header { align-items: center; }
