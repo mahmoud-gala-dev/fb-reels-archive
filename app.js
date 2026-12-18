@@ -6,7 +6,11 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_STORE = 'posters';
+  const IDB_VERSION = 2;
+  const IDB_STORE = 'thumbs';
+  const IDB_LEGACY = 'posters';
+  const MAX_THUMBS = 300;
+  const MAX_BYTES = 50 * 1024 * 1024;
   const MAX_POSTER_W = 480;
   const POSTER_QUALITY = 0.72;
 
@@ -39,12 +43,13 @@
   function cacheEls() {
     [
       'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats',
-      'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail', 'railSearch', 'railTabs',
+      'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail', 'railSearch', 'railTabs', 'railSources',
       'tagManager', 'tagManagerList', 'tagManagerClose',
       'viewGrid', 'viewWatch', 'composer', 'composerClose', 'addToggle', 'addForm', 'url', 'urlHint',
       'title', 'comment', 'tags', 'tagChipsComposer', 'tagSuggest', 'bulkToggle', 'bulkBox', 'bulk',
       'bulkRows', 'bulkSave', 'bulkClear', 'bulkHint', 'resetBtn', 'tagBar', 'onlyFav', 'sort',
       'clearFilters', 'filterNote', 'list', 'empty', 'emptyTitle', 'emptyText', 'emptyDemo',
+      'pager', 'pageNums', 'prevPage', 'nextPage', 'rangeNote', 'pageSize', 'tagMode', 'cacheNote',
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
@@ -62,7 +67,7 @@
   let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {} };
   const posters = new Map();
   const busy = new Set();
-  let filter = { query: '', tags: [], untagged: false };
+  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '' };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
@@ -72,16 +77,20 @@
   let railTab = 'views';
 
   /* ===== تخزين المصغرات ===== */
+  // ===== تخزين المصغرات كـ Blob في IndexedDB (نسخة 2) =====
+  const thumbBlobs = new Map(); // id -> {blob, at, size}
+
   const idb = (function () {
     let dbp = null;
     function open() {
       if (!dbp) {
         dbp = new Promise((resolve, reject) => {
           if (!window.indexedDB) return reject(new Error('no idb'));
-          const req = indexedDB.open(IDB_NAME, 1);
+          const req = indexedDB.open(IDB_NAME, IDB_VERSION);
           req.onupgradeneeded = () => {
             const db = req.result;
             if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+            if (!db.objectStoreNames.contains(IDB_LEGACY)) db.createObjectStore(IDB_LEGACY);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -89,25 +98,25 @@
       }
       return dbp;
     }
-    async function tx(mode, fn) {
+    async function tx(store, mode, fn) {
       const db = await open();
       return new Promise((resolve, reject) => {
-        const t = db.transaction(IDB_STORE, mode);
+        const t = db.transaction(store, mode);
         let out;
-        try { out = fn(t.objectStore(IDB_STORE)); } catch (e) { reject(e); return; }
+        try { out = fn(t.objectStore(store)); } catch (e) { reject(e); return; }
         t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
         t.onerror = () => reject(t.error);
         t.onabort = () => reject(t.error);
       });
     }
     return {
-      async get(k) { try { return await tx('readonly', (s) => s.get(k)); } catch (e) { return null; } },
-      async set(k, v) { try { await tx('readwrite', (s) => s.put(v, k)); return true; } catch (e) { return false; } },
-      async del(k) { try { await tx('readwrite', (s) => s.delete(k)); return true; } catch (e) { return false; } },
-      async all() {
+      async get(store, k) { try { return await tx(store, 'readonly', (s) => s.get(k)); } catch (e) { return null; } },
+      async set(store, k, v) { try { await tx(store, 'readwrite', (s) => s.put(v, k)); return true; } catch (e) { return false; } },
+      async del(store, k) { try { await tx(store, 'readwrite', (s) => s.delete(k)); return true; } catch (e) { return false; } },
+      async all(store) {
         try {
-          const keys = await tx('readonly', (s) => s.getAllKeys());
-          const vals = await tx('readonly', (s) => s.getAll());
+          const keys = await tx(store, 'readonly', (s) => s.getAllKeys());
+          const vals = await tx(store, 'readonly', (s) => s.getAll());
           const map = new Map();
           (keys || []).forEach((k, i) => map.set(k, vals[i]));
           return map;
@@ -115,6 +124,55 @@
       }
     };
   })();
+
+  async function pruneThumbs() {
+    const list = Array.from(thumbBlobs.entries()).map(([id, rec]) => ({ id, at: rec.at || 0, size: rec.size || 0 }));
+    let total = list.reduce((s, r) => s + r.size, 0);
+    if (list.length <= MAX_THUMBS && total <= MAX_BYTES) return 0;
+    list.sort((x, y) => x.at - y.at);
+    let removed = 0;
+    for (const row of list) {
+      if (thumbBlobs.size <= MAX_THUMBS && total <= MAX_BYTES) break;
+      const rec = thumbBlobs.get(row.id);
+      if (rec && rec.url) URL.revokeObjectURL(rec.url);
+      thumbBlobs.delete(row.id);
+      posters.delete(row.id);
+      total -= row.size;
+      removed += 1;
+      void idb.del(IDB_STORE, row.id);
+    }
+    if (removed) saveThumbIndex();
+    return removed;
+  }
+
+  function saveThumbIndex() {
+    // فهرس خفيف (من غير الصور) للعرض في الإحصائيات
+    try {
+      const idx = Array.from(thumbBlobs.values()).reduce((s, r) => s + (r.size || 0), 0);
+      localStorage.setItem('fra.thumbs.bytes', String(idx));
+      localStorage.setItem('fra.thumbs.count', String(thumbBlobs.size));
+    } catch (e) { /* تجاهل */ }
+  }
+
+  function thumbStats() {
+    let bytes = 0;
+    thumbBlobs.forEach((r) => { bytes += r.size || 0; });
+    return { count: thumbBlobs.size, bytes };
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(fr.error);
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  async function dataUrlToBlob(dataUrl) {
+    const res = await fetch(dataUrl);
+    return await res.blob();
+  }
 
   /* ===== تحميل/حفظ ===== */
   function load() {
@@ -182,7 +240,24 @@
   const findEntry = (id) => state.entries.find((e) => e.id === id) || null;
 
   function kindText(kind) {
-    return ({ reel: 'ريل', share: 'ريل مشارك', watch: 'فيديو', video: 'فيديو', story: 'ستوري', photo: 'صورة', other: 'رابط' })[kind] || 'ريل';
+    return ({
+      reel: 'ريل', share: 'ريل مشارك', watch: 'فيديو', video: 'فيديو', story: 'ستوري', photo: 'صورة',
+      shorts: 'شورتس', live: 'بث مباشر', youtube: 'يوتيوب', other: 'رابط'
+    })[kind] || 'ريل';
+  }
+
+  function sourceInfo(entry) {
+    const src = F.sourceOf(entry);
+    if (src === 'youtube') {
+      const isShorts = F.normalizeUrl(entry.url).kind === 'shorts';
+      return { key: 'youtube', label: isShorts ? 'يوتيوب · شورتس' : 'يوتيوب', short: 'يوتيوب' };
+    }
+    if (src === 'facebook') {
+      const kind = F.normalizeUrl(entry.url).kind;
+      const isReel = kind === 'reel' || kind === 'share';
+      return { key: 'facebook', label: isReel ? 'فيسبوك · ريلز' : 'فيسبوك', short: isReel ? 'ريلز' : 'فيسبوك' };
+    }
+    return { key: 'other', label: 'رابط خارجي', short: 'رابط' };
   }
 
   function download(filename, text, mime) {
@@ -234,7 +309,42 @@
     return { title: F.cleanFbTitle(d.title || ''), desc: String(d.description || '').replace(/\s+/g, ' ').trim().slice(0, 400), image: (d.image && d.image.url) || '' };
   }
 
+  async function fetchYouTubeMeta(url) {
+    const info = F.normalizeUrl(url);
+    if (!info.isYouTube) throw new Error('مش يوتيوب');
+    let title = '';
+    let author = '';
+    try {
+      const res = await fetch('https://www.youtube.com/oembed?url=' + encodeURIComponent(info.url) + '&format=json', { mode: 'cors' });
+      if (res.ok) {
+        const j = await res.json();
+        title = String(j.title || '').trim();
+        author = String(j.author_name || '').trim();
+      }
+    } catch (e) { /* نكمل بالمصغرة */ }
+    if (!title) {
+      try {
+        const html = await (await fetch('https://r.jina.ai/' + info.url, { headers: { 'X-Return-Format': 'html' } })).text();
+        const og = F.parseMetaTags(html);
+        title = og.title || '';
+        author = author || '';
+      } catch (e) { /* تجاهل */ }
+    }
+    return {
+      title: title || '',
+      desc: author ? 'قناة: ' + author : '',
+      image: F.ytThumb(info.id, 'maxresdefault'),
+      imageFallback: F.ytThumb(info.id, 'hqdefault'),
+      author
+    };
+  }
+
   async function fetchMeta(url) {
+    const info = F.normalizeUrl(url);
+    if (info.isYouTube) {
+      const yt = await fetchYouTubeMeta(url);
+      return yt;
+    }
     const errors = [];
     let best = null;
     for (const source of [fetchMetaJina, fetchMetaMicrolink]) {
@@ -264,7 +374,10 @@
     canvas.width = w; canvas.height = h;
     canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
-    return canvas.toDataURL('image/jpeg', POSTER_QUALITY);
+    return await new Promise((resolve) => {
+      if (canvas.toBlob) canvas.toBlob((b) => resolve(b), 'image/jpeg', POSTER_QUALITY);
+      else resolve(null);
+    });
   }
 
   async function fetchPoster(imageUrl) {
@@ -284,9 +397,23 @@
     return '';
   }
 
-  async function setPoster(id, dataUrl) {
-    if (dataUrl) { posters.set(id, dataUrl); await idb.set(id, dataUrl); }
-    else { posters.delete(id); await idb.del(id); }
+  async function setPoster(id, blob) {
+    const prev = thumbBlobs.get(id);
+    if (prev && prev.url) URL.revokeObjectURL(prev.url);
+    if (blob && blob.size) {
+      const url = URL.createObjectURL(blob);
+      const rec = { blob, url, at: Date.now(), size: blob.size };
+      thumbBlobs.set(id, rec);
+      posters.set(id, url);
+      await idb.set(IDB_STORE, id, { blob, at: rec.at, size: rec.size });
+      saveThumbIndex();
+      await pruneThumbs();
+    } else {
+      thumbBlobs.delete(id);
+      posters.delete(id);
+      await idb.del(IDB_STORE, id);
+      saveThumbIndex();
+    }
   }
 
   async function enrich(id) {
@@ -299,7 +426,9 @@
       if (!entry.titleTyped && meta.title) entry.title = meta.title;
       if (meta.desc) entry.desc = meta.desc;
       if (meta.image) {
-        const poster = await fetchPoster(meta.image);
+        let poster = await fetchPoster(meta.image);
+        if (!poster && meta.imageFallback) poster = await fetchPoster(meta.imageFallback);
+        if (!poster) poster = await fetchPoster(meta.image.replace('maxresdefault', 'hqdefault'));
         if (poster) await setPoster(entry.id, poster);
       }
       entry.enrichedAt = new Date().toISOString();
@@ -336,6 +465,16 @@
 
   function routeNow() {
     route = F.parseRoute(location.hash);
+    if (route.view === 'grid') {
+      readHashFilters();
+      els.search.value = filter.query;
+      els.onlyFav.checked = !!state.prefs.onlyFav;
+      if (els.pageSize) els.pageSize.value = String(filter.size || 12);
+      if (els.tagMode) {
+        els.tagMode.textContent = 'تاجات: ' + (filter.tagMode === 'and' ? 'و (AND)' : 'أو (OR)');
+        els.tagMode.setAttribute('aria-pressed', filter.tagMode === 'and' ? 'true' : 'false');
+      }
+    }
     const entry = route.view === 'watch' ? findEntry(route.id) : null;
     if (route.view === 'watch' && !entry) {
       route = { view: 'grid', id: '' };
@@ -354,10 +493,67 @@
   }
 
   /* ===== الشبكة ===== */
+  function parsedQuery() {
+    return F.parseSearch(filter.query);
+  }
+
   function currentView() {
-    let list = F.filterEntries(state.entries, { query: filter.query, tags: filter.tags, onlyFav: state.prefs.onlyFav });
+    const parsed = parsedQuery();
+    const tags = filter.tags.concat(parsed.tags);
+    let list = F.filterAdvanced(state.entries, {
+      text: parsed.text,
+      tags,
+      tagMode: filter.tagMode,
+      onlyFav: state.prefs.onlyFav || parsed.fav,
+      cover: filter.cover || parsed.cover,
+      after: filter.after || parsed.after,
+      before: filter.before || parsed.before,
+      posterIds: new Set(thumbBlobs.keys()),
+      source: filter.source || parsed.source
+    });
     if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
-    return F.sortEntries(list, state.prefs.sort);
+    return F.sortAdvanced(list, parsed.sort || state.prefs.sort);
+  }
+
+  /* ===== الصفحة في الراوت ===== */
+  function readHashFilters() {
+    const raw = String(location.hash || '');
+    const qi = raw.indexOf('?');
+    if (qi === -1) return;
+    const params = new URLSearchParams(raw.slice(qi + 1));
+    const num = (k, def) => { const v = Number(params.get(k)); return v > 0 ? v : def; };
+    filter.page = num('p', 1);
+    filter.size = num('s', filter.size || 12);
+    if (params.has('q')) filter.query = params.get('q') || '';
+    if (params.has('tags')) filter.tags = (params.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (params.has('mode')) filter.tagMode = params.get('mode') === 'and' ? 'and' : 'or';
+    if (params.has('fav')) state.prefs.onlyFav = params.get('fav') === '1';
+    if (params.has('cover')) filter.cover = params.get('cover') || '';
+    if (params.has('after')) filter.after = params.get('after') || '';
+    if (params.has('before')) filter.before = params.get('before') || '';
+    if (params.has('sort')) state.prefs.sort = params.get('sort') || state.prefs.sort;
+    if (params.has('source')) filter.source = params.get('source') || '';
+  }
+
+  function writeHashFilters() {
+    if (route.view === 'watch') return;
+    const params = new URLSearchParams();
+    if (filter.page > 1) params.set('p', String(filter.page));
+    if (filter.size && filter.size !== 12) params.set('s', String(filter.size));
+    if (filter.query) params.set('q', filter.query);
+    if (filter.tags.length) params.set('tags', filter.tags.join(','));
+    if (filter.tagMode === 'and') params.set('mode', 'and');
+    if (state.prefs.onlyFav) params.set('fav', '1');
+    if (filter.cover) params.set('cover', filter.cover);
+    if (filter.after) params.set('after', filter.after);
+    if (filter.before) params.set('before', filter.before);
+    if (state.prefs.sort && state.prefs.sort !== 'new') params.set('sort', state.prefs.sort);
+    if (filter.source) params.set('source', filter.source);
+    const qs = params.toString();
+    const next = '#/' + (qs ? '?' + qs : '');
+    if (location.hash !== next) {
+      try { history.replaceState(null, '', next); } catch (e) { location.hash = next; }
+    }
   }
 
   /* ===== شرائح التاجات الملوّنة ===== */
@@ -461,6 +657,31 @@
     addBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">＋</span><span class="rail-item-label">ضيف ريل</span><span class="kbd-hint">N</span>';
     els.railViews.appendChild(addBtn);
 
+    // المصادر
+    if (els.railSources) {
+      const counts = { youtube: 0, facebook: 0, other: 0 };
+      state.entries.forEach((e) => {
+        const s = F.sourceOf(e);
+        counts[s] = (counts[s] || 0) + 1;
+      });
+      els.railSources.innerHTML = '';
+      [['youtube', 'يوتيوب'], ['facebook', 'فيسبوك'], ['other', 'روابط تانية']].forEach(([key, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rail-item src-' + key;
+        b.dataset.source = key;
+        b.setAttribute('aria-pressed', filter.source === key ? 'true' : 'false');
+        b.innerHTML = '<span class="src-dot" aria-hidden="true"></span><span class="rail-item-label">' + label + '</span><span class="count">' + (counts[key] || 0) + '</span>';
+        b.addEventListener('click', () => {
+          filter.source = filter.source === key ? '' : key;
+          filter.page = 1;
+          if (route.view === 'watch') navigateTo('#/');
+          else renderGrid();
+        });
+        els.railSources.appendChild(b);
+      });
+    }
+
     // التاجات: مجموعتين
     els.railTags.innerHTML = '';
     const pinned = tags.filter((t) => t.pinned);
@@ -502,13 +723,21 @@
       ['تاجات', stats.tags],
       ['تعليقات', stats.comments],
       ['مفضلة', stats.fav],
-      ['بدون غلاف', Math.max(0, stats.entries - stats.withPoster)]
+      ['بدون غلاف', Math.max(0, stats.entries - stats.withPoster)],
+      ['كاش المصغرات', (thumbStats().bytes / (1024 * 1024)).toFixed(1) + ' م.ب']
     ].forEach((pair) => {
       const row = document.createElement('div');
       row.className = 'rail-stat';
       row.innerHTML = '<span>' + esc(pair[0]) + '</span><b>' + pair[1] + '</b>';
       els.railStats.appendChild(row);
     });
+
+    const dl = document.createElement('button');
+    dl.type = 'button';
+    dl.className = 'rail-manage-btn';
+    dl.textContent = 'تنزيل المصغرات الناقصة';
+    dl.addEventListener('click', () => { closeRailDrawer(); fetchMissingPosters(); });
+    els.railStats.appendChild(dl);
 
     applySidebarSections();
   }
@@ -563,7 +792,7 @@
     thumb.innerHTML =
       (poster ? '<img src="' + poster + '" alt="" loading="lazy" decoding="async">' : '<div class="thumb-ph">' + ICON_FILM + '</div>') +
       (loading ? '<span class="sk sk-block thumb-sk" aria-hidden="true"></span>' : '') +
-      '<span class="kind-badge">' + esc(kindText(entry.kind)) + '</span>' +
+      '<span class="kind-badge src-' + esc(sourceInfo(entry).key) + '">' + esc(sourceInfo(entry).short) + '</span>' +
       (entry.fav ? '<span class="fav-badge" aria-hidden="true">★</span>' : '') +
       '<span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
     art.appendChild(thumb);
@@ -576,7 +805,7 @@
     const titleBtn = document.createElement('button');
     titleBtn.type = 'button';
     titleBtn.dataset.act = 'open';
-    titleBtn.textContent = entry.title || 'ريل';
+    titleBtn.innerHTML = F.highlight(entry.title || 'ريل', parsedQuery().text);
     title.appendChild(titleBtn);
     body.appendChild(title);
 
@@ -602,7 +831,7 @@
     if (firstComment) {
       const p = document.createElement('p');
       p.className = 'vcard-comment';
-      p.textContent = firstComment.text;
+      p.innerHTML = F.highlight(firstComment.text, parsedQuery().text);
       body.appendChild(p);
     }
 
@@ -633,15 +862,20 @@
   }
 
   function renderGrid() {
-    const view = currentView();
-    viewIds = view.map((e) => e.id);
+    const all = currentView();
+    const paged = F.paginate(all, filter.page, filter.size);
+    filter.page = paged.page;
+    const view = paged.items;
+    viewIds = all.map((e) => e.id);
     els.list.innerHTML = '';
     const frag = document.createDocumentFragment();
     view.forEach((e) => frag.appendChild(cardEl(e)));
     els.list.appendChild(frag);
+    renderPager(paged);
+    writeHashFilters();
 
     const hasEntries = state.entries.length > 0;
-    const filtered = hasEntries && view.length === 0;
+    const filtered = hasEntries && paged.total === 0;
     els.empty.hidden = view.length > 0;
     if (filtered) {
       els.emptyTitle.textContent = 'مفيش نتايج للفلتر ده';
@@ -655,7 +889,7 @@
       $('.art-empty', els.empty).firstElementChild.setAttribute('href', '#art-reel');
     }
 
-    const active = filter.tags.length > 0 || !!filter.query || state.prefs.onlyFav;
+    const active = filter.tags.length > 0 || !!filter.query || state.prefs.onlyFav || !!filter.source;
     els.clearFilters.hidden = !active;
     if (active && hasEntries) {
       els.filterNote.hidden = false;
@@ -663,7 +897,8 @@
       if (filter.query) bits.push('بحث: «' + filter.query + '»');
       if (filter.tags.length) bits.push('تاجات: ' + filter.tags.join('، '));
       if (state.prefs.onlyFav) bits.push('المفضلة بس');
-      els.filterNote.textContent = 'بتعرض ' + view.length + ' من ' + state.entries.length + ' — ' + bits.join(' · ');
+      if (filter.source) bits.push('المصدر: ' + ({ youtube: 'يوتيوب', facebook: 'فيسبوك', reels: 'ريلز' }[filter.source] || filter.source));
+      els.filterNote.textContent = 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' (من ' + state.entries.length + ') — ' + bits.join(' · ');
     } else {
       els.filterNote.hidden = true;
     }
@@ -672,7 +907,44 @@
     renderSidebar();
     renderTagBar();
     renderSuggest();
-    setStatus(hasEntries ? view.length + ' من ' + state.entries.length + ' ريل معروض' : 'الأرشيف فاضي');
+    setStatus(hasEntries ? 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' ريل · صفحة ' + paged.page + '/' + paged.pages : 'الأرشيف فاضي');
+  }
+
+  function renderPager(paged) {
+    if (!els.pager) return;
+    els.pager.hidden = paged.pages <= 1;
+    els.prevPage.disabled = paged.page <= 1;
+    els.nextPage.disabled = paged.page >= paged.pages;
+    els.pageNums.innerHTML = '';
+    F.pageRange(paged.page, paged.pages).forEach((n) => {
+      if (n === '…') {
+        const span = document.createElement('span');
+        span.className = 'gap';
+        span.textContent = '…';
+        els.pageNums.appendChild(span);
+        return;
+      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'page-num' + (n === paged.page ? ' is-current' : '');
+      b.textContent = String(n);
+      b.setAttribute('aria-current', n === paged.page ? 'page' : 'false');
+      b.addEventListener('click', () => gotoPage(n));
+      els.pageNums.appendChild(b);
+    });
+    if (els.rangeNote) {
+      els.rangeNote.hidden = !paged.total;
+      els.rangeNote.textContent = 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' ريل';
+    }
+  }
+
+  function gotoPage(n) {
+    const all = currentView();
+    const pages = Math.max(1, Math.ceil(all.length / (filter.size || all.length || 1)));
+    filter.page = Math.min(Math.max(1, Number(n) || 1), pages);
+    renderGrid();
+    const top = els.list.getBoundingClientRect().top + window.scrollY - 90;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }
 
   function toggleTag(tag) {
@@ -681,12 +953,13 @@
     const i = filter.tags.findIndex((t) => F.tagKey(t) === key);
     if (i === -1) filter.tags.push(tag);
     else filter.tags.splice(i, 1);
+    filter.page = 1;
     if (route.view === 'watch') navigateTo('#/');
     else renderGrid();
   }
 
   function clearFilters() {
-    filter = { query: '', tags: [], untagged: false };
+    filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: filter.size || 12, source: '' };
     state.prefs.onlyFav = false;
     els.search.value = '';
     els.onlyFav.checked = false;
@@ -837,7 +1110,8 @@
     els.watchLink.textContent = entry.url;
     els.watchLink.href = entry.url;
     els.watchOpen.href = entry.url;
-    els.watchBadge.textContent = kindText(entry.kind);
+    els.watchBadge.textContent = sourceInfo(entry).label;
+    els.watchBadge.className = 'stage-badge src-' + sourceInfo(entry).key;
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
     els.watchFav.textContent = entry.fav ? '★ في المفضلة' : 'مفضلة';
     els.watchFav.setAttribute('aria-pressed', entry.fav ? 'true' : 'false');
@@ -1106,7 +1380,8 @@
     const idx = state.entries.findIndex((e) => e.id === id);
     if (idx === -1) return;
     const entry = state.entries[idx];
-    const poster = posters.get(id);
+    const posterRec = thumbBlobs.get(id);
+    const posterBlob = posterRec ? posterRec.blob : null;
     state.entries.splice(idx, 1);
     void setPoster(id, '');
     save();
@@ -1114,7 +1389,7 @@
     else renderGrid();
     toast('اتحذف: ' + (entry.title || 'ريل'), 'warn', 8000).action('تراجع', () => {
       state.entries.splice(idx, 0, entry);
-      if (poster) void setPoster(id, poster);
+      if (posterBlob) void setPoster(id, posterBlob);
       save();
       refreshCurrentView();
     });
@@ -1130,14 +1405,18 @@
   }
 
   /* ===== استيراد/تصدير ===== */
-  function exportJson() {
+  async function exportJson() {
+    const postersOut = {};
+    for (const [id, rec] of thumbBlobs.entries()) {
+      if (rec && rec.blob) postersOut[id] = await blobToDataUrl(rec.blob);
+    }
     const payload = {
       app: 'fb-reels-archive',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       entries: state.entries,
       tagMeta: state.tagMeta,
-      posters: Object.fromEntries(posters)
+      posters: postersOut
     };
     download('fb-reels-' + todayStamp() + '.json', JSON.stringify(payload, null, 2));
     toast('اتنزّلت نسخة احتياطية فيها ' + state.entries.length + ' ريل والمصغرات.', 'ok');
@@ -1158,7 +1437,9 @@
       save();
       if (data && data.posters && typeof data.posters === 'object') {
         for (const [id, dataUrl] of Object.entries(data.posters)) {
-          if (findEntry(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) await setPoster(id, dataUrl);
+          if (findEntry(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
+            try { await setPoster(id, await dataUrlToBlob(dataUrl)); } catch (e) { /* تجاهل */ }
+          }
         }
       }
       refreshCurrentView();
@@ -1183,7 +1464,8 @@
     if (!window.confirm('هتمسح كل الأرشيف (' + state.entries.length + ' ريل) والمصغرات. متأكد؟')) return;
     const backup = state.entries.slice();
     state.entries = [];
-    posters.forEach((v, k) => void idb.del(k));
+    thumbBlobs.forEach((rec, k) => { if (rec.url) URL.revokeObjectURL(rec.url); void idb.del(IDB_STORE, k); });
+    thumbBlobs.clear();
     posters.clear();
     save();
     navigateTo('#/');
@@ -1276,6 +1558,7 @@
 
     els.search.addEventListener('input', () => {
       filter.query = els.search.value.trim();
+      filter.page = 1;
       if (route.view === 'watch') navigateTo('#/');
       else renderGrid();
     });
@@ -1287,7 +1570,21 @@
       else renderGrid();
     });
 
-    els.sort.addEventListener('change', () => { state.prefs.sort = els.sort.value; save(); renderGrid(); });
+    els.sort.addEventListener('change', () => { state.prefs.sort = els.sort.value; filter.page = 1; save(); renderGrid(); });
+    if (els.pageSize) els.pageSize.addEventListener('change', () => {
+      filter.size = Number(els.pageSize.value) || 0;
+      filter.page = 1;
+      renderGrid();
+    });
+    if (els.tagMode) els.tagMode.addEventListener('click', () => {
+      filter.tagMode = filter.tagMode === 'and' ? 'or' : 'and';
+      els.tagMode.textContent = 'تاجات: ' + (filter.tagMode === 'and' ? 'و (AND)' : 'أو (OR)');
+      els.tagMode.setAttribute('aria-pressed', filter.tagMode === 'and' ? 'true' : 'false');
+      filter.page = 1;
+      renderGrid();
+    });
+    if (els.prevPage) els.prevPage.addEventListener('click', () => gotoPage(filter.page - 1));
+    if (els.nextPage) els.nextPage.addEventListener('click', () => gotoPage(filter.page + 1));
     els.clearFilters.addEventListener('click', clearFilters);
 
     els.themeToggle.addEventListener('click', () => {
@@ -1554,6 +1851,8 @@
           cards[nextIndex].scrollIntoView({ block: 'nearest' });
         }
       }
+      if (route.view === 'grid' && (ev.key === 'PageDown' || ev.key === ']')) { ev.preventDefault(); gotoPage(filter.page + 1); return; }
+      if (route.view === 'grid' && (ev.key === 'PageUp' || ev.key === '[')) { ev.preventDefault(); gotoPage(filter.page - 1); return; }
       if (ev.key === 'Enter' && route.view === 'grid' && document.activeElement && document.activeElement.classList.contains('vcard')) {
         const btn = document.activeElement.querySelector('[data-act="open"]');
         if (btn) btn.click();
@@ -1570,11 +1869,39 @@
     applyTheme();
     els.onlyFav.checked = !!state.prefs.onlyFav;
     els.sort.value = state.prefs.sort || 'new';
-    const stored = await idb.all();
-    stored.forEach((v, k) => { if (typeof v === 'string') posters.set(k, v); });
+    // 1) المصغرات المحفوظة كـBlob
+    const stored = await idb.all(IDB_STORE);
+    stored.forEach((v, k) => {
+      if (v && v.blob) {
+        const rec = { blob: v.blob, url: URL.createObjectURL(v.blob), at: v.at || 0, size: v.size || v.blob.size || 0 };
+        thumbBlobs.set(k, rec);
+        posters.set(k, rec.url);
+      }
+    });
+    // 2) ترحيل النسخة القديمة (data URL نصّي) لمرة واحدة
+    try {
+      const legacy = await idb.all(IDB_LEGACY);
+      for (const [k, v] of legacy.entries()) {
+        if (typeof v === 'string' && v.startsWith('data:image') && !thumbBlobs.has(k)) {
+          try {
+            const blob = await dataUrlToBlob(v);
+            await setPoster(k, blob);
+          } catch (e) { /* تجاهل */ }
+        }
+        await idb.del(IDB_LEGACY, k);
+      }
+    } catch (e) { /* مفيش نسخة قديمة */ }
+    await pruneThumbs();
+    saveThumbIndex();
     setComposer(state.entries.length === 0);
     bind();
     routeNow();
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => { /* مش مشكلة لو مش متاح */ });
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
