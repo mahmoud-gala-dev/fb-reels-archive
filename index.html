@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>أرشيف ريلز — احفظ ريلز فيسبوك بتعليقات وتاجات</title>
-<meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مصغرات، مشغل جوه الصفحة، تعليقك وتاجاتك، بحث وفلترة.">
+<title>أرشيف ريلز — نظام المشاهدة</title>
+<meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Cpath d='M25 20l18 12-18 12z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,200 +15,294 @@
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
 
-<header class="app-header">
-  <div class="brand">
-    <span class="logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
-    </span>
-    <div class="brand-text">
-      <h1>أرشيف ريلز</h1>
-      <p class="sub" id="stats">لسه فاضي</p>
-    </div>
-  </div>
+<!-- ===== رسومات خطية أصلية (SVG) — أسلوب Line Art واحد لكل الشاشات ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="art-reel" viewBox="0 0 120 120">
+      <g class="art-line" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <rect class="draw" x="14" y="30" width="92" height="62" rx="10"/>
+        <path class="draw" d="M14 46h92"/>
+        <circle class="draw float" cx="34" cy="38" r="2.6"/>
+        <circle class="draw float-2" cx="44" cy="38" r="2.6"/>
+        <circle class="draw float-3" cx="54" cy="38" r="2.6"/>
+        <path class="draw pulse" d="M52 56l16 10-16 10z"/>
+        <path class="draw" d="M74 60h18M74 68h12M74 76h16"/>
+        <path class="draw" d="M30 92v10h60V92"/>
+      </g>
+    </symbol>
+    <symbol id="art-search" viewBox="0 0 120 120">
+      <g class="art-line" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <circle class="draw" cx="52" cy="52" r="26"/>
+        <path class="draw" d="M72 72l20 20"/>
+        <path class="draw float" d="M40 48h24M40 58h16"/>
+        <path class="draw" d="M86 30l6-6M96 42h8M78 22v-8" stroke-dasharray="2 6"/>
+      </g>
+    </symbol>
+    <symbol id="art-monitor" viewBox="0 0 120 120">
+      <g class="art-line" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect class="draw" x="18" y="24" width="84" height="56" rx="8"/>
+        <path class="draw" d="M52 60l16 10-16 10z" transform="translate(-2,-22)"/>
+        <path class="draw" d="M46 92h28M60 80v12"/>
+        <path class="draw float" d="M26 34h20" stroke-dasharray="3 5"/>
+      </g>
+    </symbol>
+    <symbol id="art-brand" viewBox="0 0 48 48">
+      <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <rect class="draw" x="7" y="11" width="34" height="26" rx="7"/>
+        <path class="pulse" fill="currentColor" stroke="none" d="M20 17.5l11 6.5-11 6.5z"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
 
-  <div class="header-actions">
-    <div class="search-wrap">
-      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
-      <input id="search" type="search" placeholder="ابحث في الروابط والتعليقات والتاجات" aria-label="بحث في الأرشيف" autocomplete="off">
-      <kbd title="اختصار البحث">Ctrl K</kbd>
+<div class="os-shell">
+  <!-- ===== شريط عنوان النظام ===== -->
+  <header class="os-titlebar">
+    <div class="win-dots" aria-hidden="true"><span class="d1"></span><span class="d2"></span><span class="d3"></span></div>
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg width="24" height="24"><use href="#art-brand"/></svg></span>
+      <div class="brand-text">
+        <h1>أرشيف ريلز</h1>
+        <p class="sub" id="stats">لسه فاضي</p>
+      </div>
     </div>
-    <button id="themeToggle" class="icon-btn" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي/النهاري">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8z"/></svg>
-    </button>
-    <div class="menu-wrap">
-      <button id="menuBtn" class="icon-btn" type="button" aria-label="قائمة الأدوات" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+    <div class="header-actions">
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <input id="search" type="search" placeholder="ابحث في الروابط والتعليقات والتاجات" aria-label="بحث في الأرشيف" autocomplete="off">
+        <kbd title="اختصار البحث">Ctrl K</kbd>
+      </div>
+      <button id="themeToggle" class="icon-btn" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي/النهاري">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8z"/></svg>
       </button>
-      <div id="menu" class="menu" hidden role="menu" aria-labelledby="menuBtn">
-        <button type="button" role="menuitem" data-menu="posters">جيب المصغرات الناقصة</button>
-        <hr>
-        <button type="button" role="menuitem" data-menu="export">نسخة احتياطية (JSON)</button>
-        <button type="button" role="menuitem" data-menu="import">استيراد نسخة (JSON)</button>
-        <button type="button" role="menuitem" data-menu="markdown">تنزيل ملف Markdown</button>
-        <button type="button" role="menuitem" data-menu="copyall">نسخ كل الروابط</button>
-        <hr>
-        <button type="button" role="menuitem" data-menu="demo">حط أمثلة للتجربة</button>
-        <button type="button" role="menuitem" data-menu="wipe" class="danger">مسح كل الأرشيف</button>
-      </div>
-    </div>
-  </div>
-</header>
-
-<main id="main">
-  <section class="composer card" id="composer" aria-labelledby="addTitle">
-    <div class="composer-head">
-      <h2 id="addTitle">ضيف ريل</h2>
-      <p class="hint">الصق رابط الريل، اكتب تعليقك، وحط تاجات (بينهم فاصلة).</p>
-      <button type="button" id="composerClose" class="icon-btn composer-close" aria-label="إخفاء فورم الإضافة" title="إخفاء">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-    </div>
-
-    <form id="addForm" novalidate>
-      <div class="field">
-        <label for="url">رابط الريل</label>
-        <input id="url" name="url" type="text" inputmode="url" dir="ltr" placeholder="https://www.facebook.com/reel/1234567890" autocomplete="off" spellcheck="false">
-        <p class="hint" id="urlHint" role="status"></p>
-      </div>
-
-      <div class="field">
-        <label for="title">عنوان (اختياري)</label>
-        <input id="title" name="title" type="text" placeholder="هيتجاب تلقائي من فيسبوك لو سيبته فاضي">
-      </div>
-
-      <div class="field">
-        <label for="comment">تعليقك</label>
-        <textarea id="comment" name="comment" rows="2" placeholder="ليه حفظت الريل ده؟ أهم حاجة فيه إيه؟"></textarea>
-      </div>
-
-      <div class="field">
-        <label for="tags">تاجات</label>
-        <input id="tags" name="tags" type="text" placeholder="برمجة، تصميم، وصفات" autocomplete="off">
-        <div id="tagSuggest" class="chips small" aria-label="تاجات مستخدمة قبل كده"></div>
-      </div>
-
-      <div class="composer-actions">
-        <button type="submit" class="btn primary">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>
-          حفظ الريل
+      <div class="menu-wrap">
+        <button id="menuBtn" class="icon-btn" type="button" aria-label="قائمة الأدوات" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
         </button>
-        <button type="button" id="bulkToggle" class="btn ghost" aria-expanded="false" aria-controls="bulkBox">لصق عدة روابط</button>
-        <button type="reset" id="resetBtn" class="btn ghost">تفريغ</button>
+        <div id="menu" class="menu" hidden role="menu" aria-labelledby="menuBtn">
+          <button type="button" role="menuitem" data-menu="posters">جيب المصغرات الناقصة</button>
+          <hr>
+          <button type="button" role="menuitem" data-menu="export">نسخة احتياطية (JSON)</button>
+          <button type="button" role="menuitem" data-menu="import">استيراد نسخة (JSON)</button>
+          <button type="button" role="menuitem" data-menu="markdown">تنزيل ملف Markdown</button>
+          <button type="button" role="menuitem" data-menu="copyall">نسخ كل الروابط</button>
+          <hr>
+          <button type="button" role="menuitem" data-menu="demo">حط أمثلة للتجربة</button>
+          <button type="button" role="menuitem" data-menu="wipe" class="danger">مسح كل الأرشيف</button>
+        </div>
       </div>
+    </div>
+  </header>
 
-      <div id="bulkBox" class="bulk" hidden>
-        <label for="bulk">روابط كتير، كل رابط في سطر</label>
-        <textarea id="bulk" rows="5" dir="ltr" placeholder="https://www.facebook.com/reel/111&#10;https://www.facebook.com/reel/222" spellcheck="false"></textarea>
-        <p class="hint">التعليق والتاجات اللي فوق هيتطبقوا على كل الروابط دي. المتكرر هيتخطى.</p>
-        <button type="button" id="bulkSave" class="btn primary">حفظ الكل</button>
-      </div>
-    </form>
-  </section>
-
-  <section class="toolbar" aria-label="أدوات الترتيب والفلترة">
-    <div id="tagBar" class="chips" role="group" aria-label="فلترة بالتاجات"></div>
-    <div class="toolbar-right">
-      <button type="button" id="addToggle" class="btn primary small">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        ضيف ريل
+  <div class="os-body">
+    <!-- ===== شريط التنقّل الجانبي ===== -->
+    <nav class="rail" aria-label="تنقّل النظام">
+      <button type="button" class="rail-btn" data-rail="all" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4.5" width="7.5" height="15" rx="2"/><rect x="13.5" y="4.5" width="7.5" height="9" rx="2"/><rect x="13.5" y="16" width="7.5" height="3.5" rx="1.6"/></svg>
+        <span>كل الريلز</span>
       </button>
-      <label class="check"><input type="checkbox" id="onlyFav"> المفضلة بس</label>
-      <label class="select-wrap">
-        <span class="sr-only">ترتيب</span>
-        <select id="sort">
-          <option value="new">الأحدث أولاً</option>
-          <option value="old">الأقدم أولاً</option>
-          <option value="title">حسب العنوان</option>
-          <option value="tags">الأكتر تاجات</option>
-        </select>
-      </label>
-      <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
-    </div>
-  </section>
+      <button type="button" class="rail-btn" data-rail="fav" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 4l2.4 5 5.6.8-4 3.9 1 5.5L12 16.6 6.9 19.2l1-5.5-4-3.9 5.6-.8z"/></svg>
+        <span>المفضلة</span>
+      </button>
+      <button type="button" class="rail-btn" data-rail="add" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 5v14M5 12h14"/></svg>
+        <span>ضيف ريل</span>
+      </button>
+      <div class="rail-sep" aria-hidden="true"></div>
+      <p class="rail-label">تاجات</p>
+      <div class="rail-tags" id="railTags"></div>
+    </nav>
 
-  <p class="filter-note" id="filterNote" hidden></p>
+    <main id="main">
+      <!-- ===== شاشة الشبكة ===== -->
+      <section id="view-grid" class="view">
+        <section class="composer card" id="composer" aria-labelledby="addTitle" hidden>
+          <div class="composer-head">
+            <h2 id="addTitle">ضيف ريل</h2>
+            <p class="hint">الصق الرابط، اكتب تعليقك، وضيف تاجات (Enter بعد كل تاج).</p>
+            <button type="button" id="composerClose" class="icon-btn composer-close" aria-label="إخفاء فورم الإضافة" title="إخفاء">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
 
-  <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
+          <form id="addForm" novalidate>
+            <div class="field">
+              <label for="url">رابط الريل</label>
+              <input id="url" name="url" type="text" inputmode="url" dir="ltr" placeholder="https://www.facebook.com/reel/1234567890" autocomplete="off" spellcheck="false">
+              <p class="hint" id="urlHint" role="status"></p>
+            </div>
 
-  <div id="empty" class="empty card" hidden>
-    <div class="empty-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M10 9.2v5.6l5-2.8z"/></svg>
-    </div>
-    <h2 id="emptyTitle">مفيش ريلز لسه</h2>
-    <p id="emptyText">الصق أول رابط ريل فوق وابدأ تبني أرشيفك.</p>
-    <button type="button" class="btn ghost" id="emptyDemo">جرّب بأمثلة</button>
+            <div class="field">
+              <label for="title">عنوان (اختياري)</label>
+              <input id="title" name="title" type="text" placeholder="هيتجاب تلقائي من فيسبوك لو سيبته فاضي">
+            </div>
+
+            <div class="field">
+              <label for="comment">تعليقك</label>
+              <textarea id="comment" name="comment" rows="2" placeholder="ليه حفظت الريل ده؟"></textarea>
+            </div>
+
+            <div class="field">
+              <label for="tags">تاجات</label>
+              <div class="taginput" id="tagInputComposer">
+                <div class="taginput-chips" id="tagChipsComposer"></div>
+                <input id="tags" name="tags" type="text" placeholder="اكتب تاج واضغط Enter" autocomplete="off">
+              </div>
+              <div id="tagSuggest" class="chips small" aria-label="تاجات مستخدمة قبل كده"></div>
+            </div>
+
+            <div class="composer-actions">
+              <button type="submit" class="btn primary">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>
+                حفظ الريل
+              </button>
+              <button type="button" id="bulkToggle" class="btn ghost" aria-expanded="false" aria-controls="bulkBox">لصق عدة روابط</button>
+              <button type="reset" id="resetBtn" class="btn ghost">تفريغ</button>
+            </div>
+
+            <div id="bulkBox" class="bulk" hidden>
+              <div class="bulk-head">
+                <label for="bulk">روابط كتير — كل رابط في سطر، وتقدر تضيف كل واحد لوحده على طول</label>
+                <button type="button" id="bulkClear" class="btn ghost small">تفريغ القائمة</button>
+              </div>
+              <textarea id="bulk" rows="3" dir="ltr" placeholder="https://www.facebook.com/reel/111&#10;https://www.facebook.com/reel/222" spellcheck="false"></textarea>
+              <div id="bulkRows" class="bulk-rows" aria-live="polite"></div>
+              <div class="bulk-foot">
+                <button type="button" id="bulkSave" class="btn primary small">أضف كل الجديد</button>
+                <span class="hint" id="bulkHint"></span>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section class="toolbar" aria-label="أدوات الترتيب والفلترة">
+          <div id="tagBar" class="chips" role="group" aria-label="فلترة بالتاجات"></div>
+          <div class="toolbar-right">
+            <button type="button" id="addToggle" class="btn primary small">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              ضيف ريل
+            </button>
+            <label class="check"><input type="checkbox" id="onlyFav"> المفضلة بس</label>
+            <label class="select-wrap">
+              <span class="sr-only">ترتيب</span>
+              <select id="sort">
+                <option value="new">الأحدث أولاً</option>
+                <option value="old">الأقدم أولاً</option>
+                <option value="title">حسب العنوان</option>
+                <option value="tags">الأكتر تاجات</option>
+              </select>
+            </label>
+            <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
+          </div>
+        </section>
+
+        <p class="filter-note" id="filterNote" hidden></p>
+
+        <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
+
+        <div id="empty" class="empty card" hidden>
+          <svg class="art art-empty" aria-hidden="true"><use href="#art-reel"/></svg>
+          <h2 id="emptyTitle">مفيش ريلز لسه</h2>
+          <p id="emptyText">الصق أول رابط ريل فوق وابدأ تبني أرشيفك.</p>
+          <button type="button" class="btn ghost" id="emptyDemo">جرّب بأمثلة</button>
+        </div>
+      </section>
+
+      <!-- ===== صفحة المشغل ===== -->
+      <section id="view-watch" class="view" hidden>
+        <div class="watch card">
+          <div class="watch-top">
+            <button type="button" id="watchBack" class="btn ghost small">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+              رجوع للشبكة
+            </button>
+            <span class="watch-crumb" id="watchCrumb"></span>
+            <div class="watch-actions">
+              <button type="button" id="watchFav" class="btn ghost small">مفضلة</button>
+              <button type="button" id="watchEdit" class="btn ghost small">تعديل</button>
+              <button type="button" id="watchDelete" class="btn ghost small danger">حذف</button>
+            </div>
+          </div>
+
+          <div class="watch-grid">
+            <div class="watch-stage" id="watchStage" data-shape="portrait">
+              <img id="watchPoster" class="stage-poster" alt="">
+              <div id="watchPh" class="stage-ph" aria-hidden="true">
+                <svg class="art art-monitor" aria-hidden="true"><use href="#art-monitor"/></svg>
+              </div>
+              <button type="button" id="watchPlay" class="stage-play">
+                <span class="stage-play-btn" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+                </span>
+                <span class="stage-play-label">تشغيل الريل</span>
+              </button>
+              <div id="watchFrame" class="stage-frame" hidden></div>
+              <span class="stage-badge" id="watchBadge">ريل</span>
+              <div id="watchSkeleton" class="stage-skeleton" hidden>
+                <span class="sk sk-block"></span>
+                <span class="sk sk-line w60"></span>
+                <span class="sk sk-line w40"></span>
+              </div>
+            </div>
+
+            <aside class="watch-side">
+              <div id="watchSideSkeleton" class="side-skeleton" hidden>
+                <span class="sk sk-line w80"></span>
+                <span class="sk sk-line w50"></span>
+                <span class="sk sk-line w70"></span>
+              </div>
+              <h2 id="watchTitle">—</h2>
+              <p class="side-meta" id="watchMeta"></p>
+              <a id="watchLink" class="side-link" target="_blank" rel="noopener noreferrer"></a>
+              <div id="watchTags" class="chips small"></div>
+
+              <section class="comments" aria-labelledby="commentsTitle">
+                <header>
+                  <h3 id="commentsTitle">تعليقاتي</h3>
+                  <span class="muted small" id="commentCount"></span>
+                </header>
+                <ul id="commentList" class="comment-list"></ul>
+                <form id="commentForm" class="comment-form">
+                  <label for="commentInput" class="sr-only">تعليق جديد</label>
+                  <input id="commentInput" type="text" placeholder="اكتب تعليق… (Enter للإضافة)" autocomplete="off">
+                  <button type="submit" class="btn primary small">ضيف</button>
+                </form>
+              </section>
+
+              <section id="watchDescBlock" class="side-block" hidden>
+                <h3>الوصف من فيسبوك</h3>
+                <p id="watchDesc" class="side-text muted-text"></p>
+              </section>
+
+              <div class="watch-nav">
+                <button type="button" id="watchPrev" class="btn ghost small">‹ السابق</button>
+                <span id="watchPos" class="muted small"></span>
+                <button type="button" id="watchNext" class="btn ghost small">التالي ›</button>
+              </div>
+
+              <p class="player-note">المشغل ده هو مشغل فيسبوك الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على فيسبوك».</p>
+              <a id="watchOpen" class="btn ghost small" target="_blank" rel="noopener noreferrer">افتح على فيسبوك ↗</a>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
-</main>
 
-<footer class="app-footer">
-  <p>البيانات (والمصغرات) بتتحفظ في المتصفح ده بس. اعمل نسخة احتياطية من القائمة (⋮) قبل ما تمسح بيانات المتصفح.</p>
-</footer>
+  <footer class="os-statusbar">
+    <span id="statusLeft" class="status-left">جاهز</span>
+    <span class="status-keys">
+      <span class="key">←</span><span class="key">→</span> تنقّل
+      <span class="sep">·</span>
+      <span class="key">Esc</span> رجوع
+      <span class="sep">·</span>
+      <span class="key">Ctrl</span><span class="key">K</span> بحث
+    </span>
+  </footer>
+</div>
 
 <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
-
-<!-- ===== مشغل الريل ===== -->
-<dialog id="player" class="player-dialog" aria-labelledby="playerTitle">
-  <div class="player-shell">
-    <div class="player-stage" id="stage" data-shape="portrait">
-      <img id="stagePoster" class="stage-poster" alt="">
-      <div id="stagePh" class="stage-ph" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M10 9.2v5.6l5-2.8z"/></svg>
-      </div>
-      <button type="button" id="stagePlay" class="stage-play">
-        <span class="stage-play-btn" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
-        </span>
-        <span class="stage-play-label">تشغيل الريل</span>
-      </button>
-      <div id="stageFrame" class="stage-frame" hidden></div>
-      <span class="stage-badge" id="stageBadge">ريل</span>
-      <button type="button" id="stageClose" class="stage-close" aria-label="إغلاق المشغل">✕</button>
-      <span class="stage-loading" id="stageLoading" hidden>بنجهز المشغل…</span>
-    </div>
-
-    <aside class="player-side">
-      <header class="side-head">
-        <div>
-          <h2 id="playerTitle">—</h2>
-          <p class="side-meta" id="playerMeta"></p>
-        </div>
-        <button type="button" id="playerClose" class="icon-btn" aria-label="إغلاق المشغل">✕</button>
-      </header>
-
-      <a id="playerLink" class="side-link" target="_blank" rel="noopener noreferrer"></a>
-
-      <section class="side-block">
-        <h3>تعليقي</h3>
-        <p id="playerComment" class="side-text">—</p>
-      </section>
-
-      <section class="side-block">
-        <h3>تاجات</h3>
-        <div id="playerTags" class="chips small"></div>
-      </section>
-
-      <section class="side-block" id="playerDescBlock" hidden>
-        <h3>الوصف من فيسبوك</h3>
-        <p id="playerDesc" class="side-text muted-text"></p>
-      </section>
-
-      <div class="side-actions">
-        <a id="playerOpen" class="btn primary" target="_blank" rel="noopener noreferrer">افتح على فيسبوك ↗</a>
-        <button type="button" id="playerFav" class="btn ghost">مفضلة</button>
-        <button type="button" id="playerEdit" class="btn ghost">تعديل</button>
-        <button type="button" id="playerDelete" class="btn ghost danger">حذف</button>
-      </div>
-
-      <div class="side-nav">
-        <button type="button" id="prevBtn" class="btn ghost small">‹ السابق</button>
-        <span id="playerPos" class="muted-text small"></span>
-        <button type="button" id="nextBtn" class="btn ghost small">التالي ›</button>
-      </div>
-
-      <p class="player-note">المشغل ده هو مشغل فيسبوك الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على فيسبوك».</p>
-    </aside>
-  </div>
-</dialog>
 
 <!-- ===== تعديل ريل ===== -->
 <dialog id="editDialog" class="dialog" aria-labelledby="editTitle">
@@ -223,12 +317,11 @@
       <input id="editTitleInput" type="text">
     </div>
     <div class="field">
-      <label for="editComment">التعليق</label>
-      <textarea id="editComment" rows="3"></textarea>
-    </div>
-    <div class="field">
       <label for="editTags">تاجات</label>
-      <input id="editTags" type="text" placeholder="برمجة، تصميم">
+      <div class="taginput" id="tagInputEdit">
+        <div class="taginput-chips" id="tagChipsEdit"></div>
+        <input id="editTags" type="text" placeholder="اكتب تاج واضغط Enter">
+      </div>
     </div>
     <div class="field">
       <label for="editPoster">صورة الغلاف</label>
