@@ -42,7 +42,7 @@
   const els = {};
   function cacheEls() {
     [
-      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats', 'railSourcesTitle',
+      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats', 'railSourcesTitle', 'ctxMenu',
       'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail', 'railSearch', 'railTabs', 'railSources',
       'tagManager', 'tagManagerList', 'tagManagerClose',
       'viewGrid', 'viewWatch', 'composer', 'composerClose', 'addToggle', 'addForm', 'url', 'urlHint',
@@ -866,6 +866,81 @@
     return art;
   }
 
+  /* ===== طريقة العرض + قائمة السياق ===== */
+  function currentViewMode() {
+    const v = state.prefs && state.prefs.view;
+    return v === 'compact' || v === 'list' ? v : 'large';
+  }
+
+  function applyViewMode() {
+    const mode = currentViewMode();
+    if (els.list) els.list.dataset.view = mode;
+    $$('.view-btn').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === mode ? 'true' : 'false'));
+  }
+
+  function closeCtx() {
+    if (els.ctxMenu) { els.ctxMenu.hidden = true; els.ctxMenu.innerHTML = ''; }
+  }
+
+  function openCtx(x, y, entry) {
+    if (!els.ctxMenu) return;
+    const menu = els.ctxMenu;
+    menu.innerHTML = '';
+    const item = (label, fn, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ctx-item' + (cls ? ' ' + cls : '');
+      b.setAttribute('role', 'menuitem');
+      b.textContent = label;
+      b.addEventListener('click', () => { closeCtx(); fn(); });
+      menu.appendChild(b);
+    };
+    const sep = () => {
+      const d = document.createElement('div');
+      d.className = 'ctx-sep';
+      menu.appendChild(d);
+    };
+    if (entry) {
+      item('افتح المشغل', () => navigateTo('#/watch/' + entry.id));
+      item('تعديل الريل', () => openEdit(entry.id));
+      item('نسخ اللينك', async () => {
+        try { await navigator.clipboard.writeText(entry.url); toast('اتنسخ اللينك.', 'ok', 2500); }
+        catch (e) { toast('المتصفح منع النسخ — افتح الريل وانسخه من العنوان.', 'warn', 4000); }
+      });
+      item(entry.fav ? 'شيل من المفضلة' : 'ضيف للمفضلة', () => toggleFav(entry.id));
+      item('نسخ كل التاجات', async () => {
+        const t = (entry.tags || []).join('، ');
+        if (!t) { toast('الريل ده مفيهوش تاجات.', 'warn', 2500); return; }
+        try { await navigator.clipboard.writeText(t); toast('اتنسخت التاجات.', 'ok', 2500); }
+        catch (e) { toast('المتصفح منع النسخ.', 'warn', 3000); }
+      });
+      sep();
+      item('حذف الريل', () => deleteEntry(entry.id), 'danger');
+      const hint = document.createElement('div');
+      hint.className = 'ctx-hint';
+      hint.textContent = entry.url.replace(/^https?:\/\//, '').slice(0, 34);
+      menu.appendChild(hint);
+    } else {
+      item('ضيف ريل جديد', () => els.addToggle.click());
+      if (filter.query || filter.tags.length || filter.source || filter.untagged || state.prefs.onlyFav) item('إلغاء الفلتر', () => els.clearFilters.click());
+      item('طريقة العرض: شبكة كبيرة', () => setViewMode('large'));
+      item('طريقة العرض: شبكة مصغّرة', () => setViewMode('compact'));
+      item('طريقة العرض: قايمة', () => setViewMode('list'));
+    }
+    menu.hidden = false;
+    const r = menu.getBoundingClientRect();
+    const px = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const py = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
+    menu.style.left = px + 'px';
+    menu.style.top = py + 'px';
+  }
+
+  function setViewMode(mode) {
+    state.prefs.view = mode === 'compact' || mode === 'list' ? mode : 'large';
+    save();
+    applyViewMode();
+  }
+
   function renderGrid() {
     const all = currentView();
     const paged = F.paginate(all, filter.page, filter.size);
@@ -873,6 +948,7 @@
     const view = paged.items;
     viewIds = all.map((e) => e.id);
     els.list.innerHTML = '';
+    applyViewMode();
     const frag = document.createDocumentFragment();
     view.forEach((e) => frag.appendChild(cardEl(e)));
     els.list.appendChild(frag);
@@ -1864,6 +1940,19 @@
     els.watchDelete.addEventListener('click', () => deleteEntry(route.id));
     els.watchPrev.addEventListener('click', () => stepWatch(-1));
     els.watchNext.addEventListener('click', () => stepWatch(1));
+    $$('.view-btn').forEach((b) => {
+      b.addEventListener('click', () => { setViewMode(b.dataset.view); renderGrid(); });
+    });
+    if (els.ctxMenu) {
+      document.addEventListener('click', (e) => { if (!els.ctxMenu.contains(e.target)) closeCtx(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtx(); });
+      document.addEventListener('scroll', closeCtx, true);
+      els.list.addEventListener('contextmenu', (ev) => {
+        const card = ev.target.closest('.vcard');
+        ev.preventDefault();
+        openCtx(ev.clientX, ev.clientY, card ? findEntry(card.dataset.id) : null);
+      });
+    }
     els.commentForm.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const entry = findEntry(route.id);
