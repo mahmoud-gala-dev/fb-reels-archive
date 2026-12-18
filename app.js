@@ -54,8 +54,11 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'sqTagSelect', 'sqDates', 'sqDatesClear',
+      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
+      'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
+      'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList', 'installBtn', 'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'railFolders', 'railSections',
+      'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'watchFolderNew', 'watchSectionNew',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
       'editPosterHint', 'editCancel', 'editCancel2', 'importFile'
@@ -68,10 +71,10 @@
   }
 
   /* ===== الحالة ===== */
-  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {} };
+  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [] };
   const posters = new Map();
   const busy = new Set();
-  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '' };
+  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '' };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
@@ -188,6 +191,8 @@
       state.entries = migrated.entries;
       state.prefs = Object.assign(state.prefs, migrated.prefs);
       state.tagMeta = parsed && parsed.tagMeta && typeof parsed.tagMeta === 'object' ? parsed.tagMeta : {};
+      state.folders = Array.isArray(parsed && parsed.folders) ? parsed.folders.filter((f) => f && f.id && f.name) : [];
+      state.sections = Array.isArray(parsed && parsed.sections) ? parsed.sections.filter((f) => f && f.id && f.name) : [];
     } catch (e) { console.warn('load failed', e); }
   }
 
@@ -208,6 +213,7 @@
     document.documentElement.setAttribute('data-theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f6fb' : '#0f1117');
+    if (window.FRA_PWA) window.FRA_PWA.syncManifest();
   }
 
   function setStatus(text) { if (els.statusLeft) els.statusLeft.textContent = text; }
@@ -632,6 +638,8 @@
       source: filter.source || parsed.source
     });
     if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
+    if (filter.folder) list = list.filter((e) => (e.folderId || '') === filter.folder);
+    if (filter.section) list = list.filter((e) => (e.sectionId || '') === filter.section);
     return F.sortAdvanced(list, parsed.sort || state.prefs.sort);
   }
 
@@ -747,6 +755,7 @@
   }
 
   function renderSidebar() {
+    renderCollections();
     ensureTagColors();
     const stats = F.statsFor(state.entries, posters.size);
     const q = F.normArabic(railQuery);
@@ -915,6 +924,23 @@
     art.className = 'vcard' + (entry.fav ? ' is-fav' : '') + (loading ? ' is-loading' : '');
     art.dataset.id = entry.id;
     art.tabIndex = -1;
+    art.draggable = true;
+    art.addEventListener('dragstart', (ev) => {
+      try { ev.dataTransfer.setData('text/plain', entry.id); ev.dataTransfer.effectAllowed = 'copy'; } catch (e) {}
+      art.classList.add('is-dragging');
+    });
+    art.addEventListener('dragend', () => art.classList.remove('is-dragging'));
+    if (selectMode) {
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'pick';
+      pick.dataset.act = 'pick';
+      pick.setAttribute('aria-pressed', selection.has(entry.id) ? 'true' : 'false');
+      pick.setAttribute('aria-label', 'تحديد');
+      pick.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg>';
+      art.appendChild(pick);
+      if (selection.has(entry.id)) art.classList.add('is-picked');
+    }
 
     const thumb = document.createElement('button');
     thumb.type = 'button';
@@ -1012,9 +1038,11 @@
   }
 
   /* ===== طريقة العرض + قائمة السياق ===== */
+  const VIEW_MODES = ['large', 'compact', 'list', 'feed', 'wall'];
+
   function currentViewMode() {
     const v = state.prefs && state.prefs.view;
-    return v === 'compact' || v === 'list' ? v : 'large';
+    return VIEW_MODES.indexOf(v) >= 0 ? v : 'large';
   }
 
   function applyViewMode() {
@@ -1091,9 +1119,71 @@
   }
 
   function setViewMode(mode) {
-    state.prefs.view = mode === 'compact' || mode === 'list' ? mode : 'large';
+    state.prefs.view = VIEW_MODES.indexOf(mode) >= 0 ? mode : 'large';
     save();
     applyViewMode();
+  }
+
+  function renderSelBar() {
+    if (!els.selBar) return;
+    els.selBar.hidden = !selectMode;
+    if (els.selToggle) els.selToggle.setAttribute('aria-pressed', selectMode ? 'true' : 'false');
+    if (els.selCount) els.selCount.textContent = selection.size + ' محدد';
+    [els.selFolder, els.selSection, els.selDelete].forEach((b) => { if (b) b.disabled = selection.size === 0; });
+  }
+
+  function toggleSelectMode(on) {
+    selectMode = typeof on === 'boolean' ? on : !selectMode;
+    if (!selectMode) selection.clear();
+    renderSelBar();
+    if (route.view === 'grid') renderGrid();
+    else if (route.view === 'search') renderSearch();
+  }
+
+  function togglePick(id) {
+    if (selection.has(id)) selection.delete(id); else selection.add(id);
+    const card = els.list && els.list.querySelector('[data-id="' + id + '"]');
+    if (card) {
+      card.classList.toggle('is-picked', selection.has(id));
+      const p = card.querySelector('.pick');
+      if (p) p.setAttribute('aria-pressed', selection.has(id) ? 'true' : 'false');
+    }
+    renderSelBar();
+  }
+
+  function openCollMenu(kind, x, y) {
+    const menu = els.ctxMenu;
+    if (!menu) return;
+    menu.innerHTML = '';
+    const list = collList(kind);
+    const item = (label, fn, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      if (cls) b.className = cls;
+      b.textContent = label;
+      b.addEventListener('click', () => { closeCtx(); fn(); });
+      menu.appendChild(b);
+    };
+    list.forEach((c) => item(c.name + ' · ' + collCount(kind, c.id), () => {
+      collAssign(kind, c.id, Array.from(selection));
+      toast((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + c.name, 'ok', 3000);
+      selection.clear(); renderSelBar(); refreshCurrentView();
+    }));
+    if (list.length) { const hr = document.createElement('hr'); menu.appendChild(hr); }
+    item(kind === 'folder' ? '＋ فولدر جديد' : '＋ قسم جديد', () => {
+      const name = window.prompt(kind === 'folder' ? 'اسم الفولدر الجديد' : 'اسم القسم الجديد', '');
+      if (!name) return;
+      const made = collCreate(kind, name);
+      if (!made) return;
+      collAssign(kind, made.id, Array.from(selection));
+      toast((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + made.name, 'ok', 3000);
+      selection.clear(); renderSelBar(); refreshCurrentView();
+    });
+    menu.hidden = false;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y - r.height - 8, window.innerHeight - r.height - 8)) + 'px';
   }
 
   function renderGrid() {
@@ -1108,6 +1198,7 @@
     view.forEach((e) => frag.appendChild(cardEl(e)));
     els.list.appendChild(frag);
     renderPager(paged);
+    renderSelBar();
     writeHashFilters();
     renderFooter();
 
@@ -1357,6 +1448,94 @@
     setTimeout(() => el.remove(), 6000);
   }
 
+  function fillCollectSelects(entry) {
+    [['folder', els.watchFolder], ['section', els.watchSection]].forEach(([kind, sel]) => {
+      if (!sel) return;
+      const cur = (entry && entry[collField(kind)]) || '';
+      sel.innerHTML = '';
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = kind === 'folder' ? 'بدون فولدر' : 'بدون قسم';
+      sel.appendChild(none);
+      collList(kind).forEach((c) => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.name;
+        sel.appendChild(o);
+      });
+      sel.value = cur;
+    });
+  }
+
+  function renderWatchTags(entry) {
+    if (!els.tagChipsWatch) return;
+    els.tagChipsWatch.innerHTML = '';
+    (entry.tags || []).forEach((tag) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip tag-chip';
+      chip.style.setProperty('--tc', F.tagColor(state.tagMeta, tag));
+      chip.setAttribute('data-raw', '1');
+      const label = document.createElement('span');
+      label.textContent = tag;
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'chip-x';
+      x.setAttribute('aria-label', 'شيل التاج ' + tag);
+      x.textContent = '×';
+      x.addEventListener('click', () => {
+        entry.tags = (entry.tags || []).filter((t) => F.tagKey(t) !== F.tagKey(tag));
+        save(); renderWatch(entry);
+      });
+      chip.appendChild(label);
+      chip.appendChild(x);
+      els.tagChipsWatch.appendChild(chip);
+    });
+    if (els.watchTagSuggest) {
+      els.watchTagSuggest.innerHTML = '';
+      const have = new Set((entry.tags || []).map((t) => F.tagKey(t)));
+      F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden && !have.has(F.tagKey(t.tag))).slice(0, 8).forEach((t) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.style.setProperty('--tc', t.color);
+        b.textContent = t.tag;
+        b.setAttribute('data-raw', '1');
+        b.addEventListener('click', () => {
+          entry.tags = (entry.tags || []).concat([t.tag]);
+          save(); renderWatch(entry);
+        });
+        els.watchTagSuggest.appendChild(b);
+      });
+    }
+  }
+
+  function renderRelated(entry) {
+    if (!els.related || !els.relatedList) return;
+    const list = relatedFor(entry, 6);
+    els.related.hidden = !list.length;
+    els.relatedList.innerHTML = '';
+    list.forEach((e) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rel-card';
+      b.dataset.rel = e.id;
+      const thumb = document.createElement('span');
+      thumb.className = 'rel-thumb';
+      const poster = posters.get(e.id);
+      thumb.innerHTML = poster ? '<img src="' + poster + '" alt="" loading="lazy">' : ICON_FILM;
+      const t = document.createElement('span');
+      t.className = 'rel-title';
+      t.textContent = e.title || 'ريل';
+      t.setAttribute('data-raw', '1');
+      const m = document.createElement('span');
+      m.className = 'rel-meta muted small';
+      m.textContent = sourceInfo(e).short + ' · ' + F.formatDate(e.createdAt);
+      b.appendChild(thumb); b.appendChild(t); b.appendChild(m);
+      b.addEventListener('click', () => navigateTo('#/watch/' + e.id));
+      els.relatedList.appendChild(b);
+    });
+  }
+
   function renderWatch(entry) {
     if (!entry) { navigateTo('#/'); return; }
     const idx = viewIds.indexOf(entry.id);
@@ -1377,7 +1556,12 @@
     els.watchBadge.className = 'stage-badge src-' + sourceInfo(entry).key;
     const sKey = sourceInfo(entry).key;
     const sName = sKey === 'youtube' ? 'يوتيوب' : 'فيسبوك';
-    if (els.watchNote) els.watchNote.textContent = 'المشغل ده هو مشغل ' + sName + ' الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على ' + sName + '».';
+    const capsNow = mediaCaps(entry);
+    if (els.watchNote) {
+      if (capsNow.kind === 'file') els.watchNote.textContent = 'ده فيديو مباشر — بيتشغل جوه الصفحة بأدوات المتصفح، والسرعة والتكرار شغالين.';
+      else if (capsNow.kind === 'none') els.watchNote.textContent = 'الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على المصدر.';
+      else els.watchNote.textContent = 'المشغل ده هو مشغل ' + sName + ' الرسمي جوه الصفحة. لو معلّق أو طلب تسجيل دخول، اضغط «افتح على ' + sName + '».';
+    }
     els.watchOpen.textContent = 'افتح على ' + sName + ' ↗';
     if (els.watchDescHead) els.watchDescHead.textContent = 'الوصف من ' + sName;
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
@@ -1386,7 +1570,10 @@
 
     // البوستر والسكيلتون (بنحافظ على المشغل لو نفس الريل شغال)
     const isPlaying = playingId === entry.id && els.watchFrame.querySelector('iframe');
-    if (els.stageTools) els.stageTools.hidden = !isPlaying;
+    if (els.stageTools) {
+      els.stageTools.hidden = !isPlaying;
+      if (isPlaying) applyTools(mediaCaps(entry));
+    }
     if (!isPlaying) {
       els.watchFrame.hidden = true;
       els.watchFrame.innerHTML = '';
@@ -1407,8 +1594,11 @@
       els.watchPoster.hidden = true;
       els.watchPh.hidden = busy.has(entry.id);
     }
-    els.watchPlay.querySelector('.stage-play-label').textContent = F.embedUrl(entry) ? 'تشغيل الريل' : 'مش متاح جوه المشغل';
+    els.watchPlay.querySelector('.stage-play-label').textContent = (mediaCaps(entry).src || F.embedUrl(entry)) ? 'تشغيل الريل' : 'مش متاح جوه المشغل';
 
+    fillCollectSelects(entry);
+    renderWatchTags(entry);
+    renderRelated(entry);
     // التاجات
     els.watchTags.innerHTML = '';
     (entry.tags || []).forEach((tag) => {
@@ -1488,6 +1678,7 @@
       del.setAttribute('aria-label', 'احذف التعليق');
       del.textContent = 'احذف';
       del.addEventListener('click', () => {
+        if (!window.confirm(I18.t('هتحذف التعليق ده. متأكد؟'))) return;
         const idx = (entry.comments || []).findIndex((x) => x && x.id === c.id);
         F.removeComment(entry, c.id);
         save();
@@ -1546,6 +1737,65 @@
     setStatus((entry.title || 'ريل') + (i >= 0 ? ' · ' + (i + 1) + '/' + viewIds.length : ''));
   }
 
+  /** قدرات المشغل للرابط الحالي: سرعة/تكرار/كتم + مصدر التشغيل */
+  function mediaCaps(entry) {
+    if (!entry) return { kind: 'none', rate: false, loop: false, mute: false, src: '', raw: '' };
+    const info = F.normalizeUrl(entry.url);
+    const url = (info && info.ok) ? info.url : entry.url;
+    if (/\.(mp4|webm|ogg|m4v|mov)(\?|#|$)/i.test(url || '')) {
+      return { kind: 'file', rate: true, loop: true, mute: true, src: url, raw: url };
+    }
+    const src = F.embedUrl(entry, { autoplay: true });
+    if (info && info.isYouTube && src) return { kind: 'youtube', rate: true, loop: true, mute: true, src: src, raw: url };
+    if (info && info.isFacebook && src) return { kind: 'facebook', rate: false, loop: false, mute: false, src: src, raw: url };
+    return { kind: 'none', rate: false, loop: false, mute: false, src: '', raw: url || '' };
+  }
+
+  function nativeVideo() {
+    return els.watchFrame ? els.watchFrame.querySelector('video') : null;
+  }
+
+  /** يعرض/يقفل أدوات المشغل حسب قدرات المصدر — من غير أي زر بيعمل خطأ */
+  function applyTools(caps) {
+    if (!els.stageTools) return;
+    const rateOk = !!(caps && caps.rate);
+    const lockNote = document.getElementById('stLockNote');
+    const openLink = document.getElementById('stOpen');
+    $$('.st-chip').forEach((c) => {
+      c.disabled = !rateOk;
+      c.setAttribute('aria-disabled', rateOk ? 'false' : 'true');
+    });
+    const rateBox = els.stageTools.querySelector('.st-rate');
+    if (rateBox) rateBox.classList.toggle('is-locked', !rateOk);
+    if (lockNote) {
+      lockNote.hidden = rateOk;
+      lockNote.textContent = rateOk ? '' : 'السرعة من داخل المشغل';
+    }
+    ['stLoop', 'stMute'].forEach((id) => {
+      const b = document.getElementById(id);
+      if (!b) return;
+      const ok = id === 'stLoop' ? !!(caps && caps.loop) : !!(caps && caps.mute);
+      b.disabled = !ok;
+      b.setAttribute('aria-disabled', ok ? 'false' : 'true');
+      if (!ok) b.setAttribute('aria-pressed', 'false');
+    });
+    if (openLink) {
+      const need = !rateOk && caps && caps.raw;
+      openLink.hidden = !need;
+      if (need) openLink.href = caps.raw;
+    }
+  }
+
+  function setRateChips(rate) {
+    $$('.st-chip').forEach((c) => c.setAttribute('aria-pressed', Number(c.dataset.rate) === rate ? 'true' : 'false'));
+  }
+
+  function applyRate(rate) {
+    const vid = nativeVideo();
+    if (vid) { try { vid.playbackRate = rate; } catch (e) {} return true; }
+    return ytCmd('setPlaybackRate', [rate]);
+  }
+
   // أمر لمشغل يوتيوب عبر postMessage (المشغل لازم يكون مفتوح بـenablejsapi=1)
   function ytCmd(func, args) {
     const frame = els.watchFrame && els.watchFrame.querySelector('iframe');
@@ -1561,19 +1811,36 @@
     const box = els.watchStage.getBoundingClientRect();
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
-    const src = F.embedUrl(entry, { width, height, autoplay: true });
+    const caps = mediaCaps(entry);
+    const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
     if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
     if (els.stageTools) els.stageTools.hidden = false;
     els.watchFrame.hidden = false;
-    els.watchFrame.innerHTML =
-      '<iframe src="' + esc(src) + '" title="مشغل ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
+    applyTools(caps);
+    if (caps.kind === 'file') {
+      els.watchFrame.innerHTML =
+        '<video class="stage-video" controls playsinline preload="metadata" src="' + esc(caps.src) + '"></video>';
+      const vid = nativeVideo();
+      if (vid) {
+        vid.addEventListener('loadedmetadata', () => {
+          const rate = Number(state.prefs && state.prefs.rate) || 1;
+          try { vid.playbackRate = rate; } catch (e) {}
+          setRateChips(rate);
+          if (state.prefs && state.prefs.loop) { vid.loop = true; const b = document.getElementById('stLoop'); if (b) b.setAttribute('aria-pressed', 'true'); }
+        });
+        vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
+      }
+    } else {
+      els.watchFrame.innerHTML =
+        '<iframe src="' + esc(caps.src || src) + '" title="مشغل ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
+    }
     els.watchPlay.hidden = true;
     els.watchPoster.hidden = true;
     els.watchPh.hidden = true;
     // طبّق السرعة/التكرار المحفوظين على مشغل يوتيوب
     const frame = els.watchFrame.querySelector('iframe');
-    if (frame) {
+    if (frame && caps.kind === 'youtube') {
       const apply = () => {
         const rate = Number(state.prefs && state.prefs.rate) || 1;
         ytCmd('setPlaybackRate', [rate]);
@@ -2006,6 +2273,7 @@
       if (!card) return;
       const id = card.dataset.id;
       const act = target.dataset.act;
+      if (act === 'pick') { togglePick(id); return; }
       if (act === 'open') navigateTo('#/watch/' + id);
       else if (act === 'fav') toggleFav(id);
       else if (act === 'copy') {
@@ -2021,6 +2289,77 @@
         renderGrid();
       }
     });
+
+    // ===== تحديد متعدد + فولدرات/أقسام =====
+    if (els.selToggle) els.selToggle.addEventListener('click', () => toggleSelectMode());
+    if (els.selClear) els.selClear.addEventListener('click', () => toggleSelectMode(false));
+    if (els.selFolder) els.selFolder.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!selection.size) return;
+      const r = ev.currentTarget.getBoundingClientRect();
+      setTimeout(() => openCollMenu('folder', r.left, r.top), 0);
+    });
+    if (els.selSection) els.selSection.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!selection.size) return;
+      const r = ev.currentTarget.getBoundingClientRect();
+      setTimeout(() => openCollMenu('section', r.left, r.top), 0);
+    });
+    if (els.selDelete) els.selDelete.addEventListener('click', () => {
+      const ids = Array.from(selection);
+      if (!ids.length) return;
+      if (!window.confirm(I18.t('هتحذف ' + ids.length + ' ريل من الأرشيف. متأكد؟'))) return;
+      const backup = ids.map((id) => findEntry(id)).filter(Boolean);
+      ids.forEach((id) => { state.entries = state.entries.filter((e) => e.id !== id); });
+      save();
+      selection.clear(); renderSelBar(); refreshCurrentView();
+      toastUndo('اتحذف ' + backup.length + ' ريل.', () => {
+        state.entries = backup.concat(state.entries);
+        save(); refreshCurrentView();
+      });
+    });
+
+    // سحب وإفلات على الفولدرات/الأقسام
+    [['folder', 'railFolders'], ['section', 'railSections']].forEach(([kind, boxId]) => {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      box.addEventListener('dragover', (ev) => {
+        const row = ev.target.closest('[data-coll]');
+        if (!row) return;
+        ev.preventDefault();
+        row.classList.add('is-drop');
+      });
+      box.addEventListener('dragleave', (ev) => {
+        const row = ev.target.closest('[data-coll]');
+        if (row) row.classList.remove('is-drop');
+      });
+      box.addEventListener('drop', (ev) => {
+        const row = ev.target.closest('[data-coll]');
+        if (!row) return;
+        ev.preventDefault();
+        row.classList.remove('is-drop');
+        const id = ev.dataTransfer.getData('text/plain');
+        if (!id) return;
+        const cid = row.dataset.coll.split(':')[1];
+        collAssign(kind, cid, [id]);
+        const c = collFind(kind, cid);
+        toast((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + (c ? c.name : ''), 'ok', 2600);
+        refreshCurrentView();
+      });
+    });
+
+    const mkNew = (kind) => {
+      const name = window.prompt(kind === 'folder' ? 'اسم الفولدر الجديد' : 'اسم القسم الجديد', '');
+      if (!name) return;
+      const made = collCreate(kind, name);
+      if (!made) return;
+      renderCollections();
+      toast((kind === 'folder' ? 'اتعمل فولدر: ' : 'اتعمل قسم: ') + made.name, 'ok', 2600);
+    };
+    const nfBtn = document.getElementById('newFolderBtn');
+    if (nfBtn) nfBtn.addEventListener('click', () => mkNew('folder'));
+    const nsBtn = document.getElementById('newSectionBtn');
+    if (nsBtn) nsBtn.addEventListener('click', () => mkNew('section'));
 
     els.railViews.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-rail]');
@@ -2202,30 +2541,34 @@
     }
 
     // ===== أدوات المشغل =====
-    const setRateChips = (rate) => {
-      $$('.st-chip').forEach((c) => c.setAttribute('aria-pressed', Number(c.dataset.rate) === rate ? 'true' : 'false'));
-    };
     $$('.st-chip').forEach((c) => {
       c.addEventListener('click', () => {
+        if (c.disabled) return;
         const rate = Number(c.dataset.rate) || 1;
         state.prefs.rate = rate;
         save();
         setRateChips(rate);
-        if (!ytCmd('setPlaybackRate', [rate])) toast('المشغل ده مش بيسمح بتغيير السرعة من برّه — السرعة من إعدادات المشغل نفسه.', 'warn', 4200);
+        applyRate(rate);
       });
     });
     const stLoop = document.getElementById('stLoop');
     if (stLoop) stLoop.addEventListener('click', () => {
+      if (stLoop.disabled) return;
       const on = stLoop.getAttribute('aria-pressed') !== 'true';
       stLoop.setAttribute('aria-pressed', on ? 'true' : 'false');
       state.prefs.loop = on; save();
-      if (!ytCmd('setLoop', [on ? 1 : 0])) toast('التكرار متاح في مشغل يوتيوب بس.', 'warn', 3500);
+      const vid = nativeVideo();
+      if (vid) vid.loop = on;
+      else ytCmd('setLoop', [on ? 1 : 0]);
     });
     const stMute = document.getElementById('stMute');
     if (stMute) stMute.addEventListener('click', () => {
+      if (stMute.disabled) return;
       const on = stMute.getAttribute('aria-pressed') !== 'true';
       stMute.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (!ytCmd(on ? 'mute' : 'unMute')) toast('الكتم متاح في مشغل يوتيوب بس.', 'warn', 3500);
+      const vid = nativeVideo();
+      if (vid) vid.muted = on;
+      else ytCmd(on ? 'mute' : 'unMute');
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
@@ -2323,10 +2666,70 @@
       setTimeout(() => { try { els.url.focus({ preventScroll: true }); } catch (e) {} }, 220);
     });
     if (els.addBack) els.addBack.addEventListener('click', () => navigateTo('#/'));
+
+    // ===== صفحة المشاهدة: فولدر/قسم + تاجات =====
+    let newKind = '';
+    const showNewRow = (kind) => {
+      newKind = kind;
+      if (!els.collectNewRow) return;
+      els.collectNewRow.hidden = false;
+      if (els.collectNewName) { els.collectNewName.value = ''; els.collectNewName.placeholder = kind === 'folder' ? 'اسم الفولدر الجديد' : 'اسم القسم الجديد'; els.collectNewName.focus(); }
+    };
+    if (els.watchFolder) els.watchFolder.addEventListener('change', () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      entry.folderId = els.watchFolder.value || '';
+      save();
+      renderCollections();
+      toast(entry.folderId ? 'اتحفظ في فولدر: ' + collName('folder', entry.folderId) : 'اتشال من الفولدر', 'ok', 2200);
+    });
+    if (els.watchSection) els.watchSection.addEventListener('change', () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      entry.sectionId = els.watchSection.value || '';
+      save();
+      renderCollections();
+      toast(entry.sectionId ? 'اتحفظ في قسم: ' + collName('section', entry.sectionId) : 'اتشال من القسم', 'ok', 2200);
+    });
+    if (els.watchFolderNew) els.watchFolderNew.addEventListener('click', () => showNewRow('folder'));
+    if (els.watchSectionNew) els.watchSectionNew.addEventListener('click', () => showNewRow('section'));
+    if (els.collectNewCancel) els.collectNewCancel.addEventListener('click', () => { if (els.collectNewRow) els.collectNewRow.hidden = true; });
+    if (els.collectNewSave) els.collectNewSave.addEventListener('click', () => {
+      const name = els.collectNewName ? els.collectNewName.value : '';
+      const made = collCreate(newKind, name);
+      if (!made) return;
+      const entry = findEntry(route.id);
+      if (entry) { entry[collField(newKind)] = made.id; save(); }
+      if (els.collectNewRow) els.collectNewRow.hidden = true;
+      renderCollections();
+      renderWatch(entry);
+      toast((newKind === 'folder' ? 'اتعمل فولدر واتحفظ: ' : 'اتعمل قسم واتحفظ: ') + made.name, 'ok', 3000);
+    });
+    if (els.collectNewName) els.collectNewName.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); if (els.collectNewSave) els.collectNewSave.click(); }
+    });
+    if (els.watchTagInput) els.watchTagInput.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ',') return;
+      ev.preventDefault();
+      const raw = els.watchTagInput.value.trim().replace(/[,،]$/, '');
+      if (!raw) return;
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      const next = F.parseTags((entry.tags || []).concat([raw]));
+      entry.tags = next;
+      els.watchTagInput.value = '';
+      save();
+      renderWatch(entry);
+    });
+    if (els.relatedList) els.relatedList.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-rel]');
+      if (b) navigateTo('#/watch/' + b.dataset.rel);
+    });
     if (els.langToggle) els.langToggle.addEventListener('click', () => {
       const I = window.FRA_I18N;
       if (!I) return;
       I.setLang(I.lang() === 'en' ? 'ar' : 'en');
+      if (window.FRA_PWA) window.FRA_PWA.syncManifest();
       F.setLocale(I.locale());
       state.prefs.lang = I.lang();
       save();
@@ -2376,6 +2779,103 @@
         if (btn) btn.click();
       }
     });
+  }
+
+  /* ===== الفولدرات والأقسام ===== */
+  let selection = new Set();
+  let selectMode = false;
+
+  function collList(kind) {
+    if (kind === 'folder') { if (!Array.isArray(state.folders)) state.folders = []; return state.folders; }
+    if (!Array.isArray(state.sections)) state.sections = [];
+    return state.sections;
+  }
+
+  function collField(kind) { return kind === 'folder' ? 'folderId' : 'sectionId'; }
+
+  function collFind(kind, id) { return collList(kind).find((c) => c.id === id) || null; }
+
+  function collName(kind, id) { const c = collFind(kind, id); return c ? c.name : ''; }
+
+  function collCreate(kind, name) {
+    const clean = String(name || '').trim().slice(0, 40);
+    if (!clean) return null;
+    const list = collList(kind);
+    const dup = list.find((c) => c.name.toLowerCase() === clean.toLowerCase());
+    if (dup) return dup;
+    const item = { id: 'col_' + F.uid(), name: clean, createdAt: new Date().toISOString() };
+    list.push(item);
+    save();
+    return item;
+  }
+
+  function collAssign(kind, id, ids) {
+    const field = collField(kind);
+    (ids || []).forEach((eid) => {
+      const e = findEntry(eid);
+      if (e) e[field] = id || '';
+    });
+    save();
+  }
+
+  function collCount(kind, id) {
+    const field = collField(kind);
+    return state.entries.filter((e) => (e[field] || '') === id).length;
+  }
+
+  function renderCollections() {
+    [['folder', 'railFolders'], ['section', 'railSections']].forEach(([kind, boxId]) => {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      box.innerHTML = '';
+      const list = collList(kind);
+      if (!list.length) {
+        const p = document.createElement('p');
+        p.className = 'rail-hint';
+        p.textContent = kind === 'folder' ? 'مفيش فولدرات لسه — اضغط ＋' : 'مفيش أقسام لسه — اضغط ＋';
+        box.appendChild(p);
+        return;
+      }
+      list.forEach((c) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'rail-item rail-collect-item';
+        row.dataset.coll = kind + ':' + c.id;
+        const active = (kind === 'folder' ? filter.folder : filter.section) === c.id;
+        if (active) row.classList.add('is-active');
+        row.innerHTML = '<span class="rail-ico" aria-hidden="true">' + (kind === 'folder' ? '▤' : '◆') + '</span>' +
+          '<span class="rail-item-label"><span class="coll-name"></span></span>' +
+          '<span class="rail-count">' + collCount(kind, c.id) + '</span>';
+        row.querySelector('.coll-name').textContent = c.name;
+        row.addEventListener('click', () => {
+          if (kind === 'folder') { filter.folder = filter.folder === c.id ? '' : c.id; }
+          else { filter.section = filter.section === c.id ? '' : c.id; }
+          filter.page = 1;
+          navigateTo('#/');
+          renderGrid();
+        });
+        box.appendChild(row);
+      });
+    });
+  }
+
+  /** اقتراحات «لها علاقة»: تاجات مشتركة + نفس المصدر + كلمات مشتركة في العنوان */
+  function relatedFor(entry, max) {
+    if (!entry) return [];
+    const myTags = new Set((entry.tags || []).map((t) => F.tagKey(t)));
+    const words = new Set(String(entry.title || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+    const mySrc = sourceInfo(entry).key;
+    const scored = [];
+    state.entries.forEach((e) => {
+      if (e.id === entry.id) return;
+      let score = 0;
+      (e.tags || []).forEach((t) => { if (myTags.has(F.tagKey(t))) score += 4; });
+      if (sourceInfo(e).key === mySrc) score += 1;
+      String(e.title || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).forEach((w) => { if (w.length > 2 && words.has(w)) score += 2; });
+      if (score > 0) scored.push({ e: e, score: score });
+    });
+    scored.sort((a, b) => b.score - a.score || String(b.e.createdAt).localeCompare(String(a.e.createdAt)));
+    return scored.slice(0, max || 6).map((x) => x.e);
   }
 
   /* ===== مكتبات الفلترة والتاريخ ===== */
@@ -2516,6 +3016,15 @@
     renderRecent();
   }
 
+  // متابعة سرعة يوتيوب الحقيقية من رسائل المشغل
+  window.addEventListener('message', (ev) => {
+    if (!/youtube(-nocookie)?\.com$/.test((() => { try { return new URL(ev.origin).host; } catch (e) { return ''; } })())) return;
+    let data = ev.data;
+    try { if (typeof data === 'string') data = JSON.parse(data); } catch (e) { return; }
+    const info = data && (data.info || (data.infoDelivery && data.infoDelivery.data));
+    if (info && typeof info.playbackRate === 'number' && info.playbackRate > 0) setRateChips(info.playbackRate);
+  });
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -2552,12 +3061,84 @@
     saveThumbIndex();
     bind();
     initFilterLibs();
+    if (window.FRA_PWA) window.FRA_PWA.init();
     routeNow();
   }
 
+  /* ===== PWA: مانيفست بلغة الواجهة + زرار التثبيت + وضع standalone ===== */
+  const PWA = {
+    deferred: null,
+    shown: false,
+    standalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    },
+    isIOS() {
+      const ua = navigator.userAgent || '';
+      return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    },
+    syncManifest() {
+      const link = document.getElementById('manifestLink');
+      const en = I18.lang() === 'en';
+      if (link) link.setAttribute('href', en ? './manifest-en.webmanifest' : './manifest-ar.webmanifest');
+      const title = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (title) title.setAttribute('content', en ? 'Reels Archive' : 'أرشيف ريلز');
+      const appName = document.querySelector('meta[name="application-name"]');
+      if (appName) appName.setAttribute('content', en ? 'Reels Archive' : 'أرشيف ريلز');
+      const bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      if (bar) bar.setAttribute('content', light ? 'default' : 'black-translucent');
+    },
+    hide() {
+      PWA.shown = false;
+      if (els.installBtn) { els.installBtn.hidden = true; els.installBtn.setAttribute('aria-hidden', 'true'); }
+    },
+    reveal() {
+      if (!els.installBtn || PWA.standalone()) return;
+      PWA.shown = true;
+      els.installBtn.hidden = false;
+      els.installBtn.removeAttribute('aria-hidden');
+      els.installBtn.classList.add('is-ready');
+    },
+    async install() {
+      const en = I18.lang() === 'en';
+      if (PWA.deferred) {
+        PWA.deferred.prompt();
+        const choice = await PWA.deferred.userChoice.catch(() => ({ outcome: 'dismissed' }));
+        PWA.deferred = null;
+        if (choice && choice.outcome === 'accepted') { toast(en ? 'Installing the app…' : 'بيتثبت التطبيق…', 'ok'); PWA.hide(); }
+        else toast(en ? 'Install cancelled — the button stays here.' : 'التثبيت اتلغى — الزرار موجود لو غيرت رأيك.', 'warn');
+        return;
+      }
+      if (PWA.isIOS()) {
+        toast(en ? 'On iPhone: Share → Add to Home Screen.' : 'على الآيفون: زر المشاركة ← «إضافة إلى الشاشة الرئيسية».', 'ok', 7000);
+        return;
+      }
+      toast(en ? 'Open the browser menu → Install app.' : 'من قائمة المتصفح ← «تثبيت التطبيق».', 'ok', 6000);
+    },
+    init() {
+      if (!els.installBtn) return;
+      els.installBtn.addEventListener('click', PWA.install);
+      if (PWA.standalone()) { PWA.hide(); return; }
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        PWA.deferred = e;
+        PWA.reveal();
+      });
+      window.addEventListener('appinstalled', () => {
+        PWA.hide();
+        toast(I18.lang() === 'en' ? 'Installed. Open it from your home screen.' : 'اتثبّت. افتحه من الشاشة الرئيسية.', 'ok', 5000);
+      });
+      if (PWA.isIOS()) setTimeout(() => { if (!PWA.standalone()) PWA.reveal(); }, 1500);
+      PWA.syncManifest();
+    }
+  };
+  window.FRA_PWA = PWA;
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => { /* مش مشكلة لو مش متاح */ });
+      navigator.serviceWorker.register('./sw.js?v=57', { updateViaCache: 'none' }).then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => { /* مش مشكلة لو مش متاح */ });
     });
   }
 
