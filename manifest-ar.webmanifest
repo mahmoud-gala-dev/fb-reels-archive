@@ -1,0 +1,31 @@
+{
+  "id": "/fb-reels-archive/",
+  "name": "أرشيف ريلز — روابط وتعليقات",
+  "short_name": "أرشيف ريلز",
+  "description": "أرشيف شخصي لروابط ريلز: مشغل جوه الصفحة، تعليقاتك، تاجاتك، فولدرات وأقسام، بحث وفلترة — شغال أوفلاين.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./?src=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "categories": ["productivity", "video", "utilities"],
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon-96.png", "sizes": "96x96", "type": "image/png" },
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "./shot-wide.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "الأرشيف في وضع سطح المكتب" },
+    { "src": "./shot-narrow.png", "sizes": "420x900", "type": "image/png", "form_factor": "narrow", "label": "الأرشيف على الموبايل" }
+  ],
+  "shortcuts": [
+    { "name": "أضف ريل", "short_name": "إضافة", "url": "./#/add", "icons": [{ "src": "./icon-96.png", "sizes": "96x96" }] },
+    { "name": "ابحث في الأرشيف", "short_name": "بحث", "url": "./#/search", "icons": [{ "src": "./icon-96.png", "sizes": "96x96" }] }
+  ]
+}
