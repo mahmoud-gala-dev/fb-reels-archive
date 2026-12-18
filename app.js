@@ -38,7 +38,9 @@
   const els = {};
   function cacheEls() {
     [
-      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags',
+      'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats',
+      'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail',
+      'tagManager', 'tagManagerList', 'tagManagerClose',
       'viewGrid', 'viewWatch', 'composer', 'composerClose', 'addToggle', 'addForm', 'url', 'urlHint',
       'title', 'comment', 'tags', 'tagChipsComposer', 'tagSuggest', 'bulkToggle', 'bulkBox', 'bulk',
       'bulkRows', 'bulkSave', 'bulkClear', 'bulkHint', 'resetBtn', 'tagBar', 'onlyFav', 'sort',
@@ -48,23 +50,24 @@
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
       'commentList', 'commentCount', 'commentForm', 'commentInput', 'watchDescBlock', 'watchDesc',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'statusLeft',
-      'editDialog', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
+      'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
-      'editPosterHint', 'editCancel', 'importFile'
+      'editPosterHint', 'editCancel', 'editCancel2', 'importFile'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
   }
 
   /* ===== الحالة ===== */
-  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false } };
+  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {} };
   const posters = new Map();
   const busy = new Set();
-  let filter = { query: '', tags: [] };
+  let filter = { query: '', tags: [], untagged: false };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
   let playingId = '';
+  let pendingEditId = '';
 
   /* ===== تخزين المصغرات ===== */
   const idb = (function () {
@@ -116,9 +119,11 @@
     try {
       const raw = localStorage.getItem(LS_KEY) || localStorage.getItem(LS_KEY_OLD);
       if (!raw) return;
-      const migrated = F.migrateState(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      const migrated = F.migrateState(parsed);
       state.entries = migrated.entries;
       state.prefs = Object.assign(state.prefs, migrated.prefs);
+      state.tagMeta = parsed && parsed.tagMeta && typeof parsed.tagMeta === 'object' ? parsed.tagMeta : {};
     } catch (e) { console.warn('load failed', e); }
   }
 
@@ -348,10 +353,37 @@
 
   /* ===== الشبكة ===== */
   function currentView() {
-    return F.sortEntries(
-      F.filterEntries(state.entries, { query: filter.query, tags: filter.tags, onlyFav: state.prefs.onlyFav }),
-      state.prefs.sort
-    );
+    let list = F.filterEntries(state.entries, { query: filter.query, tags: filter.tags, onlyFav: state.prefs.onlyFav });
+    if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
+    return F.sortEntries(list, state.prefs.sort);
+  }
+
+  /* ===== شرائح التاجات الملوّنة ===== */
+  function tagChipEl(tag, opts) {
+    const o = opts || {};
+    const color = F.tagColor(state.tagMeta, tag);
+    const el = document.createElement(o.as || 'button');
+    el.className = 'chip tag-link colored' + (o.pinned ? ' is-pinned' : '');
+    el.style.setProperty('--tc', color);
+    if (o.as !== 'span') {
+      el.type = 'button';
+      if (o.act) el.dataset.act = o.act;
+      el.dataset.tag = tag;
+    }
+    const dot = document.createElement('span');
+    dot.className = 'tag-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    el.appendChild(dot);
+    const name = document.createElement('span');
+    name.textContent = tag;
+    el.appendChild(name);
+    if (typeof o.count === 'number') {
+      const c = document.createElement('span');
+      c.className = 'count';
+      c.textContent = o.count;
+      el.appendChild(c);
+    }
+    return el;
   }
 
   function renderStats() {
@@ -362,34 +394,93 @@
     els.stats.textContent = total + ' ريل · ' + tags + ' تاج · آخر إضافة ' + F.formatDate(newest.createdAt);
   }
 
-  function renderRail() {
-    const counts = F.tagCounts(state.entries).slice(0, 8);
-    els.railTags.innerHTML = '';
-    counts.forEach(({ tag, count }) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'rail-tag';
-      b.setAttribute('aria-pressed', filter.tags.some((t) => F.tagKey(t) === F.tagKey(tag)) ? 'true' : 'false');
-      b.innerHTML = '<span>' + esc(tag) + '</span><span class="count">' + count + '</span>';
-      b.addEventListener('click', () => toggleTag(tag));
-      els.railTags.appendChild(b);
-    });
-    $$('.rail-btn[data-rail]').forEach((b) => {
-      const rail = b.dataset.rail;
-      const pressed = rail === 'fav' ? !!state.prefs.onlyFav : false;
-      b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  function sidebarOpen(section) {
+    const s = state.prefs.sidebar || {};
+    return s[section] !== false;
+  }
+
+  function applySidebarSections() {
+    $$('.rail-sec').forEach((sec) => {
+      const open = sidebarOpen(sec.dataset.sec);
+      sec.classList.toggle('is-collapsed', !open);
+      const head = $('.rail-sec-head', sec);
+      if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
   }
 
-  function renderTagBar() {
-    const counts = F.tagCounts(state.entries);
-    els.tagBar.innerHTML = '';
-    counts.forEach(({ tag, count }) => {
+  function renderSidebar() {
+    const stats = F.statsFor(state.entries, posters.size);
+    const tags = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+
+    const views = [
+      { rail: 'all', label: 'كل الريلز', count: stats.entries, active: !state.prefs.onlyFav && !filter.untagged && !filter.tags.length },
+      { rail: 'fav', label: 'المفضلة', count: stats.fav, active: !!state.prefs.onlyFav },
+      { rail: 'untagged', label: 'بدون تاج', count: stats.untagged, active: !!filter.untagged }
+    ];
+    els.railViews.innerHTML = '';
+    views.forEach((v) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'chip';
+      b.className = 'rail-item';
+      b.dataset.rail = v.rail;
+      b.setAttribute('aria-pressed', v.active ? 'true' : 'false');
+      b.innerHTML = '<span class="rail-item-label">' + esc(v.label) + '</span><span class="count">' + v.count + '</span>';
+      els.railViews.appendChild(b);
+    });
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'rail-item rail-add';
+    addBtn.dataset.rail = 'add';
+    addBtn.innerHTML = '<span class="rail-item-label">ضيف ريل</span><span class="plus" aria-hidden="true">+</span>';
+    els.railViews.appendChild(addBtn);
+
+    els.railTagCount.textContent = String(tags.length);
+    els.railTags.innerHTML = '';
+    if (!tags.length) {
+      const empty = document.createElement('p');
+      empty.className = 'rail-empty';
+      empty.textContent = 'مفيش تاجات لسه';
+      els.railTags.appendChild(empty);
+    }
+    tags.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rail-tag' + (t.pinned ? ' is-pinned' : '');
+      b.style.setProperty('--tc', t.color);
+      b.setAttribute('aria-pressed', filter.tags.some((x) => F.tagKey(x) === F.tagKey(t.tag)) ? 'true' : 'false');
+      b.innerHTML =
+        '<span class="tag-dot" aria-hidden="true"></span>' +
+        '<span class="rail-tag-name">' + esc(t.tag) + '</span>' +
+        (t.pinned ? '<span class="pin" aria-hidden="true">★</span>' : '') +
+        '<span class="count">' + t.count + '</span>';
+      b.addEventListener('click', () => toggleTag(t.tag));
+      els.railTags.appendChild(b);
+    });
+
+    els.railStats.innerHTML = '';
+    [
+      ['ريلز', stats.entries],
+      ['تاجات', stats.tags],
+      ['تعليقات', stats.comments],
+      ['مفضلة', stats.fav],
+      ['بدون غلاف', Math.max(0, stats.entries - stats.withPoster)]
+    ].forEach((pair) => {
+      const row = document.createElement('div');
+      row.className = 'rail-stat';
+      row.innerHTML = '<span>' + esc(pair[0]) + '</span><b>' + pair[1] + '</b>';
+      els.railStats.appendChild(row);
+    });
+
+    applySidebarSections();
+  }
+
+  function renderTagBar() {
+    const counts = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+    els.tagBar.innerHTML = '';
+    counts.forEach(({ tag, count, color }) => {
+      const b = tagChipEl(tag, { count });
+      b.style.setProperty('--tc', color);
       b.setAttribute('aria-pressed', filter.tags.some((t) => F.tagKey(t) === F.tagKey(tag)) ? 'true' : 'false');
-      b.innerHTML = '<span>' + esc(tag) + '</span><span class="count">' + count + '</span>';
       b.addEventListener('click', () => toggleTag(tag));
       els.tagBar.appendChild(b);
     });
@@ -454,13 +545,7 @@
       const chips = document.createElement('div');
       chips.className = 'chips small';
       entry.tags.forEach((tag) => {
-        const c = document.createElement('button');
-        c.type = 'button';
-        c.className = 'chip tag-link';
-        c.dataset.act = 'tag';
-        c.dataset.tag = tag;
-        c.textContent = tag;
-        chips.appendChild(c);
+        chips.appendChild(tagChipEl(tag, { act: 'tag' }));
       });
       body.appendChild(chips);
     }
@@ -545,13 +630,14 @@
     }
 
     renderStats();
-    renderRail();
+    renderSidebar();
     renderTagBar();
     renderSuggest();
     setStatus(hasEntries ? view.length + ' من ' + state.entries.length + ' ريل معروض' : 'الأرشيف فاضي');
   }
 
   function toggleTag(tag) {
+    filter.untagged = false;
     const key = F.tagKey(tag);
     const i = filter.tags.findIndex((t) => F.tagKey(t) === key);
     if (i === -1) filter.tags.push(tag);
@@ -561,7 +647,7 @@
   }
 
   function clearFilters() {
-    filter = { query: '', tags: [] };
+    filter = { query: '', tags: [], untagged: false };
     state.prefs.onlyFav = false;
     els.search.value = '';
     els.onlyFav.checked = false;
@@ -702,6 +788,7 @@
     if (!entry) { navigateTo('#/'); return; }
     const idx = viewIds.indexOf(entry.id);
     const poster = posters.get(entry.id);
+    els.watchEditor.hidden = true;
     els.watchCrumb.textContent = entry.title || 'ريل';
     els.watchTitle.textContent = entry.title || 'ريل';
     const bits = [kindText(entry.kind), 'محفوظ ' + F.formatDate(entry.createdAt)];
@@ -743,10 +830,7 @@
     // التاجات
     els.watchTags.innerHTML = '';
     (entry.tags || []).forEach((tag) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip tag-link';
-      b.textContent = tag;
+      const b = tagChipEl(tag, { act: 'watchtag' });
       b.addEventListener('click', () => toggleTag(tag));
       els.watchTags.appendChild(b);
     });
@@ -798,6 +882,10 @@
     els.watchPos.textContent = viewIds.length ? (i + 1) + ' من ' + viewIds.length : '';
     els.watchPrev.disabled = i <= 0;
     els.watchNext.disabled = i === -1 || i >= viewIds.length - 1;
+    if (pendingEditId && pendingEditId === entry.id) {
+      pendingEditId = '';
+      openEdit(entry.id);
+    }
     setStatus((entry.title || 'ريل') + (i >= 0 ? ' · ' + (i + 1) + '/' + viewIds.length : ''));
   }
 
@@ -823,10 +911,104 @@
     if (next && next !== route.id) navigateTo('#/watch/' + next);
   }
 
+  /* ===== إدارة التاجات ===== */
+  function renderTagManager() {
+    const tags = F.tagList(state.entries, state.tagMeta);
+    els.tagManagerList.innerHTML = '';
+    if (!tags.length) {
+      const p = document.createElement('p');
+      p.className = 'rail-empty';
+      p.textContent = 'مفيش تاجات لسه — ضيف ريل بتاج الأول.';
+      els.tagManagerList.appendChild(p);
+      return;
+    }
+    tags.forEach((t) => {
+      const row = document.createElement('div');
+      row.className = 'tag-row';
+      row.dataset.tag = t.tag;
+      row.style.setProperty('--tc', t.color);
+
+      const head = document.createElement('div');
+      head.className = 'tag-row-head';
+      const dot = document.createElement('span');
+      dot.className = 'tag-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('input');
+      name.type = 'text';
+      name.value = t.tag;
+      name.dataset.rename = t.tag;
+      name.setAttribute('aria-label', 'اسم التاج');
+      name.className = 'tag-name-input';
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = t.count + ' ريل';
+      head.appendChild(dot);
+      head.appendChild(name);
+      head.appendChild(count);
+      row.appendChild(head);
+
+      const swatches = document.createElement('div');
+      swatches.className = 'swatches';
+      F.TAG_PALETTE.forEach((color) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch' + (String(color).toLowerCase() === String(t.color).toLowerCase() ? ' is-active' : '');
+        b.style.setProperty('--sw', color);
+        b.dataset.color = color;
+        b.setAttribute('aria-label', 'لون ' + color);
+        swatches.appendChild(b);
+      });
+      row.appendChild(swatches);
+
+      const actions = document.createElement('div');
+      actions.className = 'tag-row-actions';
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = 'btn ghost small';
+      pin.dataset.pin = '1';
+      pin.setAttribute('aria-pressed', t.pinned ? 'true' : 'false');
+      pin.textContent = t.pinned ? '★ مثبّت' : '☆ ثبّت';
+      const hide = document.createElement('button');
+      hide.type = 'button';
+      hide.className = 'btn ghost small';
+      hide.dataset.hide = '1';
+      hide.setAttribute('aria-pressed', t.hidden ? 'true' : 'false');
+      hide.textContent = t.hidden ? 'مخفي' : 'إخفاء';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn ghost small danger';
+      del.dataset.del = '1';
+      del.textContent = 'حذف';
+      actions.appendChild(pin);
+      actions.appendChild(hide);
+      actions.appendChild(del);
+      row.appendChild(actions);
+      els.tagManagerList.appendChild(row);
+    });
+  }
+
+  function openTagManager() {
+    renderTagManager();
+    if (!els.tagManager.open) els.tagManager.showModal();
+  }
+
+  function openRailDrawer() {
+    els.rail.classList.add('is-open');
+    els.railBackdrop.hidden = false;
+    els.railToggle.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeRailDrawer() {
+    els.rail.classList.remove('is-open');
+    els.railBackdrop.hidden = true;
+    els.railToggle.setAttribute('aria-expanded', 'false');
+  }
+
   /* ===== تعديل ===== */
   function openEdit(id) {
     const entry = findEntry(id);
     if (!entry) return;
+    if (route.view !== 'watch' || route.id !== id) { pendingEditId = id; navigateTo('#/watch/' + id); return; }
     editState = { id, poster: posters.get(id) || null, clear: false, file: '' };
     els.editUrl.value = entry.url;
     els.editTitleInput.value = entry.title || '';
@@ -836,7 +1018,9 @@
     els.editPosterHint.textContent = '';
     if (editState.poster) { els.editPosterPreview.src = editState.poster; els.editPosterPreview.hidden = false; }
     else { els.editPosterPreview.removeAttribute('src'); els.editPosterPreview.hidden = true; }
-    if (!els.editDialog.open) els.editDialog.showModal();
+    els.watchEditor.hidden = false;
+    els.watchEditor.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setTimeout(() => els.editTitleInput.focus(), 120);
   }
 
   async function saveEdit(ev) {
@@ -857,7 +1041,7 @@
     entry.tags = editTags.get();
     entry.updatedAt = new Date().toISOString();
     save();
-    els.editDialog.close();
+    els.watchEditor.hidden = true;
 
     if (editState.file) await setPoster(entry.id, editState.file);
     else if (editState.clear) await setPoster(entry.id, '');
@@ -904,6 +1088,7 @@
       version: 3,
       exportedAt: new Date().toISOString(),
       entries: state.entries,
+      tagMeta: state.tagMeta,
       posters: Object.fromEntries(posters)
     };
     download('fb-reels-' + todayStamp() + '.json', JSON.stringify(payload, null, 2));
@@ -919,6 +1104,9 @@
       if (!Array.isArray(incoming)) { toast('الملف مفيهوش ريلز.', 'bad'); return; }
       const res = F.mergeEntries(state.entries, incoming);
       state.entries = res.entries.map(F.migrateEntry);
+      if (data && data.tagMeta && typeof data.tagMeta === 'object') {
+        state.tagMeta = Object.assign({}, state.tagMeta, data.tagMeta);
+      }
       save();
       if (data && data.posters && typeof data.posters === 'object') {
         for (const [id, dataUrl] of Object.entries(data.posters)) {
@@ -966,6 +1154,7 @@
       tags.forEach((tag) => {
         const chip = document.createElement('span');
         chip.className = 'tag-chip';
+        chip.style.setProperty('--tc', F.tagColor(state.tagMeta, tag));
         const text = document.createElement('span');
         text.textContent = tag;
         const x = document.createElement('button');
@@ -1118,21 +1307,93 @@
       }
     });
 
-    $$('.rail-btn[data-rail]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const rail = b.dataset.rail;
-        if (rail === 'add') { navigateTo('#/'); setComposer(true, true); return; }
-        if (rail === 'fav') {
-          state.prefs.onlyFav = !state.prefs.onlyFav;
-          els.onlyFav.checked = state.prefs.onlyFav;
-          save();
-          navigateTo('#/');
-          renderGrid();
-          return;
-        }
-        clearFilters();
+    els.railViews.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-rail]');
+      if (!btn) return;
+      const rail = btn.dataset.rail;
+      closeRailDrawer();
+      if (rail === 'add') { navigateTo('#/'); setComposer(true, true); return; }
+      if (rail === 'fav') {
+        state.prefs.onlyFav = !state.prefs.onlyFav;
+        els.onlyFav.checked = state.prefs.onlyFav;
+        filter.untagged = false;
+        save();
         navigateTo('#/');
+        renderGrid();
+        return;
+      }
+      if (rail === 'untagged') {
+        filter.untagged = !filter.untagged;
+        filter.tags = [];
+        state.prefs.onlyFav = false;
+        els.onlyFav.checked = false;
+        navigateTo('#/');
+        renderGrid();
+        return;
+      }
+      clearFilters();
+      navigateTo('#/');
+    });
+
+    $$('.rail-sec-head[data-sec-toggle]').forEach((head) => {
+      head.addEventListener('click', () => {
+        const name = head.dataset.secToggle;
+        state.prefs.sidebar = Object.assign({}, state.prefs.sidebar || {});
+        state.prefs.sidebar[name] = !sidebarOpen(name);
+        save();
+        applySidebarSections();
       });
+    });
+
+    els.tagManageBtn.addEventListener('click', () => { closeRailDrawer(); openTagManager(); });
+    els.railToggle.addEventListener('click', () => openRailDrawer());
+    els.railClose.addEventListener('click', () => closeRailDrawer());
+    els.railBackdrop.addEventListener('click', () => closeRailDrawer());
+    els.tagManagerClose.addEventListener('click', () => els.tagManager.close());
+
+    els.tagManagerList.addEventListener('click', (ev) => {
+      const sw = ev.target.closest('[data-color]');
+      const pin = ev.target.closest('[data-pin]');
+      const hide = ev.target.closest('[data-hide]');
+      const del = ev.target.closest('[data-del]');
+      if (sw) {
+        const tag = sw.closest('[data-tag]').dataset.tag;
+        state.tagMeta = F.withTagMeta(state.tagMeta, tag, { color: sw.dataset.color });
+        save(); renderGrid(); renderTagManager();
+      } else if (pin) {
+        const tag = pin.closest('[data-tag]').dataset.tag;
+        const cur = F.tagMetaFor(state.tagMeta, tag).pinned;
+        state.tagMeta = F.withTagMeta(state.tagMeta, tag, { pinned: !cur });
+        save(); renderGrid(); renderTagManager();
+      } else if (hide) {
+        const tag = hide.closest('[data-tag]').dataset.tag;
+        const cur = F.tagMetaFor(state.tagMeta, tag).hidden;
+        state.tagMeta = F.withTagMeta(state.tagMeta, tag, { hidden: !cur });
+        save(); renderGrid(); renderTagManager();
+      } else if (del) {
+        const tag = del.closest('[data-tag]').dataset.tag;
+        if (!window.confirm('هتحذف التاج «' + tag + '» من كل الريلز. متأكد؟')) return;
+        const res = F.deleteTag(state.entries, state.tagMeta, tag);
+        state.entries = res.entries;
+        state.tagMeta = res.meta;
+        filter.tags = filter.tags.filter((t) => F.tagKey(t) !== F.tagKey(tag));
+        save(); refreshCurrentView(); renderTagManager();
+        toast('اتحذف التاج من كل الريلز.', 'warn');
+      }
+    });
+
+    els.tagManagerList.addEventListener('change', (ev) => {
+      const input = ev.target.closest('[data-rename]');
+      if (!input) return;
+      const oldTag = input.dataset.rename;
+      const next = input.value.trim();
+      if (!next || F.tagKey(next) === F.tagKey(oldTag)) { input.value = oldTag; return; }
+      const res = F.renameTag(state.entries, state.tagMeta, oldTag, next);
+      state.entries = res.entries;
+      state.tagMeta = res.meta;
+      filter.tags = filter.tags.map((t) => (F.tagKey(t) === F.tagKey(oldTag) ? next : t));
+      save(); refreshCurrentView(); renderTagManager();
+      toast('اتغيّر اسم التاج لـ«' + next + '».', 'ok');
     });
 
     els.watchBack.addEventListener('click', () => navigateTo('#/'));
@@ -1154,7 +1415,8 @@
       renderWatch(entry);
     });
 
-    els.editCancel.addEventListener('click', () => els.editDialog.close());
+    els.editCancel.addEventListener('click', () => { els.watchEditor.hidden = true; });
+    els.editCancel2.addEventListener('click', () => { els.watchEditor.hidden = true; });
     els.editForm.addEventListener('submit', saveEdit);
     els.editPosterClear.addEventListener('click', () => {
       editState.clear = true; editState.file = '';
@@ -1217,7 +1479,7 @@
         return;
       }
       if (meta && ev.key === 'Enter' && els.addForm.contains(document.activeElement)) { els.addForm.requestSubmit(); return; }
-      if (els.editDialog.open) return;
+      if (ev.key === 'Escape' && els.rail.classList.contains('is-open')) { closeRailDrawer(); return; }
       if (ev.key === 'Escape' && route.view === 'watch') { navigateTo('#/'); return; }
       if (typing) return;
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
