@@ -830,3 +830,16 @@ html[dir="rtl"] .sk::after { animation-direction: reverse; }
 .we-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .watch { min-width: 0; overflow: hidden; }
 .watch-grid > *, .watch-side > * { min-width: 0; }
+
+/* ===== إدارة التاجات داخل الشريط الجانبي (بدون مودال) ===== */
+.rail-manage { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
+.rail-hint { font-size: 10px; color: var(--muted); padding: 0 8px 4px; line-height: 1.6; }
+.rail-manage .tag-manager-list { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.rail-manage .tag-row { padding: 7px; border-radius: 10px; gap: 6px; }
+.rail-manage .tag-row-head { gap: 6px; flex-wrap: wrap; }
+.rail-manage .tag-name-input { padding: 4px 6px; font-size: 12px; }
+.rail-manage .swatches { gap: 4px; }
+.rail-manage .swatch { width: 16px; height: 16px; border-width: 1.5px; }
+.rail-manage .tag-row-actions { gap: 4px; }
+.rail-manage .tag-row-actions .btn { padding: 3px 7px; font-size: 10.5px; border-radius: 7px; }
+.rail-manage .tag-row-head .count { font-size: 9.5px; }
