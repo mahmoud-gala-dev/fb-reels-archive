@@ -201,3 +201,50 @@ test('البحث بيشمل كل التعليقات', () => {
   assert.equal(F.filterEntries([entry], { query: 'تانيه' }).length, 1);
   assert.equal(F.filterEntries([entry], { query: 'مهم' }).length, 1);
 });
+
+test('ألوان التاجات: ثابتة تلقائيًا وقابلة للتخصيص', () => {
+  const a = F.autoTagColor('فضاء');
+  const b = F.autoTagColor('فضاء');
+  assert.equal(a, b);
+  assert.ok(F.TAG_PALETTE.includes(a));
+  const meta = F.withTagMeta({}, 'فضاء', { color: '#123456', pinned: true });
+  assert.equal(F.tagColor(meta, 'فضاء'), '#123456');
+  assert.equal(F.tagColor({}, 'تاج جديد'), F.autoTagColor('تاج جديد'));
+});
+
+test('tagList: التثبيت الأول ثم العدد', () => {
+  const entries = [{ tags: ['أ', 'ب'] }, { tags: ['أ'] }, { tags: ['ج'] }];
+  const meta = F.withTagMeta({}, 'ج', { pinned: true });
+  const list = F.tagList(entries, meta);
+  assert.equal(list[0].tag, 'ج');
+  assert.equal(list[0].pinned, true);
+  assert.equal(list[1].tag, 'أ');
+  assert.equal(list[1].count, 2);
+  assert.ok(list[1].color);
+});
+
+test('renameTag: بيغيّر الاسم في كل الريلز وينقل الإعدادات', () => {
+  const entries = [{ tags: ['فضاء', 'علوم'] }, { tags: ['فضاء'] }];
+  const meta = F.withTagMeta({}, 'فضاء', { color: '#abcdef' });
+  const res = F.renameTag(entries, meta, 'فضاء', 'سما');
+  assert.equal(res.changed, true);
+  assert.deepEqual(res.entries[0].tags, ['سما', 'علوم']);
+  assert.deepEqual(res.entries[1].tags, ['سما']);
+  assert.equal(res.meta[F.tagKey('سما')].color, '#abcdef');
+  assert.equal(res.meta[F.tagKey('فضاء')], undefined);
+});
+
+test('deleteTag + untaggedCount + statsFor', () => {
+  const entries = [{ tags: ['أ'], comments: [{ id: '1', text: 'x' }], fav: true }, { tags: [] }];
+  const res = F.deleteTag(entries, F.withTagMeta({}, 'أ', { color: '#111' }), 'أ');
+  assert.deepEqual(res.entries[0].tags, []);
+  assert.equal(res.meta[F.tagKey('أ')], undefined);
+  assert.equal(F.untaggedCount(res.entries), 2);
+  const s = F.statsFor(entries, 1);
+  assert.equal(s.entries, 2);
+  assert.equal(s.tags, 1);
+  assert.equal(s.comments, 1);
+  assert.equal(s.fav, 1);
+  assert.equal(s.untagged, 1);
+  assert.equal(s.withPoster, 1);
+});
