@@ -53,7 +53,7 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentForm', 'commentInput', 'watchDescBlock', 'watchDesc',
+      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
@@ -1101,6 +1101,30 @@
   }
 
   /* ===== صفحة المشغل ===== */
+  // اسم صاحب التعليق الافتراضي (بيتحفظ في التفضيلات)
+  function me() {
+    const v = String((state.prefs && state.prefs.commentAuthor) || '').trim();
+    return v || 'أنا';
+  }
+
+  // توست بزرار تراجع
+  function toastUndo(msg, onUndo) {
+    const host = document.getElementById('toasts') || document.body;
+    const el = document.createElement('div');
+    el.className = 'toast toast-undo';
+    const span = document.createElement('span');
+    span.textContent = msg;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-undo-btn';
+    btn.textContent = 'تراجع';
+    btn.addEventListener('click', () => { el.remove(); onUndo(); });
+    el.appendChild(span);
+    el.appendChild(btn);
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 6000);
+  }
+
   function renderWatch(entry) {
     if (!entry) { navigateTo('#/'); return; }
     const idx = viewIds.indexOf(entry.id);
@@ -1165,36 +1189,108 @@
     }
 
     // التعليقات
-    const comments = entry.comments || [];
-    els.commentCount.textContent = comments.length ? comments.length + ' تعليق' : 'مفيش تعليقات لسه';
+    const comments = (entry.comments || []).slice().sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    els.commentCount.textContent = comments.length ? (comments.length === 1 ? 'تعليق واحد' : comments.length + ' تعليقات') : 'لسه فاضي';
     els.commentList.innerHTML = '';
+    if (!comments.length) {
+      const empty = document.createElement('li');
+      empty.className = 'comment-empty';
+      empty.innerHTML = '<svg viewBox="0 0 64 48" width="88" height="66" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M8 10h34a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H22l-9 7v-7h-5a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4z"/>' +
+        '<path d="M14 18h22M14 25h14"/>' +
+        '<circle cx="50" cy="34" r="6"/><path d="M48 34h4M50 32v4"/></svg>' +
+        '<p>مفيش تعليقات هنا لسه — اكتب أول واحد تحت.</p>';
+      els.commentList.appendChild(empty);
+    }
     comments.forEach((c) => {
       const li = document.createElement('li');
       li.className = 'comment';
+      const who = String(c.author || '').trim() || me();
+      const av = F.avatarFor(who);
+      const avatar = document.createElement('span');
+      avatar.className = 'cmt-avatar';
+      avatar.style.setProperty('--av', av.color);
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.textContent = av.initials;
+
       const body = document.createElement('div');
       body.className = 'comment-body';
+
+      const head = document.createElement('div');
+      head.className = 'cmt-head';
+      const name = document.createElement('span');
+      name.className = 'cmt-name';
+      name.textContent = who;
+      const time = document.createElement('time');
+      time.className = 'cmt-time';
+      time.dateTime = c.createdAt || '';
+      time.textContent = F.relativeTime(c.createdAt);
+      time.title = F.formatDate(c.createdAt);
+      head.appendChild(name);
+      head.appendChild(time);
+
       const p = document.createElement('p');
+      p.className = 'cmt-text';
       p.textContent = c.text;
-      const meta = document.createElement('span');
-      meta.className = 'comment-date';
-      meta.textContent = F.formatDate(c.createdAt);
-      body.appendChild(p);
-      body.appendChild(meta);
+
+      const acts = document.createElement('div');
+      acts.className = 'cmt-acts';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'cmt-act';
+      copyBtn.textContent = 'نسخ';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(c.text);
+          toast('اتنسخ التعليق.', 'ok', 2500);
+        } catch (e) { toast('المتصفح منع النسخ — حدد النص وانسخه يدوي.', 'warn', 4000); }
+      });
       const del = document.createElement('button');
       del.type = 'button';
-      del.className = 'icon-btn tiny';
+      del.className = 'cmt-act danger';
       del.setAttribute('aria-label', 'احذف التعليق');
-      del.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      del.textContent = 'احذف';
       del.addEventListener('click', () => {
+        const idx = (entry.comments || []).findIndex((x) => x && x.id === c.id);
         F.removeComment(entry, c.id);
         save();
         renderWatch(entry);
-        toast('اتحذف التعليق.', 'warn', 3000);
+        toastUndo('اتحذف التعليق.', () => {
+          if (!Array.isArray(entry.comments)) entry.comments = [];
+          entry.comments.splice(Math.max(0, idx), 0, c);
+          save();
+          renderWatch(entry);
+          toast('رجّعت التعليق.', 'ok', 2500);
+        });
       });
+      acts.appendChild(copyBtn);
+      acts.appendChild(del);
+
+      body.appendChild(head);
+      body.appendChild(p);
+      body.appendChild(acts);
+      li.appendChild(avatar);
       li.appendChild(body);
-      li.appendChild(del);
       els.commentList.appendChild(li);
     });
+
+    // الأفاتار بتاع اللي بيكتب + اسمه المحفوظ
+    if (els.commentAuthor) {
+      if (!els.commentAuthor.value) els.commentAuthor.value = me();
+      if (!els.commentAuthor.dataset.bound) {
+        els.commentAuthor.dataset.bound = '1';
+        els.commentAuthor.addEventListener('change', () => {
+          const v = els.commentAuthor.value.trim();
+          if (v) { state.prefs.commentAuthor = v; save(); renderWatch(findEntry(route.id)); }
+        });
+      }
+    }
+    if (els.commentMe) {
+      const av = F.avatarFor(me());
+      els.commentMe.textContent = av.initials;
+      els.commentMe.style.setProperty('--av', av.color);
+      els.commentMe.title = me();
+    }
 
     // الوصف
     if (entry.desc) { els.watchDescBlock.hidden = false; els.watchDesc.textContent = entry.desc; }
@@ -1774,10 +1870,13 @@
       if (!entry) return;
       const text = els.commentInput.value.trim();
       if (!text) return;
-      F.addComment(entry, text);
+      const author = (els.commentAuthor ? els.commentAuthor.value : '').trim();
+      if (author && author !== me()) { state.prefs.commentAuthor = author; }
+      F.addComment(entry, text, undefined, author || me());
       els.commentInput.value = '';
       save();
       renderWatch(entry);
+      els.commentInput.focus();
     });
 
     els.editCancel.addEventListener('click', () => { els.watchEditor.hidden = true; });
