@@ -167,6 +167,46 @@
     return t.length > 120 ? t.slice(0, 117).trim() + '…' : t;
   }
 
+  function decodeEntities(s) {
+    return String(s == null ? '' : s)
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#0?39;/g, "'")
+      .replace(/&#x27;/gi, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)));
+  }
+
+  /** بيطلع og:title / og:description / og:image من HTML صفحة (من غير DOM) */
+  function parseMetaTags(html) {
+    const out = { title: '', desc: '', image: '' };
+    const metas = String(html == null ? '' : html).match(/<meta\b[^>]*>/gi) || [];
+    const attr = (tag, name) => {
+      const re = new RegExp(name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i');
+      const m = tag.match(re);
+      if (!m) return '';
+      return m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4] || '';
+    };
+    const pick = (keys) => {
+      for (let k = 0; k < keys.length; k += 1) {
+        for (let i = 0; i < metas.length; i += 1) {
+          const tag = metas[i];
+          const prop = (attr(tag, 'property') || attr(tag, 'name') || '').toLowerCase();
+          if (prop === keys[k]) {
+            const content = attr(tag, 'content');
+            if (content) return decodeEntities(content).trim();
+          }
+        }
+      }
+      return '';
+    };
+    out.title = pick(['og:title', 'twitter:title']);
+    out.desc = pick(['og:description', 'twitter:description', 'description']);
+    out.image = pick(['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src']);
+    return out;
+  }
+
   const TAG_SEP = /[,،;؛\n\r\t]+/;
 
   function cleanTag(t) {
@@ -323,6 +363,8 @@
     embedUrl,
     isPortrait,
     cleanFbTitle,
+    parseMetaTags,
+    decodeEntities,
     parseTags,
     tagKey,
     filterEntries,
