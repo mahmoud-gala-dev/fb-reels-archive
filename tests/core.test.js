@@ -334,3 +334,35 @@ test('فلتر المصدر: source:youtube / facebook / reels', () => {
   assert.equal(F.filterAdvanced(entries, { source: 'facebook' }).length, 2);
   assert.equal(F.filterAdvanced(entries, { source: 'reels' }).length, 1);
 });
+
+test('avatarFor: حروف أولى عربية + لون ثابت لنفس الاسم', () => {
+  const a = F.avatarFor('محمود جلال');
+  assert.equal(a.initials, 'مج');
+  assert.match(a.color, /^#[0-9a-f]{6}$/i);
+  assert.deepEqual(F.avatarFor('محمود جلال'), a);
+  assert.notEqual(F.avatarFor('سارة').initials, a.initials);
+  assert.equal(F.avatarFor('').initials, '؟');
+});
+
+test('relativeTime: دلوقتي / دقايق / ساعات / امبارح / أيام / تاريخ', () => {
+  const now = '2026-12-19T12:00:00.000Z';
+  assert.equal(F.relativeTime('2026-12-19T11:59:40.000Z', now), 'دلوقتي');
+  assert.equal(F.relativeTime('2026-12-19T11:30:00.000Z', now), 'من 30 دقيقة');
+  assert.equal(F.relativeTime('2026-12-19T08:00:00.000Z', now), 'من 4 ساعات');
+  assert.equal(F.relativeTime('2026-12-18T09:00:00.000Z', now), 'امبارح');
+  assert.equal(F.relativeTime('2026-12-16T12:00:00.000Z', now), 'من 3 أيام');
+  assert.equal(F.relativeTime('2026-12-17T12:00:00.000Z', now), 'من يومين');
+  assert.equal(F.relativeTime('2026-12-19T10:00:00.000Z', now), 'من ساعتين');
+  assert.match(F.relativeTime('2026-11-01T12:00:00.000Z', now), /2026|نوفمبر/);
+});
+
+test('addComment: بيحفظ اسم صاحب التعليق', () => {
+  const entry = { comments: [] };
+  const c = F.addComment(entry, 'تعليق', '2026-12-19T12:00:00.000Z', 'محمود');
+  assert.equal(c.author, 'محمود');
+  assert.equal(entry.comments.length, 1);
+  const d = F.addComment(entry, 'بدون اسم');
+  assert.equal(d.author, '');
+  assert.equal(F.removeComment(entry, c.id), true);
+  assert.equal(entry.comments.length, 1);
+});
