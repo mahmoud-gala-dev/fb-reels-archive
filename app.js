@@ -521,16 +521,17 @@
     const tags = sState.tags.slice();
     (parsed.tags || []).forEach((t) => { if (!tags.some((x) => F.tagKey(x) === F.tagKey(t))) tags.push(t); });
     let list = F.filterAdvanced(state.entries, {
-      query: parsed.text,
+      text: parsed.text,
       tags: tags,
       tagMode: sState.mode,
       source: sState.source || parsed.source || '',
-      fav: sState.fav || parsed.fav,
-      hasCover: sState.cover || parsed.cover === 'yes',
-      untagged: sState.untagged,
+      onlyFav: sState.fav || parsed.fav,
+      cover: sState.cover ? 'yes' : (parsed.cover || ''),
+      posterIds: new Set(thumbBlobs.keys()),
       after: sState.after || parsed.after,
       before: sState.before || parsed.before
-    }, (e) => !!posters.get(e.id));
+    });
+    if (sState.untagged) list = list.filter((e) => !(e.tags || []).length);
     list = F.sortAdvanced(list, parsed.sort || sState.sort);
     return list;
   }
