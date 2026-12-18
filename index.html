@@ -127,6 +127,15 @@
           <div class="rail-sec-body" id="railTags"></div>
         </section>
 
+        <section class="rail-sec rail-manage" id="tagManager" hidden aria-label="إدارة التاجات">
+          <div class="rail-sec-row">
+            <span class="rail-sec-head"><span>إدارة التاجات</span></span>
+            <button type="button" id="tagManagerClose" class="rail-mini">إغلاق</button>
+          </div>
+          <p class="rail-hint">اضغط اللون لتغييره، وعدّل الاسم من الخانة.</p>
+          <div id="tagManagerList" class="tag-manager-list"></div>
+        </section>
+
         <section class="rail-sec" data-sec="stats">
           <button type="button" class="rail-sec-head" data-sec-toggle="stats" aria-expanded="true">
             <span>إحصائيات</span>
@@ -373,19 +382,6 @@
 </div>
 
 <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
-
-<dialog id="tagManager" class="dialog tag-dialog" aria-labelledby="tagManagerTitle">
-  <div class="tag-dialog-body">
-    <header class="tag-dialog-head">
-      <h2 id="tagManagerTitle">إدارة التاجات</h2>
-      <button type="button" id="tagManagerClose" class="icon-btn" aria-label="إغلاق">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-    </header>
-    <p class="hint">كل تاج له لون ثابت بيظهر في الكروت والفلتر والقائمة والمشغل. غيّر اللون، غيّر الاسم، ثبّت التاج فوق، اخفيه من القائمة، أو احذفه من كل الريلز.</p>
-    <div id="tagManagerList" class="tag-manager-list"></div>
-  </div>
-</dialog>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <button id="fab" class="fab" type="button" aria-label="إضافة ريل جديد" title="إضافة ريل">
