@@ -1,67 +1,114 @@
-/* أرشيف ريلز — Service Worker: أصول التطبيق offline-first + كاش للصور */
-const CACHE = 'fra-shell-v6';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './core.js', './i18n.js', './vendor/flatpickr.min.js', './vendor/flatpickr.min.css', './vendor/flatpickr.ar.js', './vendor/tom-select.min.js', './vendor/tom-select.min.css'];
+/* أرشيف ريلز — Service Worker
+   استراتيجية: الشبكة الأول للأصول والصفحات (عشان أي ديبلوي جديد يوصل فورًا ومفيش JS قديم)،
+   والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first. */
+const VERSION = 'v7';
+const SHELL = 'fra-shell-' + VERSION;
+const IMGS = 'fra-img-v1';
+const OFFLINE = './offline.html';
+const ASSETS = [
+  './',
+  './index.html',
+  './offline.html',
+  './manifest-ar.webmanifest',
+  './manifest-en.webmanifest',
+  './styles.css?v=57',
+  './app.js?v=57',
+  './core.js?v=57',
+  './i18n.js?v=57',
+  './vendor/flatpickr.min.js',
+  './vendor/flatpickr.min.css',
+  './vendor/flatpickr.ar.js',
+  './vendor/tom-select.min.js',
+  './vendor/tom-select.min.css',
+  './icon.svg',
+  './icon-96.png',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './apple-touch-icon.png'
+];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    await Promise.all(ASSETS.map(async (url) => {
+      try { await cache.add(new Request(url, { cache: 'reload' })); } catch (e) { /* أصل ناقص مايوقفش التثبيت */ }
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keep = [SHELL, IMGS];
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => keep.indexOf(k) === -1).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
+
+function isImage(req, url) {
+  return req.destination === 'image' || /\.(jpe?g|png|webp|gif|avif|svg)(\?|$)/i.test(url.pathname + url.search);
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  const sameOrigin = url.origin === self.location.origin;
 
-  // صفحات وأصول التطبيق: من الشبكة الأول عشان التحديثات توصل فورًا، والكاش لو أوفلاين
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match('./index.html').then((hit) => hit || caches.match(req)))
-    );
-    return;
-  }
-
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
-    return;
-  }
-
-  // صور خارجية (fbcdn / wsrv): cache-first عشان متتحمّلش كل مرة
-  const isImage = req.destination === 'image' || /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(url.pathname + url.search);
-  if (isImage) {
-    event.respondWith(
-      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req, { cache: 'no-store' });
+        const cache = await caches.open(SHELL);
+        cache.put('./index.html', res.clone()).catch(() => {});
         return res;
-      }).catch(() => hit))
-    );
+      } catch (e) {
+        const shell = await caches.open(SHELL);
+        return (await shell.match('./index.html')) || (await shell.match(OFFLINE)) ||
+          new Response('<h1>Offline</h1>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+    })());
+    return;
   }
+
+  if (sameOrigin) {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req, { cache: 'no-store' });
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      } catch (e) {
+        const hit = await caches.match(req, { ignoreSearch: false });
+        if (hit) return hit;
+        const loose = await caches.match(req, { ignoreSearch: true });
+        if (loose) return loose;
+        throw e;
+      }
+    })());
+    return;
+  }
+
+  if (isImage(req, url)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(IMGS);
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      try {
+        const res = await fetch(req);
+        if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        return new Response('', { status: 504, statusText: 'offline' });
+      }
+    })());
+  }
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') self.skipWaiting();
 });
