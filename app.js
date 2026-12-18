@@ -39,7 +39,7 @@
   function cacheEls() {
     [
       'stats', 'search', 'themeToggle', 'menuBtn', 'menu', 'railTags', 'railViews', 'railStats',
-      'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail',
+      'railTagCount', 'tagManageBtn', 'railToggle', 'railClose', 'railBackdrop', 'rail', 'railSearch', 'railTabs',
       'tagManager', 'tagManagerList', 'tagManagerClose',
       'viewGrid', 'viewWatch', 'composer', 'composerClose', 'addToggle', 'addForm', 'url', 'urlHint',
       'title', 'comment', 'tags', 'tagChipsComposer', 'tagSuggest', 'bulkToggle', 'bulkBox', 'bulk',
@@ -68,6 +68,8 @@
   let editState = { id: null, poster: null, clear: false, file: '' };
   let playingId = '';
   let pendingEditId = '';
+  let railQuery = '';
+  let railTab = 'views';
 
   /* ===== تخزين المصغرات ===== */
   const idb = (function () {
@@ -408,10 +410,34 @@
     });
   }
 
-  function renderSidebar() {
-    const stats = F.statsFor(state.entries, posters.size);
-    const tags = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+  // كل تاج بياخد لون من اللوحة مرة واحدة ويثبت (عشان مفيش تاجين بنفس اللون)
+  function ensureTagColors() {
+    const list = F.tagList(state.entries, state.tagMeta);
+    const used = new Set();
+    list.forEach((t) => {
+      const m = F.tagMetaFor(state.tagMeta, t.tag);
+      if (m.color) used.add(String(m.color).toLowerCase());
+    });
+    let changed = false;
+    list.forEach((t) => {
+      const m = F.tagMetaFor(state.tagMeta, t.tag);
+      if (m.color) return;
+      const color = F.TAG_PALETTE.find((c) => !used.has(c.toLowerCase())) || F.autoTagColor(t.tag);
+      used.add(color.toLowerCase());
+      state.tagMeta = F.withTagMeta(state.tagMeta, t.tag, { color });
+      changed = true;
+    });
+    if (changed) save();
+  }
 
+  function renderSidebar() {
+    ensureTagColors();
+    const stats = F.statsFor(state.entries, posters.size);
+    const q = F.normArabic(railQuery);
+    const all = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+    const tags = q ? all.filter((t) => F.normArabic(t.tag).indexOf(q) !== -1) : all;
+
+    // الوجهات
     const views = [
       { rail: 'all', label: 'كل الريلز', count: stats.entries, active: !state.prefs.onlyFav && !filter.untagged && !filter.tags.length },
       { rail: 'fav', label: 'المفضلة', count: stats.fav, active: !!state.prefs.onlyFav },
@@ -424,39 +450,52 @@
       b.className = 'rail-item';
       b.dataset.rail = v.rail;
       b.setAttribute('aria-pressed', v.active ? 'true' : 'false');
-      b.innerHTML = '<span class="rail-item-label">' + esc(v.label) + '</span><span class="count">' + v.count + '</span>';
+      b.innerHTML = '<span class="rail-ico" aria-hidden="true">' + (v.rail === 'fav' ? '★' : v.rail === 'untagged' ? '◇' : '▦') + '</span>' +
+        '<span class="rail-item-label">' + esc(v.label) + '</span><span class="count">' + v.count + '</span>';
       els.railViews.appendChild(b);
     });
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'rail-item rail-add';
     addBtn.dataset.rail = 'add';
-    addBtn.innerHTML = '<span class="rail-item-label">ضيف ريل</span><span class="plus" aria-hidden="true">+</span>';
+    addBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">＋</span><span class="rail-item-label">ضيف ريل</span><span class="kbd-hint">N</span>';
     els.railViews.appendChild(addBtn);
 
-    els.railTagCount.textContent = String(tags.length);
+    // التاجات: مجموعتين
     els.railTags.innerHTML = '';
-    if (!tags.length) {
-      const empty = document.createElement('p');
-      empty.className = 'rail-empty';
-      empty.textContent = 'مفيش تاجات لسه';
-      els.railTags.appendChild(empty);
-    }
-    tags.forEach((t) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'rail-tag' + (t.pinned ? ' is-pinned' : '');
-      b.style.setProperty('--tc', t.color);
-      b.setAttribute('aria-pressed', filter.tags.some((x) => F.tagKey(x) === F.tagKey(t.tag)) ? 'true' : 'false');
-      b.innerHTML =
-        '<span class="tag-dot" aria-hidden="true"></span>' +
-        '<span class="rail-tag-name">' + esc(t.tag) + '</span>' +
-        (t.pinned ? '<span class="pin" aria-hidden="true">★</span>' : '') +
-        '<span class="count">' + t.count + '</span>';
-      b.addEventListener('click', () => toggleTag(t.tag));
-      els.railTags.appendChild(b);
-    });
+    const pinned = tags.filter((t) => t.pinned);
+    const rest = tags.filter((t) => !t.pinned);
+    const addGroup = (title, list, countLabel) => {
+      const head = document.createElement('p');
+      head.className = 'rail-grp-title';
+      head.innerHTML = '<span>' + esc(title) + '</span>' + (countLabel ? '<span class="count">' + countLabel + '</span>' : '');
+      els.railTags.appendChild(head);
+      if (!list.length) {
+        const empty = document.createElement('p');
+        empty.className = 'rail-empty';
+        empty.textContent = q ? 'مفيش تاج بالاسم ده' : 'مفيش تاجات هنا';
+        els.railTags.appendChild(empty);
+        return;
+      }
+      list.forEach((t) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rail-tag' + (t.pinned ? ' is-pinned' : '');
+        b.style.setProperty('--tc', t.color);
+        b.setAttribute('aria-pressed', filter.tags.some((x) => F.tagKey(x) === F.tagKey(t.tag)) ? 'true' : 'false');
+        b.innerHTML =
+          '<span class="tag-dot" aria-hidden="true"></span>' +
+          '<span class="rail-tag-name">' + esc(t.tag) + '</span>' +
+          (t.pinned ? '<span class="kbd-hint">مثبّت</span>' : '') +
+          '<span class="count">' + t.count + '</span>';
+        b.addEventListener('click', () => toggleTag(t.tag));
+        els.railTags.appendChild(b);
+      });
+    };
+    if (pinned.length) addGroup('مثبّتة', pinned);
+    addGroup('كل التاجات', rest, q ? tags.length + ' نتيجة' : all.length);
 
+    // الإحصائيات
     els.railStats.innerHTML = '';
     [
       ['ريلز', stats.entries],
@@ -994,8 +1033,15 @@
     els.tagManager.scrollIntoView({ block: 'nearest' });
   }
 
+  function setRailTab(name) {
+    railTab = name;
+    $$('#railTabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'));
+    $$('.rail-panel[data-panel]').forEach((p) => p.classList.toggle('is-active', p.dataset.panel === name));
+  }
+
   function openRailDrawer() {
     els.rail.classList.add('is-open');
+    setRailTab(railTab || 'views');
     els.railBackdrop.hidden = false;
     els.railToggle.setAttribute('aria-expanded', 'true');
   }
@@ -1347,7 +1393,16 @@
       });
     });
 
-    els.tagManageBtn.addEventListener('click', () => { closeRailDrawer(); openTagManager(); });
+    els.tagManageBtn.addEventListener('click', () => { openTagManager(); });
+    els.railSearch.addEventListener('input', () => {
+      railQuery = els.railSearch.value.trim();
+      renderSidebar();
+      if (railQuery && window.matchMedia('(max-width: 860px)').matches) setRailTab('tags');
+    });
+    els.railTabs.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-tab]');
+      if (btn) setRailTab(btn.dataset.tab);
+    });
     els.railToggle.addEventListener('click', () => openRailDrawer());
     els.railClose.addEventListener('click', () => closeRailDrawer());
     els.railBackdrop.addEventListener('click', () => closeRailDrawer());
@@ -1481,6 +1536,7 @@
         return;
       }
       if (meta && ev.key === 'Enter' && els.addForm.contains(document.activeElement)) { els.addForm.requestSubmit(); return; }
+      if (!meta && ev.key === '/' && !typing) { ev.preventDefault(); els.railSearch.focus(); if (window.matchMedia('(max-width: 860px)').matches) openRailDrawer(); return; }
       if (ev.key === 'Escape' && els.rail.classList.contains('is-open')) { closeRailDrawer(); return; }
       if (ev.key === 'Escape' && route.view === 'watch') { navigateTo('#/'); return; }
       if (typing) return;
