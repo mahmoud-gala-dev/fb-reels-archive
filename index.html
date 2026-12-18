@@ -10,7 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=42">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=42">
+<link rel="stylesheet" href="styles.css?v=42">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -46,6 +48,27 @@
         <path class="draw float" d="M26 34h20" stroke-dasharray="3 5"/>
       </g>
     </symbol>
+    <symbol id="art-avatar" viewBox="0 0 64 64">
+      <clipPath id="avClip"><circle cx="32" cy="32" r="31"/></clipPath>
+      <g clip-path="url(#avClip)">
+        <rect width="64" height="64" class="av-bg"/>
+        <path class="av-shirt" d="M4 64c0-12.4 12.5-20 28-20s28 7.6 28 20z"/>
+        <path class="av-neck" d="M26.4 40.6h11.2v10.2c0 3.6-11.2 3.6-11.2 0z"/>
+        <circle class="av-ear" cx="19.7" cy="29.6" r="2.5"/>
+        <circle class="av-ear" cx="44.3" cy="29.6" r="2.5"/>
+        <circle class="av-face" cx="32" cy="28.6" r="12.6"/>
+        <g class="av-glasses">
+          <rect x="24.4" y="26.2" width="6.6" height="6" rx="2.4"/>
+          <rect x="33" y="26.2" width="6.6" height="6" rx="2.4"/>
+          <path d="M31 29.2h2"/>
+        </g>
+        <path class="av-hair" d="M19.3 28.2c0-8.4 5.7-13.6 12.7-13.6s12.7 5.2 12.7 13.6c-.7-3.6-2.3-6-4.9-7.1-2.4-1-5.1-1.5-7.8-1.5-4.8 0-8.9 1.6-10.7 4.4-.9 1-1.9 1.9-2 4.2z"/>
+        <circle class="av-eye" cx="27.5" cy="29.2" r="1.55"/>
+        <circle class="av-eye" cx="36.5" cy="29.2" r="1.55"/>
+        <path class="av-smile" d="M28.3 34c1.1 1.5 2.4 2.2 3.7 2.2s2.6-.7 3.7-2.2"/>
+      </g>
+      <circle class="av-ring" cx="32" cy="32" r="30.5" fill="none"/>
+    </symbol>
     <symbol id="art-brand" viewBox="0 0 48 48">
       <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
         <rect class="draw" x="7" y="11" width="34" height="26" rx="7"/>
@@ -75,6 +98,10 @@
         <input id="search" type="search" placeholder="ابحث في الروابط والتعليقات والتاجات" aria-label="بحث في الأرشيف" autocomplete="off">
         <kbd title="اختصار البحث">Ctrl K</kbd>
       </div>
+      <button id="langToggle" class="icon-btn lang-btn" type="button" aria-label="Switch to English" title="English">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.3 3.6 8.5S14.4 18.2 12 20.5c-2.4-2.3-3.6-5.3-3.6-8.5S9.6 5.8 12 3.5z"/></svg>
+        <span class="lang-label">EN</span>
+      </button>
       <button id="themeToggle" class="icon-btn" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي/النهاري">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8z"/></svg>
       </button>
@@ -150,15 +177,81 @@
     <main id="main">
       <!-- ===== شاشة الشبكة ===== -->
       <section id="view-grid" class="view">
-        <section class="composer card" id="composer" aria-labelledby="addTitle" hidden>
-          <div class="composer-head">
-            <h2 id="addTitle">ضيف ريل</h2>
-            <p class="hint">الصق الرابط، اكتب تعليقك، وضيف تاجات (Enter بعد كل تاج).</p>
-            <button type="button" id="composerClose" class="icon-btn composer-close" aria-label="إخفاء فورم الإضافة" title="إخفاء">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        <section class="toolbar" aria-label="أدوات الترتيب والفلترة">
+          <div id="tagBar" class="chips" role="group" aria-label="فلترة بالتاجات"></div>
+          <div class="toolbar-right">
+            <div class="view-switch" role="group" aria-label="طريقة العرض">
+              <button type="button" class="view-btn" data-view="large" aria-pressed="true" title="شبكة كبيرة">▦</button>
+              <button type="button" class="view-btn" data-view="compact" aria-pressed="false" title="شبكة مصغّرة">▤</button>
+              <button type="button" class="view-btn" data-view="list" aria-pressed="false" title="قايمة">☰</button>
+            </div>
+            <button type="button" id="addToggle" class="btn primary small">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              ضيف ريل
             </button>
+            <label class="check"><input type="checkbox" id="onlyFav"> المفضلة بس</label>
+            <button type="button" id="tagMode" class="btn ghost small" aria-pressed="false" title="دمج التاجات: أو / و">تاجات: أو (OR)</button>
+            <label class="select-wrap">
+              <span class="sr-only">عدد في الصفحة</span>
+              <select id="pageSize" title="عدد الريلز في الصفحة · Reels per page">
+                <option value="12">12 في الصفحة</option>
+                <option value="24">24 في الصفحة</option>
+                <option value="48">48 في الصفحة</option>
+                <option value="0">الكل</option>
+              </select>
+            </label>
+            <label class="select-wrap">
+              <span class="sr-only">ترتيب</span>
+              <select id="sort" title="الترتيب · Sort">
+                <option value="new">الأحدث أولاً</option>
+                <option value="old">الأقدم أولاً</option>
+                <option value="title">حسب العنوان</option>
+                <option value="comments">الأكتر تعليقات</option>
+                <option value="tags">الأكتر تاجات</option>
+              </select>
+            </label>
+            <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
           </div>
+        </section>
 
+        <p class="search-hint">أوامر البحث: <code>tag:طبخ</code> · <code>is:fav</code> · <code>has:cover</code> · <code>after:2026-12-01</code> · <code>before:2026-12-31</code> · <code>sort:comments</code></p>
+        <p class="filter-note" id="filterNote" hidden></p>
+
+        <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
+
+        <nav class="pager" id="pager" aria-label="صفحات الأرشيف" hidden>
+          <button type="button" id="prevPage" class="btn ghost small">‹ السابق</button>
+          <div class="pages" id="pageNums"></div>
+          <button type="button" id="nextPage" class="btn ghost small">التالي ›</button>
+        </nav>
+        <p class="range-note" id="rangeNote" hidden></p>
+
+        <div id="empty" class="empty card" hidden>
+          <svg class="art art-empty" aria-hidden="true"><use href="#art-reel"/></svg>
+          <h2 id="emptyTitle">مفيش ريلز لسه</h2>
+          <p id="emptyText">الصق أول رابط ريل فوق وابدأ تبني أرشيفك.</p>
+          <button type="button" class="btn ghost" id="emptyDemo">جرّب بأمثلة</button>
+        </div>
+      </section>
+
+      <!-- ===== صفحة إضافة ريل ===== -->
+      <section id="view-add" class="view" hidden>
+        <div class="add-page">
+          <header class="add-head">
+            <div class="add-head-text">
+              <p class="eyebrow">إضافة</p>
+              <h1>إضافة ريل جديد</h1>
+              <p class="muted add-sub">الصق الرابط، اكتب تعليقك، وضيف تاجات — التاجات بتتلوّن لوحدها، والمصغرة بتتجاب من المصدر لو موجودة.</p>
+            </div>
+            <button type="button" class="btn ghost small" id="addBack">رجوع للشبكة</button>
+          </header>
+
+          <div class="add-grid">
+            <section class="composer card" id="composer" aria-labelledby="addTitle">
+              <div class="composer-head">
+                <h2 id="addTitle">ضيف ريل</h2>
+                <p class="hint">الصق الرابط، اكتب تعليقك، وضيف تاجات (Enter بعد كل تاج).</p>
+              </div>
           <form id="addForm" novalidate>
             <div class="field">
               <label for="url">رابط الريل</label>
@@ -207,62 +300,36 @@
               </div>
             </div>
           </form>
-        </section>
+            </section>
 
-        <section class="toolbar" aria-label="أدوات الترتيب والفلترة">
-          <div id="tagBar" class="chips" role="group" aria-label="فلترة بالتاجات"></div>
-          <div class="toolbar-right">
-            <div class="view-switch" role="group" aria-label="طريقة العرض">
-              <button type="button" class="view-btn" data-view="large" aria-pressed="true" title="شبكة كبيرة">▦</button>
-              <button type="button" class="view-btn" data-view="compact" aria-pressed="false" title="شبكة مصغّرة">▤</button>
-              <button type="button" class="view-btn" data-view="list" aria-pressed="false" title="قايمة">☰</button>
-            </div>
-            <button type="button" id="addToggle" class="btn primary small">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              ضيف ريل
-            </button>
-            <label class="check"><input type="checkbox" id="onlyFav"> المفضلة بس</label>
-            <button type="button" id="tagMode" class="btn ghost small" aria-pressed="false" title="دمج التاجات: أو / و">تاجات: أو (OR)</button>
-            <label class="select-wrap">
-              <span class="sr-only">عدد في الصفحة</span>
-              <select id="pageSize" title="عدد الريلز في الصفحة">
-                <option value="12">12 في الصفحة</option>
-                <option value="24">24 في الصفحة</option>
-                <option value="48">48 في الصفحة</option>
-                <option value="0">الكل</option>
-              </select>
-            </label>
-            <label class="select-wrap">
-              <span class="sr-only">ترتيب</span>
-              <select id="sort">
-                <option value="new">الأحدث أولاً</option>
-                <option value="old">الأقدم أولاً</option>
-                <option value="title">حسب العنوان</option>
-                <option value="comments">الأكتر تعليقات</option>
-                <option value="tags">الأكتر تاجات</option>
-              </select>
-            </label>
-            <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
+            <aside class="add-side">
+              <section class="card pv-card" aria-label="معاينة">
+                <h3 class="pv-head">معاينة</h3>
+                <div class="pv-thumb" id="pvThumb">
+                  <svg class="art" aria-hidden="true"><use href="#art-reel"/></svg>
+                  <img id="pvImg" alt="" hidden>
+                  <span class="pv-badge" id="pvBadge" hidden></span>
+                </div>
+                <p class="pv-title" id="pvTitle">لسه مفيش رابط</p>
+                <p class="pv-meta muted small" id="pvMeta"></p>
+                <div class="pv-tags chips small" id="pvTags"></div>
+              </section>
+
+              <section class="card tips-card">
+                <h3>نصايح سريعة</h3>
+                <ul class="tips-list">
+                  <li><kbd>N</kbd> بيفتح الصفحة دي من أي مكان.</li>
+                  <li>التاج بيتكتب مرة واحدة وبعدها بيقترح نفسه عليك.</li>
+                  <li>الريل لازم يكون عام على فيسبوك عشان يشتغل جوه المشغل.</li>
+                </ul>
+              </section>
+
+              <section class="card recent-card" id="addRecent" hidden>
+                <h3>آخر ما أضفت</h3>
+                <div id="addRecentList" class="recent-list"></div>
+              </section>
+            </aside>
           </div>
-        </section>
-
-        <p class="search-hint">أوامر البحث: <code>tag:طبخ</code> · <code>is:fav</code> · <code>has:cover</code> · <code>after:2026-12-01</code> · <code>before:2026-12-31</code> · <code>sort:comments</code></p>
-        <p class="filter-note" id="filterNote" hidden></p>
-
-        <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
-
-        <nav class="pager" id="pager" aria-label="صفحات الأرشيف" hidden>
-          <button type="button" id="prevPage" class="btn ghost small">‹ السابق</button>
-          <div class="pages" id="pageNums"></div>
-          <button type="button" id="nextPage" class="btn ghost small">التالي ›</button>
-        </nav>
-        <p class="range-note" id="rangeNote" hidden></p>
-
-        <div id="empty" class="empty card" hidden>
-          <svg class="art art-empty" aria-hidden="true"><use href="#art-reel"/></svg>
-          <h2 id="emptyTitle">مفيش ريلز لسه</h2>
-          <p id="emptyText">الصق أول رابط ريل فوق وابدأ تبني أرشيفك.</p>
-          <button type="button" class="btn ghost" id="emptyDemo">جرّب بأمثلة</button>
         </div>
       </section>
 
@@ -280,40 +347,44 @@
           </header>
 
           <div class="search-facets">
-            <section class="facet" aria-label="المصدر">
+            <section class="facet facet-src" aria-label="المصدر">
               <h3>المصدر</h3>
               <div class="chips" id="sqSources"></div>
             </section>
-            <section class="facet" aria-label="التاجات">
+            <section class="facet facet-tags" aria-label="التاجات">
               <h3>التاجات <button type="button" class="btn ghost tiny" id="sqTagMode">أو (OR)</button></h3>
-              <div class="chips" id="sqTags"></div>
+              <select id="sqTagSelect" multiple placeholder="اختار تاجات…" aria-label="فلترة بالتاجات"></select>
             </section>
-            <section class="facet" aria-label="خيارات">
+            <section class="facet facet-opts" aria-label="خيارات">
               <h3>خيارات</h3>
-              <label class="check"><input type="checkbox" id="sqFav"> المفضلة بس</label>
-              <label class="check"><input type="checkbox" id="sqCover"> بغلاف بس</label>
-              <label class="check"><input type="checkbox" id="sqUntagged"> بدون تاج</label>
-            </section>
-            <section class="facet" aria-label="التاريخ">
-              <h3>تاريخ الإضافة</h3>
-              <div class="facet-dates">
-                <label>من <input type="date" id="sqAfter"></label>
-                <label>إلى <input type="date" id="sqBefore"></label>
+              <div class="facet-checks">
+                <label class="check"><input type="checkbox" id="sqFav"> المفضلة بس</label>
+                <label class="check"><input type="checkbox" id="sqCover"> بغلاف بس</label>
+                <label class="check"><input type="checkbox" id="sqUntagged"> بدون تاج</label>
               </div>
             </section>
-            <section class="facet" aria-label="الترتيب">
+            <section class="facet facet-dates" aria-label="التاريخ">
+              <h3>تاريخ الإضافة</h3>
+              <div class="date-range">
+                <input id="sqDates" type="text" readonly placeholder="اختار مدى التواريخ" aria-label="تاريخ الإضافة" autocomplete="off">
+                <button type="button" class="btn ghost tiny" id="sqDatesClear">مسح</button>
+              </div>
+            </section>
+            <section class="facet facet-sort" aria-label="الترتيب">
               <h3>الترتيب والعرض</h3>
-              <select id="sqSort">
-                <option value="new">الأحدث أولاً</option>
-                <option value="old">الأقدم أولاً</option>
-                <option value="title">حسب العنوان</option>
-                <option value="comments">الأكتر تعليقات</option>
-                <option value="tags">الأكتر تاجات</option>
-              </select>
-              <div class="view-switch" role="group" aria-label="طريقة عرض النتايج">
-                <button type="button" class="view-btn" data-sview="large" aria-pressed="true">▦</button>
-                <button type="button" class="view-btn" data-sview="compact" aria-pressed="false">▤</button>
-                <button type="button" class="view-btn" data-sview="list" aria-pressed="false">☰</button>
+              <div class="facet-sort-row">
+                <select id="sqSort" title="الترتيب · Sort">
+                  <option value="new">الأحدث أولاً</option>
+                  <option value="old">الأقدم أولاً</option>
+                  <option value="title">حسب العنوان</option>
+                  <option value="comments">الأكتر تعليقات</option>
+                  <option value="tags">الأكتر تاجات</option>
+                </select>
+                <div class="view-switch" role="group" aria-label="طريقة عرض النتايج">
+                  <button type="button" class="view-btn" data-sview="large" aria-pressed="true">▦</button>
+                  <button type="button" class="view-btn" data-sview="compact" aria-pressed="false">▤</button>
+                  <button type="button" class="view-btn" data-sview="list" aria-pressed="false">☰</button>
+                </div>
               </div>
             </section>
           </div>
@@ -571,7 +642,11 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="core.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="core.js?v=42"></script>
+<script src="vendor/flatpickr.min.js?v=42"></script>
+<script src="vendor/flatpickr.ar.js?v=42"></script>
+<script src="vendor/tom-select.min.js?v=42"></script>
+<script src="i18n.js?v=42"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>
