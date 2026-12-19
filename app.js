@@ -1117,7 +1117,7 @@
     searchBtn.className = 'rail-item';
     searchBtn.dataset.rail = 'search';
     searchBtn.setAttribute('aria-pressed', route.view === 'search' ? 'true' : 'false');
-    searchBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">⌕</span><span class="rail-item-label">بحث وفلترة</span><span class="kbd-hint">↵</span>';
+    searchBtn.innerHTML = '<span class="rail-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></span><span class="rail-item-label">بحث وفلترة</span><span class="kbd-hint">↵</span>';
     searchBtn.addEventListener('click', () => navigateTo('#/search'));
     els.railViews.appendChild(searchBtn);
 
