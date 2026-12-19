@@ -599,6 +599,24 @@
     'الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على المصدر.': 'This link is not a supported video inside the player — open it at the source.'
   });
 
+  /* بوكس المقالة + بوكس الموارد + عدّاد التعليقات */
+  Object.assign(DICT, {
+    'مقالة الفيديو': 'Video article',
+    'لسه مفيش مقالة — اكتب واحدة أو الصق مقالة من أي موقع.': 'No article yet — write one or paste an article from any site.',
+    '＋ اكتب مقالة': '+ Write article',
+    'اكتب مقالة': 'Write article',
+    'اقرا': 'Read',
+    'موارد الفيديو': 'Video resources',
+    '＋ لينك': '+ Link',
+    '＋ كود': '+ Code',
+    'لسه مفيش موارد — ضيف لينك أو كود يفضل مع الفيديو.': 'No resources yet — add a link or a code snippet to keep with this video.',
+    'لسه فاضي': 'Empty'
+  });
+  RULES.push(
+    [/^(\d+)\s+تعليقات?$/, function (m) { return m[1] + ' comments'; }],
+    [/^(\d+)\s+موارد?$/, function (m) { return m[1] + ' resources'; }]
+  );
+
   window.FRA_I18N = {
     t: tr,
     localize: localize,
