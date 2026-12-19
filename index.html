@@ -18,9 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=68">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=68">
-<link rel="stylesheet" href="styles.css?v=68">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=69">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=69">
+<link rel="stylesheet" href="styles.css?v=69">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -613,8 +613,8 @@
             </div>
             <div class="art-card-has" id="artCardHas" hidden>
               <div class="art-card-copy">
-                <strong id="artCardTitle"></strong>
-                <p id="artCardExcerpt"></p>
+                <strong id="artCardTitle" data-raw="1"></strong>
+                <p id="artCardExcerpt" data-raw="1"></p>
               </div>
               <div class="art-card-acts">
                 <button type="button" id="artOpen" class="btn ghost small">اقرا</button>
@@ -663,16 +663,16 @@
           <div class="art-top">
             <button type="button" id="artBack" class="btn ghost small">→ رجوع للفيديو</button>
             <div class="art-tools">
-              <span class="art-saved" id="artSaved" aria-live="polite"></span>
+              <span class="art-saved" id="artSaved" data-raw="1" aria-live="polite"></span>
               <button type="button" id="artRead" class="btn ghost small">قراءة</button>
               <button type="button" id="artEdit" class="btn ghost small">تعديل</button>
               <button type="button" id="artFull" class="btn ghost small" aria-pressed="false">ملء الشاشة</button>
             </div>
           </div>
           <article class="art-read" id="artReadView">
-            <h1 id="artTitle"></h1>
-            <p class="art-meta" id="artMeta"></p>
-            <div class="art-prose" id="artProse"></div>
+            <h1 id="artTitle" data-raw="1"></h1>
+            <p class="art-meta" id="artMeta" data-raw="1"></p>
+            <div class="art-prose" id="artProse" data-raw="1"></div>
           </article>
           <div class="art-editor" id="artEditor" hidden>
             <div class="art-toolbar" role="toolbar" aria-label="أدوات الكتابة">
@@ -688,13 +688,13 @@
             <div class="art-split">
               <label for="artMd" class="sr-only">نص المقالة (Markdown)</label>
               <textarea id="artMd" placeholder="اكتب هنا… أو الصق مقالة من أي موقع وانا أحوّلها Markdown نضيف." spellcheck="false"></textarea>
-              <div class="art-preview" id="artPreview" aria-live="off"></div>
+              <div class="art-preview" id="artPreview" data-raw="1" aria-live="off"></div>
             </div>
             <div class="art-import" id="artImport" hidden>
-              <p id="artImportInfo"></p>
+              <p id="artImportInfo" data-raw="1"></p>
               <label for="artImportBase" class="sr-only">رابط الصفحة الأصلية</label>
               <input id="artImportBase" type="url" placeholder="رابط الصفحة الأصلية (اختياري) — بيحوّل اللينكات النسبية لروابط كاملة" autocomplete="off">
-              <pre id="artImportPeek"></pre>
+              <pre id="artImportPeek" data-raw="1"></pre>
               <div class="art-import-actions">
                 <button type="button" id="artImportOk" class="btn primary small">استبدل النص</button>
                 <button type="button" id="artImportPlain" class="btn ghost small">ألصقه كنص عادي</button>
@@ -798,12 +798,12 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="vendor/sweetalert2.all.min.js?v=68"></script>
-<script src="core.js?v=68"></script>
-<script src="vendor/flatpickr.min.js?v=68"></script>
-<script src="vendor/flatpickr.ar.js?v=68"></script>
-<script src="vendor/tom-select.min.js?v=68"></script>
-<script src="i18n.js?v=68"></script>
-<script src="app.js?v=68"></script>
+<script src="vendor/sweetalert2.all.min.js?v=69"></script>
+<script src="core.js?v=69"></script>
+<script src="vendor/flatpickr.min.js?v=69"></script>
+<script src="vendor/flatpickr.ar.js?v=69"></script>
+<script src="vendor/tom-select.min.js?v=69"></script>
+<script src="i18n.js?v=69"></script>
+<script src="app.js?v=69"></script>
 </body>
 </html>
