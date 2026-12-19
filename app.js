@@ -54,7 +54,7 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
+      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
@@ -1747,7 +1747,7 @@
         '<path d="M8 10h34a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H22l-9 7v-7h-5a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4z"/>' +
         '<path d="M14 18h22M14 25h14"/>' +
         '<circle cx="50" cy="34" r="6"/><path d="M48 34h4M50 32v4"/></svg>' +
-        '<p>مفيش تعليقات هنا لسه — اكتب أول واحد تحت.</p>';
+        '<p>' + L('مفيش تعليقات هنا لسه — اضغط ✎ فوق واكتب أول واحد.', 'No comments yet — tap ✎ above and write the first one.') + '</p>';
       els.commentList.appendChild(empty);
     }
     comments.forEach((c) => {
@@ -1814,7 +1814,13 @@
           toast('رجّعت التعليق.', 'ok', 2500);
         });
       });
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'cmt-act';
+      editBtn.textContent = L('تعديل', 'Edit');
+      editBtn.addEventListener('click', () => openCommentModal(c));
       acts.appendChild(copyBtn);
+      acts.appendChild(editBtn);
       acts.appendChild(del);
 
       body.appendChild(head);
@@ -2259,6 +2265,92 @@
       toast(L('اللصق العادي شغال — Ctrl+V تاني.', 'Plain paste is on — press Ctrl+V again.'), 'ok', 3000);
     });
     if (els.artImportNo) els.artImportNo.addEventListener('click', () => { if (els.artImport) els.artImport.hidden = true; artImportMd = null; });
+  }
+
+  /* ===== نافذة كتابة/تعديل التعليق ===== */
+  const CMT_MAX = 500;
+
+  async function openCommentModal(comment) {
+    const entry = findEntry(route.id);
+    if (!entry) return;
+    if (!swalOn()) return;
+    const editing = !!(comment && comment.id);
+    const rtl = (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl';
+    const name0 = (state.prefs && state.prefs.commentAuthor) || me();
+    const value = editing ? String(comment.text || '') : '';
+    const author0 = editing ? String(comment.author || name0) : name0;
+
+    const res = await Swal.fire(swalOpts({
+      title: editing ? L('عدّل التعليق', 'Edit the comment') : L('اكتب تعليق', 'Write a comment'),
+      html: '<div class="cmt-modal">' +
+        '<label class="cmt-field"><span>' + L('اسمك', 'Your name') + '</span>' +
+        '<input id="cmtName" type="text" maxlength="40" autocomplete="off" value="' + esc(author0) + '"></label>' +
+        '<label class="cmt-field"><span>' + L('التعليق', 'Comment') + '</span>' +
+        '<textarea id="cmtText" rows="4" maxlength="' + CMT_MAX + '" placeholder="' + L('اكتب تعليق…', 'Write a comment…') + '">' + esc(value) + '</textarea></label>' +
+        '<div class="cmt-foot"><span id="cmtLen">' + value.length + '/' + CMT_MAX + '</span><span class="cmt-hint">' + L('Ctrl+Enter للحفظ', 'Ctrl+Enter to save') + '</span></div>' +
+        '</div>',
+      showCancelButton: true,
+      confirmButtonText: editing ? L('احفظ', 'Save') : L('ضيف', 'Add'),
+      cancelButtonText: L('إلغاء', 'Cancel'),
+      focusCancel: false,
+      customClass: Object.assign(swalOpts().customClass, { confirmButton: 'fra-swal-btn fra-swal-ok', popup: 'fra-swal fra-swal-cmt' }),
+      didOpen: (pop) => {
+        pop.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+        const ta = pop.querySelector('#cmtText');
+        const nm = pop.querySelector('#cmtName');
+        const len = pop.querySelector('#cmtLen');
+        const sync = () => { if (len && ta) len.textContent = ta.value.length + '/' + CMT_MAX; };
+        if (ta) {
+          ta.addEventListener('input', sync);
+          ta.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); Swal.clickConfirm(); }
+          });
+          sync();
+          setTimeout(() => { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {} }, 40);
+        }
+        if (nm) nm.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); Swal.clickConfirm(); } });
+      },
+      preConfirm: () => {
+        const pop = Swal.getPopup();
+        const ta = pop.querySelector('#cmtText');
+        const nm = pop.querySelector('#cmtName');
+        const text = String(ta && ta.value || '').trim();
+        if (!text) { Swal.showValidationMessage(L('اكتب التعليق الأول.', 'Write the comment first.')); return false; }
+        return { text: text, author: String(nm && nm.value || '').trim() || me() };
+      }
+    }));
+
+    if (!res.isConfirmed || !res.value) return;
+    const out = res.value;
+    if (out.author && out.author !== me()) state.prefs.commentAuthor = out.author;
+
+    if (editing) {
+      const target = (entry.comments || []).find((x) => x && x.id === comment.id);
+      if (!target) return;
+      const before = { text: target.text, author: target.author };
+      target.text = out.text;
+      target.author = out.author;
+      save();
+      renderWatch(entry);
+      toastUndo(L('اتحدّث التعليق.', 'Comment updated.'), () => {
+        target.text = before.text;
+        target.author = before.author;
+        save();
+        renderWatch(entry);
+      });
+      return;
+    }
+
+    F.addComment(entry, out.text, undefined, out.author);
+    save();
+    renderWatch(entry);
+    toastUndo(L('اتضاف التعليق.', 'Comment added.'), () => {
+      const made = (entry.comments || []).find((x) => x && x.text === out.text && x.author === out.author);
+      if (!made) return;
+      F.removeComment(entry, made.id);
+      save();
+      renderWatch(entry);
+    });
   }
 
   /* ===== موارد الفيديو: لينكات + أكواد ===== */
@@ -3337,7 +3429,8 @@
         openCtx(ev.clientX, ev.clientY, card ? findEntry(card.dataset.id) : null);
       });
     }
-    els.commentForm.addEventListener('submit', (ev) => {
+    if (els.commentAdd) els.commentAdd.addEventListener('click', () => openCommentModal());
+    if (els.commentForm) els.commentForm.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const entry = findEntry(route.id);
       if (!entry) return;
