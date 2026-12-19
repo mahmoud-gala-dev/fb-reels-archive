@@ -734,3 +734,23 @@ test('اقتراح تاجات عند الحفظ: بيقترح من العنوا�
   const fresh = await app.suggestTagsForSaved(e);
   assert.ok(Array.isArray(fresh));
 });
+
+/* ===== v100: بلوك البحث المتكامل ===== */
+test('بلوك البحث: أوامر سريعة بتتكتب في خانة البحث والفلتر بيشتغل', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 's1', fav: true }), entry({ id: 's2', fav: false })], prefs: {} } });
+  app.navigateTo('#/search');
+  await new Promise((r) => setTimeout(r, 60));
+  const panel = doc.querySelector('.sp-panel');
+  assert.ok(panel, 'البلوك موجود');
+  // كل عناصر الفلترة القديمة موجودة جوه البلوك
+  ['sq', 'sqClear', 'sqSources', 'sqTagMode', 'sqTagSelect', 'sqFav', 'sqCover', 'sqUntagged', 'sqHasArticle', 'sqHasRes', 'sqHasCode', 'sqNoComment', 'sqDomain', 'sqDates', 'sqDatesClear', 'sqSort', 'sqCount', 'sqReset'].forEach((id) => {
+    assert.ok(doc.getElementById(id), 'مفقود: ' + id);
+    assert.ok(panel.contains(doc.getElementById(id)), 'برّه البلوك: ' + id);
+  });
+  const chip = doc.querySelector('#sqSyntax [data-syntax="is:fav"]');
+  chip.click();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(doc.getElementById('sq').value.trim(), 'is:fav');
+  const ids = Array.from(doc.querySelectorAll('#searchResults .vcard')).map((c) => c.dataset.id);
+  assert.equal(JSON.stringify(ids), JSON.stringify(['s1']));
+});

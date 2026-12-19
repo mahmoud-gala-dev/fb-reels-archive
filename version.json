@@ -1,4 +1,4 @@
 {
-  "version": 99,
+  "version": 100,
   "note": "رقم الإصدار الوحيد — scripts/build.mjs بيحدّث index.html وsw.js منه"
 }

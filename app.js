@@ -6854,6 +6854,22 @@
     if (els.askQ) els.askQ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); void askArchive(); } });
   }
 
+  /* ===== v100: أوامر البحث السريعة في البلوك ===== */
+  function bindV100() {
+    const syn = document.getElementById('sqSyntax');
+    const input = document.getElementById('sq');
+    if (!syn || !input) return;
+    syn.addEventListener('click', (ev) => {
+      const b = ev.target && ev.target.closest ? ev.target.closest('[data-syntax]') : null;
+      if (!b) return;
+      const token = b.getAttribute('data-syntax') || '';
+      const cur = String(input.value || '').trim();
+      input.value = (cur ? cur + ' ' : '') + token;
+      input.focus();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -6899,6 +6915,7 @@
     bindV97();
     bindV98();
     bindV99();
+    bindV100();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -7079,6 +7096,7 @@
     askArchive: askArchive,
     askContext: askContext,
     suggestTagsForSaved: suggestTagsForSaved,
+    bindV100: bindV100,
     setArchiveDays: setArchiveDays,
     archiveDays: archiveDays,
     copyDigest: copyDigest,
