@@ -2095,7 +2095,8 @@
       els.artTitle.textContent = artTitleOf(a);
       const wc = wordCount(md);
       els.artMeta.textContent = wc ? L(wc + ' كلمة', wc + ' words') + (a.updatedAt ? ' · ' + F.formatDate(a.updatedAt) : '') : L('مقالة فاضية', 'Empty article');
-      els.artProse.innerHTML = md ? mdToHtml(md) : '<p class="art-empty">' + L('لسه مفيش محتوى. اضغط «تعديل» وابدأ تكتب أو تلصق.', 'Nothing here yet. Press Edit and start writing or paste an article.') + '</p>';
+      const bodyMd = md.replace(/^\s*#\s+[^\n]*\n+/, '');
+      els.artProse.innerHTML = md ? mdToHtml(bodyMd || md) : '<p class="art-empty">' + L('لسه مفيش محتوى. اضغط «تعديل» وابدأ تكتب أو تلصق.', 'Nothing here yet. Press Edit and start writing or paste an article.') + '</p>';
       const isAr = /[\u0600-\u06FF]/.test(md);
       els.artProse.setAttribute('dir', isAr ? 'rtl' : 'ltr');
       els.artProse.classList.toggle('is-ar', isAr);
