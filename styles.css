@@ -2140,3 +2140,7 @@ html[data-theme="light"] { --sb-thumb: color-mix(in srgb, #0f172a 20%, transpare
 .cmt-header { justify-content: flex-start !important; gap: 10px !important; }
 .cmt-header h3 { margin-inline-end: 2px; }
 .cmt-head-tools { margin-inline-start: auto; }
+
+/* الزرار والعدّاد جنب العنوان مباشرة (RTL و LTR) */
+.cmt-head-tools { margin-inline-start: 0 !important; }
+.cmt-header { justify-content: flex-start !important; }
