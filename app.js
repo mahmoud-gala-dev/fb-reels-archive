@@ -89,7 +89,8 @@
       'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip',
       'artSmaller', 'artBigger', 'artWidth', 'artFocus', 'artSpeak', 'artMark', 'artToc',
       'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
-      'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths'
+      'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
+      'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -3290,8 +3291,13 @@
     else { els.editPosterPreview.removeAttribute('src'); els.editPosterPreview.hidden = true; }
     els.watchEditor.hidden = false;
     els.watchEditor.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    setTimeout(() => els.editTitleInput.focus(), 120);
+    setTimeout(() => els.editTitleInput.focus(), 120);    if (els.editHistory) {
+      const n = Array.isArray(entry.history) ? entry.history.length : 0;
+      els.editHistory.hidden = !n;
+      els.editHistory.textContent = n ? L('استرجع النسخة اللي قبل كده (' + n + ')', 'Restore previous version (' + n + ')') : '';
+    }
   }
+
 
   async function saveEdit(ev) {
     ev.preventDefault();
@@ -3304,6 +3310,7 @@
       els.editPosterHint.className = 'hint bad';
       return;
     }
+    pushEntryHistory(entry);
     entry.url = info.url;
     entry.kind = info.kind;
     entry.titleTyped = !!els.editTitleInput.value.trim();
@@ -3565,6 +3572,13 @@
     reader.onload = async () => {
       let data;
       try { data = JSON.parse(String(reader.result)); } catch (e) { toast('الملف ده مش JSON صالح.', 'bad'); return; }
+      await importBackupData(data);
+    };
+    reader.readAsText(file);
+  }
+
+  async function importBackupData(data) {
+    {
       const parsed = F.readBackup(data);
       if (!parsed.ok) { toast(L('الملف مفيهوش ريلز.', 'That file has no reels.'), 'bad'); return; }
       const res = applyBackupParts(parsed);
@@ -3594,8 +3608,8 @@
       if (postersN) bits.push(L(postersN + ' مصغرة', postersN + ' thumbnails'));
       if (parsed.folders.length || parsed.sections.length) bits.push(L('فولدرات وأقسام', 'folders and sections'));
       toast(bits.join(' · '), res.added || arts ? 'ok' : 'warn', 7000);
-    };
-    reader.readAsText(file);
+      return { added: res.added, skipped: res.skipped, articles: arts, posters: postersN };
+    }
   }
 
   function loadDemo() {
@@ -4487,6 +4501,7 @@
     state.meta = state.meta || {};
     state.meta.lastAutoSnapshotAt = at;
     save();
+    void writeDirBackup(payload);
     return { at: at, count: row.count, dropped: drop.length };
   }
 
@@ -4757,6 +4772,15 @@
     if (els.setInvidious) els.setInvidious.value = trc.invidious || '';
     setHint(els.setTrStatus, trc.piped || trc.invidious ? L('مسارات بديلة متسجلة.', 'Fallback providers configured.') : L('من غير عنوان بديل، «جيب النص» بيجرب يوتيوب وjina بس.', 'Without a fallback URL, only YouTube and jina are tried.'), '');
     if (els.setAiLocal) els.setAiLocal.checked = (state.prefs && state.prefs.aiLocal) !== false;
+    if (els.setAutoSync) {
+      const on = !!(state.prefs && state.prefs.autoSync);
+      els.setAutoSync.checked = on;
+      setHint(els.setAutoSyncOut, cfg.token ? (on ? L('مفعّل — بيراجع السحابة أول ما تفتح.', 'On — checks the cloud when the app opens.') : L('مقفول.', 'Off.')) : L('محتاج توكن Gist الأول.', 'Needs a Gist token first.'), cfg.token ? '' : 'warn');
+    }
+    if (els.setDirOut) {
+      const last = (state.meta && state.meta.lastDirBackupAt) || '';
+      setHint(els.setDirOut, folderSupported() ? (last ? L('آخر نسخة على الفولدر: ' + F.formatDate(last), 'Last folder copy: ' + F.formatDate(last)) : L('لسه مختارتش فولدر.', 'No folder chosen yet.')) : L('المتصفح ده مش بيدعم اختيار فولدر — كروم على الديسكتوب بس.', 'This browser cannot pick a folder — Chrome desktop only.'), folderSupported() ? '' : 'warn');
+    }
     if (els.setArchiveDays) {
       const d = archiveDays();
       els.setArchiveDays.value = String(d);
@@ -4780,6 +4804,9 @@
     void renderSnapshots();
     els.settingsModal.hidden = false;
     document.body.classList.add('is-modal');
+    trapFocus(els.settingsModal);
+    const items = focusables(els.settingsModal);
+    if (items.length) items[0].focus();
   }
 
   function closeSettings() {
@@ -6482,6 +6509,230 @@
     if (els.artSpeak) els.artSpeak.setAttribute('aria-pressed', 'true');
   }
 
+  /* ===== v98: نسخة مشفرة، فولدر أوتوماتيك، مزامنة عند الفتح، تاريخ تعديلات، وصول ===== */
+  function pushEntryHistory(entry) {
+    if (!entry) return null;
+    const snap = {
+      at: new Date().toISOString(),
+      title: entry.title || '',
+      tags: (entry.tags || []).slice(),
+      comments: (entry.comments || []).map((c) => ({ text: c.text, createdAt: c.createdAt }))
+    };
+    const prev = Array.isArray(entry.history) ? entry.history : [];
+    const last = prev[0];
+    if (last && last.title === snap.title && JSON.stringify(last.tags) === JSON.stringify(snap.tags) && JSON.stringify(last.comments) === JSON.stringify(snap.comments)) return null;
+    entry.history = [snap].concat(prev).slice(0, 5);
+    return snap;
+  }
+
+  function restoreEntryHistory(entry) {
+    if (!entry || !Array.isArray(entry.history) || !entry.history.length) return null;
+    const snap = entry.history.shift();
+    entry.title = snap.title || entry.title;
+    entry.tags = (snap.tags || []).slice();
+    entry.comments = (snap.comments || []).slice();
+    entry.updatedAt = new Date().toISOString();
+    save();
+    return snap;
+  }
+
+  async function exportEncrypted() {
+    const pass = await swPrompt(L('كلمة سر الملف المشفر', 'Password for the encrypted file'), L('اكتب كلمة سر قوية', 'Type a strong password'));
+    if (!pass) return null;
+    setHint(els.setEncOut, L('بشفّر…', 'Encrypting…'), '');
+    try {
+      const payload = F.buildBackup(state, { posters: await collectPosters(), articles: await collectArticles() });
+      const env = await F.encryptJson(JSON.stringify(payload), pass);
+      download('fb-reels-' + todayStamp() + '.fra', JSON.stringify(env));
+      setHint(els.setEncOut, L('اتنزّل ملف مشفر فيه ' + payload.entries.length + ' ريل.', 'Encrypted file saved with ' + payload.entries.length + ' reels.'), 'good');
+      return env;
+    } catch (e) {
+      logError('crypto', 'encrypt failed');
+      setHint(els.setEncOut, L('التشفير فشل — جرّب تاني.', 'Encryption failed — try again.'), 'bad');
+      return null;
+    }
+  }
+
+  async function importEncrypted(file) {
+    if (!file) return null;
+    setHint(els.setEncOut, L('بقرا الملف…', 'Reading the file…'), '');
+    let env = null;
+    try { env = JSON.parse(await readTextFile(file)); }
+    catch (e) { setHint(els.setEncOut, L('الملف مش JSON صالح.', 'That is not a valid JSON file.'), 'bad'); return null; }
+    const pass = await swPrompt(L('كلمة سر الملف', 'File password'), '');
+    if (!pass) return null;
+    let plain = '';
+    try { plain = await F.decryptJson(env, pass); }
+    catch (e) { setHint(els.setEncOut, L('كلمة السر غلط أو الملف تلف.', 'Wrong password or a damaged file.'), 'bad'); return null; }
+    let data = null;
+    try { data = JSON.parse(plain); }
+    catch (e) { setHint(els.setEncOut, L('جوه الملف مفيش نسخة صالحة.', 'No valid backup inside.'), 'bad'); return null; }
+    const res = await importBackupData(data);
+    setHint(els.setEncOut, res ? L('اتضاف ' + res.added + ' ريل من الملف المشفر.', 'Added ' + res.added + ' reels from the encrypted file.') : L('مفيش حاجة اتضافت.', 'Nothing was added.'), res && res.added ? 'good' : 'bad');
+    return res;
+  }
+
+  /* فولدر نسخ احتياطي: قاعدة صغيرة لوحدها عشان منلمسش قاعدة التطبيق */
+  const FS_DB = 'fra-fs';
+  function fsOpen() {
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(FS_DB, 1);
+        req.onupgradeneeded = () => { try { req.result.createObjectStore('h'); } catch (e) { /* موجود */ } };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  async function fsGet(key) {
+    const db = await fsOpen();
+    if (!db) return null;
+    return await new Promise((resolve) => {
+      try {
+        const r = db.transaction('h', 'readonly').objectStore('h').get(key);
+        r.onsuccess = () => resolve(r.result || null);
+        r.onerror = () => resolve(null);
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  async function fsSet(key, val) {
+    const db = await fsOpen();
+    if (!db) return false;
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction('h', 'readwrite');
+        tx.objectStore('h').put(val, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  async function fsDel(key) {
+    const db = await fsOpen();
+    if (!db) return false;
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction('h', 'readwrite');
+        tx.objectStore('h').delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function folderSupported() {
+    return typeof window.showDirectoryPicker === 'function';
+  }
+
+  async function chooseBackupDir() {
+    if (!folderSupported()) {
+      setHint(els.setDirOut, L('المتصفح ده مش بيدعم اختيار فولدر — كروم على الديسكتوب بس.', 'This browser cannot pick a folder — Chrome desktop only.'), 'bad');
+      return null;
+    }
+    try {
+      const handle = await window.showDirectoryPicker({ id: 'fra-backups', mode: 'readwrite' });
+      await fsSet('dir', handle);
+      setHint(els.setDirOut, L('الفولدر متسجل: ' + handle.name, 'Folder set: ' + handle.name), 'good');
+      return handle;
+    } catch (e) { return null; }
+  }
+
+  async function forgetBackupDir() {
+    await fsDel('dir');
+    setHint(els.setDirOut, L('اتقفل الفولدر.', 'Folder disconnected.'), '');
+  }
+
+  async function writeDirBackup(payload) {
+    const handle = await fsGet('dir');
+    if (!handle || !payload) return false;
+    try {
+      const perm = handle.requestPermission ? await handle.requestPermission({ mode: 'readwrite' }) : 'granted';
+      if (perm !== 'granted') return false;
+      const fh = await handle.getFileHandle('fra-backup-' + todayStamp() + '.json', { create: true });
+      const w = await fh.createWritable();
+      await w.write(JSON.stringify(payload));
+      await w.close();
+      state.meta = state.meta || {};
+      state.meta.lastDirBackupAt = new Date().toISOString();
+      save();
+      return true;
+    } catch (e) {
+      logError('dirbackup', 'write failed');
+      return false;
+    }
+  }
+
+  async function maybeAutoSync() {
+    if (!(state.prefs && state.prefs.autoSync)) return null;
+    if (!cloudCfg().token) return null;
+    await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const merged = await syncPreview();
+      if (merged && merged.changed) {
+        toast(L('فيه تغييرات على السحابة — راجعها قبل التطبيق.', 'The cloud copy has changes — review before applying.'), 'warn', 9000)
+          .action(L('راجع', 'Review'), () => { openSettings(); void syncPreview(); });
+      }
+      return merged;
+    } catch (e) {
+      logError('sync', 'auto preview failed');
+      return null;
+    }
+  }
+
+  /* وصول: الفوكس يدخل النافذة، Escape يقفلها، ويرجع مكانه */
+  function focusables(root) {
+    if (!root) return [];
+    return Array.from(root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => !el.hidden && !el.closest('[hidden]') && el.getAttribute('aria-hidden') !== 'true');
+  }
+
+  function trapFocus(modal) {
+    if (!modal || modal.dataset.trapped) return;
+    modal.dataset.trapped = '1';
+    const prev = document.activeElement;
+    modal.__prevFocus = prev;
+    modal.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.stopPropagation(); modal.hidden = true; document.body.classList.remove('is-modal'); if (prev && prev.focus) prev.focus(); return; }
+      if (ev.key !== 'Tab') return;
+      const list = focusables(modal);
+      if (!list.length) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    });
+  }
+
+  function bindV98() {
+    if (els.setEncExport) els.setEncExport.addEventListener('click', () => { void exportEncrypted(); });
+    if (els.setEncImport) els.setEncImport.addEventListener('change', () => {
+      const f = els.setEncImport.files && els.setEncImport.files[0];
+      if (f) void importEncrypted(f);
+      els.setEncImport.value = '';
+    });
+    if (els.setDirPick) els.setDirPick.addEventListener('click', () => { void chooseBackupDir(); });
+    if (els.setDirForget) els.setDirForget.addEventListener('click', () => { void forgetBackupDir(); });
+    if (els.setAutoSync) els.setAutoSync.addEventListener('change', () => {
+      setMetaPref('autoSync', els.setAutoSync.checked);
+      setHint(els.setAutoSyncOut, els.setAutoSync.checked ? L('هيراجع السحابة أول ما تفتح التطبيق.', 'It will check the cloud when the app opens.') : L('مقفول.', 'Off.'), '');
+    });
+    if (els.editHistory) els.editHistory.addEventListener('click', () => {
+      const entry = findEntry(editState.id);
+      const snap = restoreEntryHistory(entry);
+      if (!snap) return;
+      if (els.watchEditor) els.watchEditor.hidden = true;
+      refreshCurrentView();
+      toast(L('اترجعت النسخة اللي قبل كده.', 'Restored the previous version.'), 'ok');
+    });
+    ['settingsModal', 'versModal', 'readerModal'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) trapFocus(el);
+    });
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -6525,6 +6776,7 @@
     bindV95();
     bindV96();
     bindV97();
+    bindV98();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -6535,6 +6787,8 @@
     if (window.FRA_PWA) window.FRA_PWA.init();
     routeNow();
     handleShare(location.search);
+    try { performance.mark('fra-boot'); } catch (e) { /* تجاهل */ }
+    void maybeAutoSync();
   }
 
   /* ===== PWA: مانيفست بلغة الواجهة + زرار التثبيت + وضع standalone ===== */
@@ -6689,6 +6943,15 @@
     renderMonths: renderMonths,
     renderResumeRow: renderResumeRow,
     renderOnDayRow: renderOnDayRow,
+    pushEntryHistory: pushEntryHistory,
+    restoreEntryHistory: restoreEntryHistory,
+    exportEncrypted: exportEncrypted,
+    importEncrypted: importEncrypted,
+    chooseBackupDir: chooseBackupDir,
+    writeDirBackup: writeDirBackup,
+    maybeAutoSync: maybeAutoSync,
+    folderSupported: folderSupported,
+    trapFocus: trapFocus,
     setArchiveDays: setArchiveDays,
     archiveDays: archiveDays,
     copyDigest: copyDigest,

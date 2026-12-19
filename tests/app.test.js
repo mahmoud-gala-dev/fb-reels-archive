@@ -619,3 +619,79 @@ test('الشهور: رف بيعرض الشهور ويفلتر بيها', async (
   const ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
   assert.equal(JSON.stringify(ids), JSON.stringify(['m1']));
 });
+
+/* ===== v98: تاريخ التعديلات، النسخة المشفرة، المزامنة، الفوكس ===== */
+test('تاريخ التعديلات: النسخة اللي قبل التعديل بتتسجل وترجع', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'eh1', title: 'العنوان القديم', tags: ['قديم'] })], prefs: {} } });
+  const e = app.state().entries[0];
+  app.pushEntryHistory(e);
+  assert.equal(e.history.length, 1);
+  e.title = 'عنوان جديد';
+  e.tags = ['جديد'];
+  app.save();
+  const snap = app.restoreEntryHistory(app.state().entries[0]);
+  assert.equal(snap.title, 'العنوان القديم');
+  assert.equal(app.state().entries[0].title, 'العنوان القديم');
+  assert.equal(JSON.stringify(app.state().entries[0].tags), JSON.stringify(['قديم']));
+});
+
+test('تاريخ التعديلات: مبيتكررش نفس اللقطة', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 'eh2', title: 'ثابت' })], prefs: {} } });
+  const e = app.state().entries[0];
+  app.pushEntryHistory(e);
+  const second = app.pushEntryHistory(e);
+  assert.equal(second, null);
+  assert.equal(e.history.length, 1);
+});
+
+test('نسخة مشفرة: التصدير بيرجع سبب واضح لو المتصفح مش بيدعم التشفير', async () => {
+  const { app, doc, window: w } = await bootApp({
+    promptValue: 'كلمة-سر-قوية',
+    storage: { entries: [entry({ id: 'enc1', title: 'ريل مشفر' })], prefs: {} }
+  });
+  app.settings.open();
+  const env = await app.exportEncrypted();
+  const out = doc.getElementById('setEncOut').textContent;
+  const hasSubtle = !!(w.crypto && w.crypto.subtle);
+  if (hasSubtle) {
+    assert.ok(env && env.encrypted);
+  } else {
+    assert.equal(env, null);
+    assert.match(out, /فشل|WebCrypto/);
+  }
+});
+
+test('نسخة مشفرة: ملف مش JSON بيترفض برسالة واضحة', async () => {
+  const { app, window: w, doc } = await bootApp({ promptValue: 'صح' });
+  app.settings.open();
+  const file = new w.File(['not json at all'], 'b.fra', { type: 'application/json' });
+  const res = await app.importEncrypted(file);
+  assert.equal(res, null);
+  assert.match(doc.getElementById('setEncOut').textContent, /JSON/);
+});
+
+test('المزامنة عند الفتح: مفيش توكن = مفيش محاولة', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 's1' })], prefs: { autoSync: true } } });
+  const res = await app.maybeAutoSync();
+  assert.equal(res, null);
+});
+
+test('اختيار فولدر: بيقول بصراحة لما المتصفح مش بيدعم', async () => {
+  const { app, doc } = await bootApp();
+  assert.equal(app.folderSupported(), false);
+  app.settings.open();
+  await new Promise((r) => setTimeout(r, 30));
+  doc.getElementById('setDirPick').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.match(doc.getElementById('setDirOut').textContent, /مش بيدعم|كروم/);
+});
+
+test('وصول: الفوكس بيدخل نافذة الإعدادات وEscape بيقفلها', async () => {
+  const { app, doc, window: w } = await bootApp();
+  app.settings.open();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(doc.getElementById('settingsModal').contains(doc.activeElement));
+  const modal = doc.getElementById('settingsModal');
+  modal.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(modal.hidden, true);
+});
