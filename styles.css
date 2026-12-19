@@ -2144,3 +2144,58 @@ html[data-theme="light"] { --sb-thumb: color-mix(in srgb, #0f172a 20%, transpare
 /* الزرار والعدّاد جنب العنوان مباشرة (RTL و LTR) */
 .cmt-head-tools { margin-inline-start: 0 !important; }
 .cmt-header { justify-content: flex-start !important; }
+
+/* ===== v78: توحيد وتكبير بوكسات صفحة الفيديو (التعليقات / المقالة / الموارد) ===== */
+.comments, .art-card, .res {
+  max-width: none;
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+}
+.comments { padding-bottom: 20px; }
+
+/* عناوين البوكسات على نفس المقاس */
+.cmt-header { margin-bottom: 14px; gap: 12px !important; }
+.cmt-header h3, .res-head h3 { font-size: 16.5px !important; font-weight: 700; letter-spacing: -.01em; }
+.art-card-copy strong { font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+.art-card-copy p { font-size: 13.5px; }
+
+/* العدّاد والزرار أكبر شوية */
+.cmt-count-pill { font-size: 12.5px; padding: 4px 11px; }
+.cmt-add { width: 38px; height: 38px; border-radius: 12px; }
+.cmt-add svg { width: 18px; height: 18px; }
+
+/* صف التعليق أوضح وأكبر */
+.comment-list { gap: 12px; }
+.comment {
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+.cmt-avatar, .cmt-me { width: 42px; height: 42px; font-size: 14px; }
+.cmt-name { font-size: 13.5px; }
+.cmt-time { font-size: 11.5px; }
+.cmt-text { margin-top: 6px; font-size: 14.5px; line-height: 1.75; }
+.cmt-acts { margin-top: 8px; gap: 4px; }
+.cmt-act { font-size: 12.5px; padding: 5px 10px; border-radius: 9px; }
+
+/* الحالة الفاضية أكبر ومتوسطة */
+.comment-empty { padding: 26px 12px 18px; font-size: 13.5px; }
+.comment-empty p { margin-top: 10px; }
+
+/* بوكس المقالة والموارد: نفس المقاسات والأزرار */
+.art-card-empty, .art-card-has { gap: 16px; }
+.art-card .btn.small, .res .btn.small { padding: 8px 14px; border-radius: 11px; font-size: 12.5px; }
+.res-count { font-size: 12.5px; padding: 2px 10px; }
+
+@media (max-width: 560px) {
+  .comments, .art-card, .res { padding: 14px 14px 16px; border-radius: 16px; margin-top: 14px; }
+  .cmt-header h3, .res-head h3, .art-card-copy strong { font-size: 15.5px !important; }
+  .comment { grid-template-columns: 36px minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .cmt-avatar, .cmt-me { width: 36px; height: 36px; font-size: 12.5px; }
+  .cmt-text { font-size: 14px; }
+  .cmt-add { width: 36px; height: 36px; }
+}
