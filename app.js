@@ -57,7 +57,9 @@
       'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
-      'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList', 'installBtn', 'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'railFolders', 'railSections',
+      'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
+      'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
+      'artCard', 'artCardEmpty', 'artCardHas', 'artCardTitle', 'artCardExcerpt', 'artAdd', 'artOpen', 'artEditCard', 'artBack', 'artSaved', 'artRead', 'artEdit', 'artFull', 'artReadView', 'artTitle', 'artMeta', 'artProse', 'artEditor', 'artMd', 'artPreview', 'artWords', 'artImport', 'artImportInfo', 'artImportPeek', 'artImportBase', 'artImportOk', 'artImportPlain', 'artImportNo', 'artToolbar', 'installBtn', 'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'railFolders', 'railSections',
       'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'watchFolderNew', 'watchSectionNew',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
@@ -66,6 +68,8 @@
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
     els.viewSearch = document.getElementById('view-search');
+    els.viewArticle = document.getElementById('view-article');
+    els.artToolbar = document.querySelector('.art-toolbar');
     els.viewAdd = document.getElementById('view-add');
     els.stageTools = document.getElementById('stageTools');
   }
@@ -219,29 +223,143 @@
   function setStatus(text) { if (els.statusLeft) els.statusLeft.textContent = text; }
 
   /* ===== توست ===== */
+  /* ===== SweetAlert2: كل الحوارات والتوستات من مكان واحد ===== */
+  const L = (ar, en) => (I18.lang() === 'en' ? en : ar);
+  function swalOn() { return !!(window.Swal && typeof window.Swal.fire === 'function'); }
+  function swalPalette() {
+    // الألوان بتيجي من CSS vars بتاعة التطبيق عشان تتبع الثيم تلقائيًا
+    return {};
+  }
+  function swalOpts(extra) {
+    const rtl = (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl';
+    return Object.assign({
+      buttonsStyling: false,
+      reverseButtons: rtl,
+      focusCancel: true,
+      customClass: {
+        popup: 'fra-swal',
+        title: 'fra-swal-title',
+        htmlContainer: 'fra-swal-text',
+        actions: 'fra-swal-actions',
+        confirmButton: 'fra-swal-btn fra-swal-ok',
+        cancelButton: 'fra-swal-btn fra-swal-cancel',
+        denyButton: 'fra-swal-btn fra-swal-danger',
+        container: 'fra-swal-container'
+      },
+      didOpen: (pop) => { pop.setAttribute('dir', rtl ? 'rtl' : 'ltr'); }
+    }, swalPalette(), extra || {});
+  }
+
+  /** تأكيد حقيقي (مش confirm الأصلي) — بيرجع true/false */
+  async function swConfirm(o) {
+    const opt = o || {};
+    if (!swalOn()) return false;
+    const danger = opt.danger !== false;
+    const res = await Swal.fire(swalOpts({
+      icon: danger ? 'warning' : 'question',
+      title: opt.title || L('متأكد؟', 'Are you sure?'),
+      html: opt.text ? '<span>' + esc(opt.text) + '</span>' : undefined,
+      showCancelButton: true,
+      confirmButtonText: opt.confirmText || (danger ? L('احذف', 'Delete') : L('تأكيد', 'Confirm')),
+      cancelButtonText: opt.cancelText || L('إلغاء', 'Cancel'),
+      customClass: Object.assign(swalOpts().customClass, {
+        confirmButton: 'fra-swal-btn ' + (danger ? 'fra-swal-danger' : 'fra-swal-ok')
+      }),
+      didOpen: (pop) => {
+        pop.setAttribute('dir', (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl' ? 'rtl' : 'ltr');
+        const cancel = Swal.getCancelButton();
+        if (cancel) cancel.focus();
+      }
+    }));
+    flushToasts();
+    return !!res.isConfirmed;
+  }
+
+  /** إدخال نص (بديل prompt) */
+  async function swPrompt(o) {
+    const opt = o || {};
+    if (!swalOn()) return null;
+    const res = await Swal.fire(swalOpts({
+      title: opt.title || '',
+      input: 'text',
+      inputValue: opt.value || '',
+      inputPlaceholder: opt.placeholder || '',
+      showCancelButton: true,
+      confirmButtonText: opt.confirmText || L('حفظ', 'Save'),
+      cancelButtonText: opt.cancelText || L('إلغاء', 'Cancel'),
+      customClass: Object.assign(swalOpts().customClass, { confirmButton: 'fra-swal-btn fra-swal-ok' }),
+      inputValidator: (v) => (v && String(v).trim() ? undefined : L('اكتب اسم الأول.', 'Type a name first.'))
+    }));
+    flushToasts();
+    return res.isConfirmed ? String(res.value || '').trim() : null;
+  }
+
+  const SWAL_ICON = { ok: 'success', warn: 'warning', bad: 'error' };
+
+  function swalToastFire(message, kind, ms, action) {
+    const rtl = (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl';
+    const base = swalOpts({
+      title: message,
+      toast: true,
+      position: rtl ? 'bottom-start' : 'bottom-end',
+      showConfirmButton: !!action,
+      confirmButtonText: action ? action.label : undefined,
+      showCloseButton: false,
+      timer: action ? Math.max(ms || 6000, 7000) : (ms || 3200),
+      timerProgressBar: true,
+      customClass: {
+        popup: 'fra-toast',
+        title: 'fra-toast-title',
+        confirmButton: 'fra-toast-btn',
+        container: 'fra-toast-container',
+        actions: 'fra-toast-actions'
+      },
+      didOpen: (el) => {
+        el.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+        el.addEventListener('mouseenter', Swal.stopTimer);
+        el.addEventListener('mouseleave', Swal.resumeTimer);
+      }
+    });
+    if (action) base.preConfirm = () => { try { action.fn(); } catch (e) {} return true; };
+    if (kind && SWAL_ICON[kind]) base.icon = SWAL_ICON[kind];
+    return Swal.fire(base).then(() => {});
+  }
+
+  const toastQueue = [];
+  function modalOpen() {
+    const pop = window.Swal && Swal.getPopup && Swal.getPopup();
+    return !!(pop && Swal.isVisible && Swal.isVisible() && !pop.classList.contains('swal2-toast'));
+  }
+  let flushTries = 0;
+  function flushToasts() {
+    if (!toastQueue.length) { flushTries = 0; return; }
+    if (modalOpen() && flushTries < 25) { flushTries += 1; setTimeout(flushToasts, 200); return; }
+    flushTries = 0;
+    const next = toastQueue.shift();
+    if (!next) return;
+    swalToastFire(next.message, next.kind, next.ms, next.action);
+    if (toastQueue.length) setTimeout(flushToasts, 300);
+  }
+
   function toast(message, kind, ms) {
-    const el = document.createElement('div');
-    el.className = 'toast' + (kind ? ' ' + kind : '');
-    const span = document.createElement('span');
-    span.textContent = message;
-    el.appendChild(span);
-    els.toasts.appendChild(el);
-    const ttl = ms || 3600;
-    let timer = setTimeout(() => el.remove(), ttl);
+    if (!swalOn()) return { text() { return this; }, action() { return this; }, close() {} };
+    if (modalOpen()) { toastQueue.push({ message, kind, ms, action: null }); setTimeout(flushToasts, 260); return toastApi(message, kind, ms); }
+    swalToastFire(message, kind, ms, null);
+    return toastApi(message, kind, ms);
+  }
+
+  function toastApi(message, kind, ms) {
     const api = {
-      el,
-      text(next) { span.textContent = next; clearTimeout(timer); timer = setTimeout(() => el.remove(), ttl); return api; },
+      el: null,
+      text(next) { if (swalOn() && Swal.getPopup()) { const t = Swal.getPopup().querySelector('.fra-toast-title, .swal2-title'); if (t) t.textContent = next; } return api; },
       action(label, fn) {
-        clearTimeout(timer);
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = label;
-        b.addEventListener('click', () => { el.remove(); fn(); });
-        el.appendChild(b);
-        timer = setTimeout(() => el.remove(), Math.max(ttl, 9000));
+        if (!swalOn()) return api;
+        if (modalOpen()) { toastQueue.push({ message, kind, ms, action: { label, fn } }); setTimeout(flushToasts, 260); return api; }
+        Swal.close();
+        swalToastFire(message, kind, ms, { label, fn });
         return api;
       },
-      close() { clearTimeout(timer); el.remove(); }
+      close() { if (swalOn()) Swal.close(); }
     };
     return api;
   }
@@ -492,9 +610,15 @@
     }
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
+    if (els.viewArticle) els.viewArticle.hidden = route.view !== 'article';
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
     if (route.view === 'watch') renderWatch(entry);
+    else if (route.view === 'article') {
+      const ae = findEntry(route.id);
+      if (!ae) { route = { view: 'grid', id: '' }; toast('الفيديو ده مش موجود.', 'warn'); els.viewGrid.hidden = false; renderGrid(); }
+      else { artMode = route.edit ? 'edit' : 'read'; renderArticle(ae); }
+    }
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -1171,8 +1295,8 @@
       selection.clear(); renderSelBar(); refreshCurrentView();
     }));
     if (list.length) { const hr = document.createElement('hr'); menu.appendChild(hr); }
-    item(kind === 'folder' ? '＋ فولدر جديد' : '＋ قسم جديد', () => {
-      const name = window.prompt(kind === 'folder' ? 'اسم الفولدر الجديد' : 'اسم القسم الجديد', '');
+    item(kind === 'folder' ? '＋ فولدر جديد' : '＋ قسم جديد', async () => {
+      const name = await swPrompt({ title: kind === 'folder' ? L('اسم الفولدر الجديد', 'New folder name') : L('اسم القسم الجديد', 'New section name') });
       if (!name) return;
       const made = collCreate(kind, name);
       if (!made) return;
@@ -1432,20 +1556,7 @@
 
   // توست بزرار تراجع
   function toastUndo(msg, onUndo) {
-    const host = document.getElementById('toasts') || document.body;
-    const el = document.createElement('div');
-    el.className = 'toast toast-undo';
-    const span = document.createElement('span');
-    span.textContent = msg;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'toast-undo-btn';
-    btn.textContent = 'تراجع';
-    btn.addEventListener('click', () => { el.remove(); onUndo(); });
-    el.appendChild(span);
-    el.appendChild(btn);
-    host.appendChild(el);
-    setTimeout(() => el.remove(), 6000);
+    return toast(msg, 'warn', 7000).action(L('تراجع', 'Undo'), onUndo);
   }
 
   function fillCollectSelects(entry) {
@@ -1604,6 +1715,8 @@
     fillCollectSelects(entry);
     renderWatchTags(entry);
     renderRelated(entry);
+    renderResources(entry);
+    renderArticleCard(entry);
     // التاجات
     els.watchTags.innerHTML = '';
     (entry.tags || []).forEach((tag) => {
@@ -1682,8 +1795,8 @@
       del.className = 'cmt-act danger';
       del.setAttribute('aria-label', 'احذف التعليق');
       del.textContent = 'احذف';
-      del.addEventListener('click', () => {
-        if (!window.confirm(I18.t('هتحذف التعليق ده. متأكد؟'))) return;
+      del.addEventListener('click', async () => {
+        if (!(await swConfirm({ title: L('تحذف التعليق ده؟', 'Delete this comment?'), text: L('تقدر ترجّعه من التوست بعد الحذف.', 'You can undo it from the toast right after.'), confirmText: L('احذف', 'Delete') }))) return;
         const idx = (entry.comments || []).findIndex((x) => x && x.id === c.id);
         F.removeComment(entry, c.id);
         save();
@@ -1808,6 +1921,612 @@
     if (!/youtube(-nocookie)?\.com/.test(frame.src)) return false;
     frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), '*');
     return true;
+  }
+
+  /* ===== مقالة الفيديو: Markdown + معاينة + لصق من الويب ===== */
+  function articleOf(entry) {
+    if (!entry.article || typeof entry.article !== 'object') entry.article = { title: '', markdown: '', updatedAt: 0 };
+    if (typeof entry.article.markdown !== 'string') entry.article.markdown = '';
+    return entry.article;
+  }
+  function wordCount(md) {
+    const t = String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`\-\[\]()!]/g, ' ');
+    const words = t.split(/\s+/).filter((w) => w && /[\u0600-\u06FF\w]/.test(w));
+    return words.length;
+  }
+
+  function mdInline(t) {
+    let s = esc(t);
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^\w*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, '<img src="$2" alt="$1" loading="lazy">');
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    return s;
+  }
+
+  function mdToHtml(md) {
+    const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let i = 0;
+    const ul = [], ol = [];
+    const flush = () => {
+      if (ul.length) { out.push('<ul>' + ul.map((x) => '<li>' + mdInline(x) + '</li>').join('') + '</ul>'); ul.length = 0; }
+      if (ol.length) { out.push('<ol>' + ol.map((x) => '<li>' + mdInline(x) + '</li>').join('') + '</ol>'); ol.length = 0; }
+    };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        flush();
+        const lang = line.replace(/^\s*```/, '').trim();
+        const buf = [];
+        i += 1;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i += 1; }
+        i += 1;
+        out.push('<pre class="art-pre"><code>' + hlCode(buf.join('\n'), lang) + '</code></pre>');
+        continue;
+      }
+      if (/^\s*$/.test(line)) { flush(); i += 1; continue; }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { flush(); const lv = Math.min(4, h[1].length); out.push('<h' + lv + '>' + mdInline(h[2]) + '</h' + lv + '>'); i += 1; continue; }
+      if (/^\s*(---|\*\*\*)\s*$/.test(line)) { flush(); out.push('<hr>'); i += 1; continue; }
+      if (/^\s*>\s?/.test(line)) { flush(); out.push('<blockquote>' + mdInline(line.replace(/^\s*>\s?/, '')) + '</blockquote>'); i += 1; continue; }
+      const ulm = line.match(/^\s*[-*+]\s+(.*)$/);
+      if (ulm) { if (ol.length) flush(); ul.push(ulm[1]); i += 1; continue; }
+      const olm = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (olm) { if (ul.length) flush(); ol.push(olm[1]); i += 1; continue; }
+      if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+        flush();
+        const head = line.split('|').slice(1, -1).map((c) => c.trim());
+        const rows = [];
+        i += 2;
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i].split('|').slice(1, -1).map((c) => c.trim())); i += 1; }
+        out.push('<div class="art-table-wrap"><table><thead><tr>' + head.map((c) => '<th>' + mdInline(c) + '</th>').join('') + '</tr></thead><tbody>' +
+          rows.map((r) => '<tr>' + r.map((c) => '<td>' + mdInline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+        continue;
+      }
+      flush();
+      out.push('<p>' + mdInline(line) + '</p>');
+      i += 1;
+    }
+    flush();
+    return out.join('\n');
+  }
+
+  function htmlToMd(html, baseUrl) {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const baseEl = doc.querySelector('base[href]');
+    const base = baseUrl || (baseEl ? baseEl.getAttribute('href') : '');
+    const abs = (u) => { try { return new URL(u, base || undefined).href; } catch (e) { return u; } };
+    const kill = 'script,style,noscript,nav,header,footer,aside,form,iframe,svg,button,input,select,textarea,[role="navigation"],[aria-hidden="true"],.cookie,.cookies,.ad,.ads,.advert,.newsletter,.subscribe,.share,.social,.comments,.related,.sidebar,.popup,.modal,.banner';
+    try { doc.querySelectorAll(kill).forEach((n) => n.remove()); } catch (e) { /* ignore */ }
+
+    const walk = (node, depth) => {
+      let out = '';
+      node.childNodes.forEach((n) => {
+        if (n.nodeType === 3) { const t = n.nodeValue.replace(/\s+/g, ' '); if (t.trim()) out += t; return; }
+        if (n.nodeType !== 1) return;
+        const tag = n.tagName.toLowerCase();
+        const inner = () => walk(n, depth);
+        if (/^h[1-6]$/.test(tag)) {
+          const lv = Math.min(4, Number(tag[1]) + (depth > 0 ? 1 : 0));
+          out += '\n\n' + '#'.repeat(lv) + ' ' + inner().trim().replace(/\s+/g, ' ') + '\n\n';
+        } else if (tag === 'p') out += '\n\n' + inner().trim() + '\n\n';
+        else if (tag === 'br') out += '  \n';
+        else if (tag === 'strong' || tag === 'b') { const t = inner().trim(); if (t) out += '**' + t + '**'; }
+        else if (tag === 'em' || tag === 'i') { const t = inner().trim(); if (t) out += '*' + t + '*'; }
+        else if (tag === 'code') out += '`' + inner().replace(/\n/g, ' ') + '`';
+        else if (tag === 'pre') out += '\n\n```\n' + n.textContent.replace(/\n+$/, '') + '\n```\n\n';
+        else if (tag === 'blockquote') out += '\n\n> ' + inner().trim().replace(/\n+/g, '\n> ') + '\n\n';
+        else if (tag === 'a') {
+          const href = abs(n.getAttribute('href') || '');
+          const t = inner().trim() || href;
+          out += (href && !/^javascript:/i.test(href)) ? '[' + t + '](' + href + ')' : t;
+        } else if (tag === 'img') {
+          const src = abs(n.getAttribute('src') || n.getAttribute('data-src') || '');
+          const alt = (n.getAttribute('alt') || '').replace(/[\[\]]/g, '');
+          if (src && !/^data:/.test(src)) out += '![' + alt + '](' + src + ')';
+        } else if (tag === 'ul' || tag === 'ol') {
+          const items = [...n.children].filter((c) => c.tagName.toLowerCase() === 'li');
+          out += '\n\n' + items.map((li, idx) => (tag === 'ol' ? (idx + 1) + '. ' : '- ') + walk(li, depth + 1).trim().replace(/\n+/g, ' ')).join('\n') + '\n\n';
+        } else if (tag === 'li') out += inner();
+        else if (tag === 'table') {
+          const rows = [...n.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim()));
+          if (rows.length) {
+            const width = Math.max.apply(null, rows.map((r) => r.length));
+            const pad = (r) => r.concat(Array(Math.max(0, width - r.length)).fill(''));
+            out += '\n\n| ' + pad(rows[0]).join(' | ') + ' |\n| ' + Array(width).fill('---').join(' | ') + ' |\n' +
+              rows.slice(1).map((r) => '| ' + pad(r).join(' | ') + ' |').join('\n') + '\n\n';
+          }
+        } else if (tag === 'hr') out += '\n\n---\n\n';
+        else out += inner();
+      });
+      return out;
+    };
+    const body = doc.body || doc.documentElement;
+    let md = walk(body, 0);
+    md = md.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return md;
+  }
+
+  let artMode = 'read';
+  let artSaveTimer = null;
+  let artImportMd = null;
+  let artImportHtml = '';
+
+  function setArtSaved(text) { if (els.artSaved) els.artSaved.textContent = text || ''; }
+  function artStamp(ts) { return L('محفوظ · ', 'Saved · ') + new Date(ts).toLocaleTimeString(I18.locale(), { hour: '2-digit', minute: '2-digit' }); }
+
+  function artTitleOf(a) {
+    const md = a.markdown || '';
+    const m = md.match(/^#{1,4}\s+(.+)$/m);
+    return a.title || (m ? m[1].trim().slice(0, 120) : '') || L('مقالة بدون عنوان', 'Untitled article');
+  }
+
+  function renderArticleCard(entry) {
+    if (!els.artCard) return;
+    const a = articleOf(entry);
+    const has = !!(a.markdown || '').trim();
+    els.artCardEmpty.hidden = has;
+    els.artCardHas.hidden = !has;
+    if (has) {
+      els.artCardTitle.textContent = artTitleOf(a);
+      const plain = a.markdown.replace(/[#>*_`\-\[\]!]/g, ' ').replace(/\s+/g, ' ').trim();
+      els.artCardExcerpt.textContent = plain.slice(0, 160) + (plain.length > 160 ? '…' : '');
+    }
+    if (I18.localize) I18.localize(els.artCard);
+  }
+
+  function renderArticle(entry) {
+    if (!entry) return;
+    const a = articleOf(entry);
+    const editing = artMode === 'edit' || !!(route && route.edit);
+    if (els.artReadView) els.artReadView.hidden = editing;
+    if (els.artEditor) els.artEditor.hidden = !editing;
+    if (els.artRead) els.artRead.hidden = !editing;
+    if (els.artEdit) els.artEdit.hidden = editing;
+    if (editing) {
+      if (els.artMd && els.artMd.value !== a.markdown) els.artMd.value = a.markdown || '';
+      if (els.artMd) els.artMd.setAttribute('dir', /[\u0600-\u06FF]/.test(a.markdown || '') ? 'rtl' : 'ltr');
+      renderArtPreview();
+      setArtSaved(a.updatedAt ? artStamp(a.updatedAt) : L('لسه مفيش حفظ', 'Not saved yet'));
+    } else {
+      const md = (a.markdown || '').trim();
+      els.artTitle.textContent = artTitleOf(a);
+      const wc = wordCount(md);
+      els.artMeta.textContent = wc ? L(wc + ' كلمة', wc + ' words') + (a.updatedAt ? ' · ' + F.formatDate(a.updatedAt) : '') : L('مقالة فاضية', 'Empty article');
+      els.artProse.innerHTML = md ? mdToHtml(md) : '<p class="art-empty">' + L('لسه مفيش محتوى. اضغط «تعديل» وابدأ تكتب أو تلصق.', 'Nothing here yet. Press Edit and start writing or paste an article.') + '</p>';
+      const isAr = /[\u0600-\u06FF]/.test(md);
+      els.artProse.setAttribute('dir', isAr ? 'rtl' : 'ltr');
+      els.artProse.classList.toggle('is-ar', isAr);
+      setArtSaved('');
+    }
+    if (els.artBack) els.artBack.textContent = L('→ رجوع للفيديو', '→ Back to the video');
+    if (I18.localize) I18.localize(els.viewArticle);
+  }
+
+  function renderArtPreview() {
+    if (!els.artPreview) return;
+    const md = els.artMd ? els.artMd.value : '';
+    els.artPreview.innerHTML = md.trim() ? mdToHtml(md) : '<p class="art-empty">' + L('المعاينة هتظهر هنا.', 'Preview shows up here.') + '</p>';
+    els.artPreview.setAttribute('dir', /[\u0600-\u06FF]/.test(md) ? 'rtl' : 'ltr');
+    if (els.artWords) els.artWords.textContent = L(wordCount(md) + ' كلمة', wordCount(md) + ' words');
+  }
+
+  function queueArticleSave(entry) {
+    const a = articleOf(entry);
+    if (els.artMd) a.markdown = els.artMd.value;
+    setArtSaved(L('بيتحفظ…', 'Saving…'));
+    clearTimeout(artSaveTimer);
+    artSaveTimer = setTimeout(() => {
+      a.updatedAt = Date.now();
+      save();
+      setArtSaved(artStamp(a.updatedAt));
+      renderArticleCard(entry);
+    }, 700);
+  }
+
+  function mdInsert(kind) {
+    const ta = els.artMd;
+    if (!ta) return;
+    const start = ta.selectionStart, end = ta.selectionEnd;
+    const sel = ta.value.slice(start, end);
+    let text = '';
+    if (kind === 'h2') text = '\n## ' + (sel || L('عنوان', 'Heading')) + '\n';
+    else if (kind === 'b') text = '**' + (sel || L('نص', 'text')) + '**';
+    else if (kind === 'i') text = '*' + (sel || L('نص', 'text')) + '*';
+    else if (kind === 'ul') text = '\n- ' + (sel || L('عنصر', 'item')) + '\n';
+    else if (kind === 'link') text = '[' + (sel || L('نص الرابط', 'link text')) + '](https://)';
+    else if (kind === 'img') text = '![' + (sel || L('وصف الصورة', 'image alt')) + '](https://)';
+    else if (kind === 'code') text = '\n```\n' + (sel || '') + '\n```\n';
+    ta.setRangeText(text, start, end, 'end');
+    ta.focus();
+    const entry = findEntry(route.id);
+    if (entry) queueArticleSave(entry);
+    renderArtPreview();
+  }
+
+  function openArticle(id, edit) {
+    const entry = findEntry(id);
+    if (!entry) { toast(L('الفيديو ده مش موجود.', 'That video is not here.'), 'warn'); return; }
+    articleOf(entry);
+    navigateTo('#/article/' + id + (edit ? '/edit' : ''));
+  }
+
+  function applyImport(entry, a, before, md) {
+    a.markdown = md;
+    a.updatedAt = Date.now();
+    if (!a.title) {
+      const firstH = md.match(/^#{1,4}\s+(.+)$/m);
+      if (firstH) a.title = firstH[1].trim().slice(0, 120);
+    }
+    save();
+    if (els.artMd) els.artMd.value = md;
+    renderArtPreview();
+    if (els.artImport) els.artImport.hidden = true;
+    artImportMd = null;
+    artImportHtml = '';
+    setArtSaved(artStamp(a.updatedAt));
+    renderArticleCard(entry);
+    toastUndo(L('اتستبدل النص بـ Markdown نضيف.', 'Text replaced with clean Markdown.'), () => {
+      a.markdown = before;
+      a.updatedAt = Date.now();
+      save();
+      if (els.artMd) els.artMd.value = before;
+      renderArtPreview();
+      renderArticleCard(entry);
+      toast(L('رجّعت النص القديم.', 'Old text restored.'), 'ok', 2400);
+    });
+  }
+
+  function bindArticle() {
+    if (els.artAdd) els.artAdd.addEventListener('click', () => openArticle(route.id, true));
+    if (els.artOpen) els.artOpen.addEventListener('click', () => openArticle(route.id, false));
+    if (els.artEditCard) els.artEditCard.addEventListener('click', () => openArticle(route.id, true));
+    if (els.artBack) els.artBack.addEventListener('click', () => navigateTo('#/watch/' + route.id));
+    if (els.artRead) els.artRead.addEventListener('click', () => { artMode = 'read'; navigateTo('#/article/' + route.id); });
+    if (els.artEdit) els.artEdit.addEventListener('click', () => { artMode = 'edit'; navigateTo('#/article/' + route.id + '/edit'); });
+    if (els.artFull) els.artFull.addEventListener('click', () => {
+      const on = els.viewArticle.classList.toggle('is-full');
+      els.artFull.setAttribute('aria-pressed', String(on));
+      els.artFull.textContent = on ? L('خروج من ملء الشاشة', 'Exit full screen') : L('ملء الشاشة', 'Full screen');
+    });
+    if (els.artToolbar) els.artToolbar.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-md]');
+      if (b) mdInsert(b.dataset.md);
+    });
+    if (els.artMd) {
+      els.artMd.addEventListener('input', () => {
+        const entry = findEntry(route.id);
+        if (entry) queueArticleSave(entry);
+        renderArtPreview();
+      });
+      els.artMd.addEventListener('paste', (ev) => {
+        const dt = ev.clipboardData;
+        if (!dt) return;
+        const html = dt.getData('text/html');
+        if (!html || html.length < 40) return;
+        ev.preventDefault();
+        const baseGuess = (html.match(/<base[^>]+href=["']([^"']+)["']/i) || [])[1] || '';
+        const md = htmlToMd(html, baseGuess);
+        if (!md) return;
+        artImportHtml = html;
+        artImportMd = md;
+        if (els.artImportBase) els.artImportBase.value = baseGuess;
+        const words = wordCount(md);
+        if (els.artImport) els.artImport.hidden = false;
+        if (els.artImportInfo) els.artImportInfo.textContent = L('هيتحوّل لـ ' + words + ' كلمة Markdown نضيف (عنوان، فقرات، قوائم، لينكات، صور، أكواد، جداول). راجع اللي تحت قبل ما تستبدل.', 'This becomes ' + words + ' words of clean Markdown (headings, paragraphs, lists, links, images, code, tables). Check the preview below before replacing.');
+        if (els.artImportPeek) els.artImportPeek.textContent = md.slice(0, 600) + (md.length > 600 ? '\n…' : '');
+        if (els.artImportOk) els.artImportOk.focus();
+      });
+    }
+    if (els.artImportOk) els.artImportOk.addEventListener('click', () => {
+      const entry = findEntry(route.id);
+      if (!entry || !artImportMd) return;
+      const a = articleOf(entry);
+      const before = a.markdown || '';
+      const md = artImportMd;
+      if (!before.trim()) { applyImport(entry, a, before, md); return; }
+      swConfirm({
+        title: L('تستبدل النص الحالي؟', 'Replace the current text?'),
+        text: L('المقالة فيها نص بالفعل. الاستبدال هيمسحه — وتقدر ترجّعه من التوست.', 'The article already has text. Replacing removes it — you can undo from the toast.'),
+        confirmText: L('استبدل', 'Replace')
+      }).then((ok) => { if (ok) applyImport(entry, a, before, md); });
+    });
+    if (els.artImportBase) els.artImportBase.addEventListener('input', () => {
+      if (!artImportHtml) return;
+      const md = htmlToMd(artImportHtml, els.artImportBase.value.trim());
+      if (!md) return;
+      artImportMd = md;
+      const words = wordCount(md);
+      if (els.artImportInfo) els.artImportInfo.textContent = L('هيتحوّل لـ ' + words + ' كلمة Markdown نضيف (عنوان، فقرات، قوائم، لينكات، صور، أكواد، جداول). راجع اللي تحت قبل ما تستبدل.', 'This becomes ' + words + ' words of clean Markdown (headings, paragraphs, lists, links, images, code, tables). Check the preview below before replacing.');
+      if (els.artImportPeek) els.artImportPeek.textContent = md.slice(0, 600) + (md.length > 600 ? '\n…' : '');
+    });
+    if (els.artImportPlain) els.artImportPlain.addEventListener('click', () => {
+      if (els.artImport) els.artImport.hidden = true;
+      artImportMd = null;
+      toast(L('اللصق العادي شغال — Ctrl+V تاني.', 'Plain paste is on — press Ctrl+V again.'), 'ok', 3000);
+    });
+    if (els.artImportNo) els.artImportNo.addEventListener('click', () => { if (els.artImport) els.artImport.hidden = true; artImportMd = null; });
+  }
+
+  /* ===== موارد الفيديو: لينكات + أكواد ===== */
+  function resOf(entry) { if (!Array.isArray(entry.resources)) entry.resources = []; return entry.resources; }
+  function resId() { return 'r_' + Math.random().toString(36).slice(2, 9); }
+  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+  function faviconFor(domain) { return 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain || 'example.com') + '&sz=64'; }
+  function ytThumb(id) { return 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'; }
+
+  const HL_KW = {
+    js: 'const let var function return if else for while do class new async await import from export default try catch throw typeof instanceof of in null true false undefined this super extends yield delete void',
+    ts: 'const let var function return if else for while class new async await import from export default try catch throw typeof interface type enum implements readonly private public extends',
+    py: 'def class return if elif else for while import from as with try except finally lambda None True False and or not in is pass raise yield global nonlocal assert del',
+    html: 'div span section article header footer nav main aside a p ul ol li img svg path button input form label table tr td th thead tbody script style link meta',
+    css: 'display position color background border margin padding flex grid gap width height font transform transition animation content',
+    sql: 'select from where join left right inner outer group by order having limit insert update delete into values create table alter drop index on as and or not null',
+    bash: 'if then else fi for do done while case esac function echo cd export local return sudo npm node git'
+  };
+  const HL_ALIAS = { javascript: 'js', jsx: 'js', tsx: 'ts', typescript: 'ts', python: 'py', sh: 'bash', shell: 'bash', zsh: 'bash', json: 'js', xml: 'html' };
+
+  function hlCode(code, lang) {
+    const raw = String(code || '');
+    const key = HL_ALIAS[(lang || '').toLowerCase()] || (lang || '').toLowerCase();
+    const words = HL_KW[key] ? new Set(HL_KW[key].split(' ')) : null;
+    const re = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|--[^\n]*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(raw)) !== null) {
+      out += esc(raw.slice(last, m.index));
+      if (m[1]) out += '<span class="tk-c">' + esc(m[1]) + '</span>';
+      else if (m[2]) out += '<span class="tk-s">' + esc(m[2]) + '</span>';
+      else if (m[3]) out += '<span class="tk-n">' + esc(m[3]) + '</span>';
+      else out += (words && words.has(m[4])) ? '<span class="tk-k">' + esc(m[4]) + '</span>' : esc(m[4]);
+      last = m.index + m[0].length;
+      if (re.lastIndex === m.index) re.lastIndex += 1;
+    }
+    return out + esc(raw.slice(last));
+  }
+
+  let resFormMode = 'link';
+  let resEditId = null;
+
+  function resOpen() { return !(state.prefs && state.prefs.resClosed); }
+
+  function setResOpen(open) {
+    if (!state.prefs) state.prefs = {};
+    state.prefs.resClosed = !open;
+    save();
+    if (els.resList) els.resList.hidden = !open;
+    if (els.resToggle) {
+      els.resToggle.setAttribute('aria-expanded', String(open));
+      els.resToggle.textContent = open ? L('اطوي', 'Collapse') : L('وسّع', 'Expand');
+    }
+  }
+
+  function resCard(r) {
+    const card = document.createElement('div');
+    card.className = 'res-card' + (r.kind === 'code' ? ' res-code' : '');
+    card.dataset.res = r.id;
+    if (r.kind === 'code') {
+      const lines = String(r.code || '').split('\n');
+      const long = lines.length > 10;
+      card.innerHTML =
+        '<div class="res-code-head">' +
+          '<span class="res-lang">' + esc((r.lang || 'code').toUpperCase()) + '</span>' +
+          '<span class="res-code-title">' + esc(r.title || '') + '</span>' +
+          '<div class="res-acts">' +
+            '<button type="button" class="res-mini" data-res-copy="1">' + L('نسخ', 'Copy') + '</button>' +
+            (long ? '<button type="button" class="res-mini" data-res-more="1">' + L('وسّع', 'Expand') + '</button>' : '') +
+            '<button type="button" class="res-mini" data-res-edit="1">' + L('تعديل', 'Edit') + '</button>' +
+            '<button type="button" class="res-mini danger" data-res-del="1">' + L('حذف', 'Delete') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<pre class="res-pre' + (long ? ' is-clamped' : '') + '"><code>' + hlCode(r.code, r.lang) + '</code></pre>';
+      return card;
+    }
+    const title = r.title || r.domain || r.url;
+    card.innerHTML =
+      '<a class="res-thumb" href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' +
+        (r.image ? '<img src="' + esc(r.image) + '" alt="" loading="lazy">' : '<span class="res-thumb-ph">' + ICON_FILM + '</span>') +
+      '</a>' +
+      '<div class="res-body">' +
+        '<a class="res-title" href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>' +
+        '<div class="res-meta">' +
+          '<img class="res-fav" src="' + esc(r.favicon || faviconFor(r.domain)) + '" alt="" loading="lazy" width="16" height="16">' +
+          '<span>' + esc(r.domain || '') + '</span>' +
+          (r.source === 'youtube' ? '<span class="res-badge">YouTube</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="res-acts">' +
+        '<button type="button" class="res-mini" data-res-edit="1">' + L('تعديل', 'Edit') + '</button>' +
+        '<button type="button" class="res-mini danger" data-res-del="1">' + L('حذف', 'Delete') + '</button>' +
+      '</div>';
+    return card;
+  }
+
+  function renderResources(entry) {
+    if (!els.resList || !els.resBlock) return;
+    const list = resOf(entry);
+    els.resBlock.hidden = false;
+    if (els.resCount) els.resCount.textContent = list.length ? String(list.length) : '';
+    els.resList.innerHTML = '';
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'res-empty';
+      p.textContent = L('لسه مفيش موارد — ضيف لينك أو كود يفضل مع الفيديو.', 'No resources yet — add a link or a code snippet to keep with this video.');
+      els.resList.appendChild(p);
+    } else {
+      list.forEach((r) => els.resList.appendChild(resCard(r)));
+    }
+    els.resList.hidden = !resOpen();
+    if (els.resToggle) {
+      els.resToggle.setAttribute('aria-expanded', String(resOpen()));
+      els.resToggle.textContent = resOpen() ? L('اطوي', 'Collapse') : L('وسّع', 'Expand');
+    }
+    if (I18.localize) I18.localize(els.resBlock);
+  }
+
+  function openResForm(mode, res) {
+    resFormMode = mode;
+    resEditId = res ? res.id : null;
+    if (!els.resForm) return;
+    els.resForm.hidden = false;
+    els.resUrlRow.hidden = mode !== 'link';
+    els.resCodeRow.hidden = mode !== 'code';
+    els.resTitleIn.value = res ? (res.title || '') : '';
+    els.resUrl.value = res && mode === 'link' ? res.url : '';
+    els.resLang.value = res && mode === 'code' ? (res.lang || '') : '';
+    els.resCode.value = res && mode === 'code' ? (res.code || '') : '';
+    els.resHint.textContent = '';
+    if (els.resList) els.resList.hidden = false;
+    setTimeout(() => { (mode === 'link' ? els.resUrl : els.resCode).focus(); }, 60);
+  }
+
+  function closeResForm() {
+    if (!els.resForm) return;
+    els.resForm.hidden = true;
+    resEditId = null;
+    els.resHint.textContent = '';
+  }
+
+  async function saveResForm() {
+    const entry = findEntry(route.id);
+    if (!entry) return;
+    const list = resOf(entry);
+    const title = (els.resTitleIn.value || '').trim();
+    if (resFormMode === 'link') {
+      const raw = (els.resUrl.value || '').trim();
+      if (!raw) { els.resHint.textContent = L('الصق رابط الأول.', 'Paste a link first.'); return; }
+      const n = F.normalizeUrl(raw);
+      if (!n.ok) { els.resHint.textContent = L('الرابط ده مش صالح.', 'That link is not valid.'); return; }
+      if (F.normalizeUrl(entry.url).url === n.url) { els.resHint.textContent = L('ده نفس رابط الفيديو — مش هيتضاف كموارد.', 'That is this video\'s own link — it is not added as a resource.'); return; }
+      if (resEditId) {
+        const cur = list.find((x) => x.id === resEditId);
+        if (!cur) return;
+        cur.url = n.url; cur.domain = hostOf(n.url); cur.title = title || cur.title;
+        if (n.isYouTube) { cur.image = ytThumb(n.id); cur.source = 'youtube'; cur.favicon = faviconFor('youtube.com'); }
+        save(); renderResources(entry); closeResForm();
+        toast(L('اتحدّث الرابط.', 'Link updated.'), 'ok');
+        return;
+      }
+      if (list.some((x) => x.kind === 'link' && x.url === n.url)) { els.resHint.textContent = L('الرابط ده موجود بالفعل.', 'That link is already here.'); return; }
+      const base = { id: resId(), kind: 'link', url: n.url, domain: hostOf(n.url), title: title, favicon: faviconFor(hostOf(n.url)), at: Date.now() };
+      if (n.isYouTube) { base.image = ytThumb(n.id); base.source = 'youtube'; base.favicon = faviconFor('youtube.com'); base.title = title || L('فيديو يوتيوب', 'YouTube video'); }
+      list.unshift(base);
+      save(); renderResources(entry); closeResForm();
+      toast(L('اتضاف الرابط.', 'Link added.'), 'ok');
+      if (!n.isYouTube) enrichRes(entry, base.id, n.url);
+      return;
+    }
+    const code = els.resCode.value || '';
+    if (!code.trim()) { els.resHint.textContent = L('الصق الكود الأول.', 'Paste the code first.'); return; }
+    const lang = (els.resLang.value || '').trim();
+    if (resEditId) {
+      const cur = list.find((x) => x.id === resEditId);
+      if (!cur) return;
+      cur.code = code; cur.lang = lang; cur.title = title;
+      save(); renderResources(entry); closeResForm();
+      toast(L('اتحدّث الكود.', 'Snippet updated.'), 'ok');
+      return;
+    }
+    list.unshift({ id: resId(), kind: 'code', code, lang, title, at: Date.now() });
+    save(); renderResources(entry); closeResForm();
+    toast(L('اتضاف الكود.', 'Snippet added.'), 'ok');
+  }
+
+  // بنحاول نجيب صورة/عنوان الصفحة — لو الموقع مانع، بنسيب الكارت البسيط
+  async function enrichRes(entry, id, url) {
+    // 1) يوتيوب: صورة وعنوان من oEmbed
+    const n = F.normalizeUrl(url);
+    if (n.isYouTube) {
+      try {
+        const y = await fetchYouTubeMeta(n.url);
+        const cur = resOf(entry).find((x) => x.id === id);
+        if (cur) {
+          if (y.image) cur.image = y.image;
+          if (!cur.title && y.title) cur.title = y.title.slice(0, 120);
+          save();
+          if (route.id === entry.id) renderResources(entry);
+        }
+        return;
+      } catch (e) { /* نكمل */ }
+    }
+    // 2) صفحات عادية: microlink (بيدي og:image و title)
+    try {
+      const meta = await fetchMetaMicrolink(url);
+      const cur = resOf(entry).find((x) => x.id === id);
+      if (cur && (meta.image || meta.title)) {
+        if (meta.image) cur.image = meta.image;
+        if (!cur.title && meta.title) cur.title = meta.title.slice(0, 120);
+        save();
+        if (route.id === entry.id) renderResources(entry);
+        return;
+      }
+    } catch (e) { /* 3) محاولة مباشرة */ }
+    let html = '';
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(url, { signal: ctrl.signal, credentials: 'omit' });
+      clearTimeout(t);
+      if (res && res.ok) html = (await res.text()).slice(0, 200000);
+    } catch (e) { html = ''; }
+    if (!html) return;
+    const pick = (re) => { const m = html.match(re); return m ? m[1].trim() : ''; };
+    const ogImg = pick(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || pick(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    const ogTitle = pick(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || pick(/<title[^>]*>([^<]+)<\/title>/i);
+    const cur = resOf(entry).find((x) => x.id === id);
+    if (!cur) return;
+    if (ogImg) { try { cur.image = new URL(ogImg, url).href; } catch (e) { cur.image = ogImg; } }
+    if (!cur.title && ogTitle) cur.title = ogTitle.slice(0, 120);
+    save();
+    if (route.id === entry.id) renderResources(entry);
+  }
+
+  function resDelete(entry, id) {
+    const list = resOf(entry);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const backup = list[idx];
+    list.splice(idx, 1);
+    save(); renderResources(entry);
+    toastUndo(L('اتحذف المورد.', 'Resource deleted.'), () => {
+      resOf(entry).splice(Math.min(idx, resOf(entry).length), 0, backup);
+      save(); renderResources(entry);
+      toast(L('رجّعت المورد.', 'Resource restored.'), 'ok', 2200);
+    });
+  }
+
+  function bindResources() {
+    if (!els.resBlock) return;
+    if (els.resAddLink) els.resAddLink.addEventListener('click', () => openResForm('link'));
+    if (els.resAddCode) els.resAddCode.addEventListener('click', () => openResForm('code'));
+    if (els.resToggle) els.resToggle.addEventListener('click', () => setResOpen(!resOpen()));
+    if (els.resSave) els.resSave.addEventListener('click', saveResForm);
+    if (els.resCancel) els.resCancel.addEventListener('click', closeResForm);
+    if (els.resList) els.resList.addEventListener('click', (ev) => {
+      const card = ev.target.closest('[data-res]');
+      if (!card) return;
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      const id = card.dataset.res;
+      const res = resOf(entry).find((x) => x.id === id);
+      if (!res) return;
+      if (ev.target.closest('[data-res-del]')) { resDelete(entry, id); return; }
+      if (ev.target.closest('[data-res-edit]')) { openResForm(res.kind === 'code' ? 'code' : 'link', res); return; }
+      if (ev.target.closest('[data-res-more]')) {
+        const pre = card.querySelector('.res-pre');
+        if (pre) {
+          const clamped = pre.classList.toggle('is-clamped');
+          const b = ev.target.closest('[data-res-more]');
+          b.textContent = clamped ? L('وسّع', 'Expand') : L('اطوي', 'Collapse');
+        }
+        return;
+      }
+      if (ev.target.closest('[data-res-copy]')) {
+        copyText(res.code || '').then((ok) => toast(ok ? L('اتنسخ الكود.', 'Snippet copied.') : L('المتصفح منع النسخ — حدد الكود وانسخه.', 'The browser blocked copying — select and copy manually.'), ok ? 'ok' : 'warn'));
+        return;
+      }
+    });
   }
 
   function watchPlay() {
@@ -2097,9 +2816,9 @@
     fetchMissingPosters();
   }
 
-  function wipeAll() {
+  async function wipeAll() {
     if (!state.entries.length) { toast('الأرشيف فاضي أصلاً.', 'warn'); return; }
-    if (!window.confirm(I18.t('هتمسح كل الأرشيف (' + state.entries.length + ' ريل) والمصغرات. متأكد؟'))) return;
+    if (!(await swConfirm({ title: L('هتمسح كل الأرشيف؟', 'Delete the whole archive?'), text: L('هيتحذف ' + state.entries.length + ' ريل والمصغرات.', state.entries.length + ' reels and their thumbnails will be deleted.'), confirmText: L('امسح كل حاجة', 'Delete everything') }))) return;
     const backup = state.entries.slice();
     state.entries = [];
     thumbBlobs.forEach((rec, k) => { if (rec.url) URL.revokeObjectURL(rec.url); void idb.del(IDB_STORE, k); });
@@ -2176,6 +2895,8 @@
 
   /* ===== ربط الأحداث ===== */
   function bind() {
+    bindResources();
+    bindArticle();
     els.url.addEventListener('input', updateUrlHint);
     els.addForm.addEventListener('submit', addEntryFromForm);
     els.resetBtn.addEventListener('click', () => {
@@ -2310,10 +3031,10 @@
       const r = ev.currentTarget.getBoundingClientRect();
       setTimeout(() => openCollMenu('section', r.left, r.top), 0);
     });
-    if (els.selDelete) els.selDelete.addEventListener('click', () => {
+    if (els.selDelete) els.selDelete.addEventListener('click', async () => {
       const ids = Array.from(selection);
       if (!ids.length) return;
-      if (!window.confirm(I18.t('هتحذف ' + ids.length + ' ريل من الأرشيف. متأكد؟'))) return;
+      if (!(await swConfirm({ title: L('تحذف ' + ids.length + ' ريل؟', 'Delete ' + ids.length + ' reels?'), text: L('الحذف قابل للتراجع من التوست.', 'You can undo it from the toast.'), confirmText: L('احذف', 'Delete') }))) return;
       const backup = ids.map((id) => findEntry(id)).filter(Boolean);
       ids.forEach((id) => { state.entries = state.entries.filter((e) => e.id !== id); });
       save();
@@ -2353,8 +3074,8 @@
       });
     });
 
-    const mkNew = (kind) => {
-      const name = window.prompt(kind === 'folder' ? 'اسم الفولدر الجديد' : 'اسم القسم الجديد', '');
+    const mkNew = async (kind) => {
+      const name = await swPrompt({ title: kind === 'folder' ? L('اسم الفولدر الجديد', 'New folder name') : L('اسم القسم الجديد', 'New section name') });
       if (!name) return;
       const made = collCreate(kind, name);
       if (!made) return;
@@ -2419,7 +3140,7 @@
     els.railBackdrop.addEventListener('click', () => closeRailDrawer());
     els.tagManagerClose.addEventListener('click', () => { els.tagManager.hidden = true; });
 
-    els.tagManagerList.addEventListener('click', (ev) => {
+    els.tagManagerList.addEventListener('click', async (ev) => {
       const sw = ev.target.closest('[data-color]');
       const pin = ev.target.closest('[data-pin]');
       const hide = ev.target.closest('[data-hide]');
@@ -2440,7 +3161,7 @@
         save(); renderGrid(); renderTagManager();
       } else if (del) {
         const tag = del.closest('[data-tag]').dataset.tag;
-        if (!window.confirm(I18.t('هتحذف التاج «' + tag + '» من كل الريلز. متأكد؟'))) return;
+        if (!(await swConfirm({ title: L('تحذف التاج «' + tag + '»؟', 'Delete the tag "' + tag + '"?'), text: L('هيتشال من كل الريلز.', 'It will be removed from every reel.'), confirmText: L('احذف', 'Delete') }))) return;
         const res = F.deleteTag(state.entries, state.tagMeta, tag);
         state.entries = res.entries;
         state.tagMeta = res.meta;
