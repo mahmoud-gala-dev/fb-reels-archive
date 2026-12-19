@@ -1,7 +1,7 @@
 /* أرشيف ريلز — Service Worker
    استراتيجية: الشبكة الأول للأصول والصفحات (عشان أي ديبلوي جديد يوصل فورًا ومفيش JS قديم)،
    والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first. */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL = 'fra-shell-' + VERSION;
 const IMGS = 'fra-img-v1';
 const OFFLINE = './offline.html';
@@ -11,15 +11,16 @@ const ASSETS = [
   './offline.html',
   './manifest-ar.webmanifest',
   './manifest-en.webmanifest',
-  './styles.css?v=63',
-  './app.js?v=63',
-  './core.js?v=63',
-  './i18n.js?v=63',
+  './styles.css?v=67',
+  './app.js?v=67',
+  './core.js?v=67',
+  './i18n.js?v=67',
   './vendor/flatpickr.min.js',
   './vendor/flatpickr.min.css',
   './vendor/flatpickr.ar.js',
   './vendor/tom-select.min.js',
   './vendor/tom-select.min.css',
+  './vendor/sweetalert2.all.min.js',
   './icon.svg',
   './icon-96.png',
   './icon-192.png',
