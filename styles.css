@@ -2021,3 +2021,69 @@ html[data-theme="light"] .tk-n { color: #b45309; }
   .art-read { padding: 20px 16px; }
 }
 .art-import input { font: inherit; font-size: 12.5px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); width: 100%; margin-bottom: 8px; }
+
+/* ===== v72: سكرول بار رفيع بهوية التطبيق + مساحة تنفّس للشريط الجانبي ===== */
+:root { --sb-thumb: color-mix(in srgb, var(--fg) 16%, transparent); --sb-thumb-hi: color-mix(in srgb, var(--fg) 32%, transparent); }
+html[data-theme="light"] { --sb-thumb: color-mix(in srgb, #0f172a 20%, transparent); --sb-thumb-hi: color-mix(in srgb, #0f172a 36%, transparent); }
+
+/* Firefox + القياسي */
+.rail, .rail-scroll, #list, .comments, #commentList, #artMd, .art-preview, .art-prose, .menu, .ctx-menu,
+.dialog, .dialog-body, .player-dialog, .tag-manager, .tag-manager-list, .res-pre, .art-table-wrap, .add-side {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-thumb) transparent;
+}
+
+/* Chrome / Safari */
+.rail::-webkit-scrollbar, .rail-scroll::-webkit-scrollbar, #list::-webkit-scrollbar, .comments::-webkit-scrollbar,
+#commentList::-webkit-scrollbar, #artMd::-webkit-scrollbar, .art-preview::-webkit-scrollbar, .art-prose::-webkit-scrollbar,
+.menu::-webkit-scrollbar, .ctx-menu::-webkit-scrollbar, .dialog::-webkit-scrollbar, .dialog-body::-webkit-scrollbar,
+.player-dialog::-webkit-scrollbar, .tag-manager::-webkit-scrollbar, .tag-manager-list::-webkit-scrollbar,
+.res-pre::-webkit-scrollbar, .art-table-wrap::-webkit-scrollbar, .add-side::-webkit-scrollbar { width: 10px; height: 10px; }
+.rail::-webkit-scrollbar-track, .rail-scroll::-webkit-scrollbar-track, #list::-webkit-scrollbar-track, .comments::-webkit-scrollbar-track,
+#commentList::-webkit-scrollbar-track, #artMd::-webkit-scrollbar-track, .art-preview::-webkit-scrollbar-track, .art-prose::-webkit-scrollbar-track,
+.menu::-webkit-scrollbar-track, .ctx-menu::-webkit-scrollbar-track, .dialog::-webkit-scrollbar-track, .dialog-body::-webkit-scrollbar-track,
+.player-dialog::-webkit-scrollbar-track, .tag-manager::-webkit-scrollbar-track, .tag-manager-list::-webkit-scrollbar-track,
+.res-pre::-webkit-scrollbar-track, .art-table-wrap::-webkit-scrollbar-track, .add-side::-webkit-scrollbar-track { background: transparent; }
+.rail::-webkit-scrollbar-thumb, .rail-scroll::-webkit-scrollbar-thumb, #list::-webkit-scrollbar-thumb, .comments::-webkit-scrollbar-thumb,
+#commentList::-webkit-scrollbar-thumb, #artMd::-webkit-scrollbar-thumb, .art-preview::-webkit-scrollbar-thumb, .art-prose::-webkit-scrollbar-thumb,
+.menu::-webkit-scrollbar-thumb, .ctx-menu::-webkit-scrollbar-thumb, .dialog::-webkit-scrollbar-thumb, .dialog-body::-webkit-scrollbar-thumb,
+.player-dialog::-webkit-scrollbar-thumb, .tag-manager::-webkit-scrollbar-thumb, .tag-manager-list::-webkit-scrollbar-thumb,
+.res-pre::-webkit-scrollbar-thumb, .art-table-wrap::-webkit-scrollbar-thumb, .add-side::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box;
+}
+.rail::-webkit-scrollbar-thumb:hover, .rail-scroll::-webkit-scrollbar-thumb:hover, #list::-webkit-scrollbar-thumb:hover, .comments::-webkit-scrollbar-thumb:hover,
+#commentList::-webkit-scrollbar-thumb:hover, #artMd::-webkit-scrollbar-thumb:hover, .art-preview::-webkit-scrollbar-thumb:hover,
+.art-prose::-webkit-scrollbar-thumb:hover, .menu::-webkit-scrollbar-thumb:hover, .ctx-menu::-webkit-scrollbar-thumb:hover,
+.dialog::-webkit-scrollbar-thumb:hover, .dialog-body::-webkit-scrollbar-thumb:hover, .player-dialog::-webkit-scrollbar-thumb:hover,
+.tag-manager::-webkit-scrollbar-thumb:hover, .tag-manager-list::-webkit-scrollbar-thumb:hover, .res-pre::-webkit-scrollbar-thumb:hover,
+.art-table-wrap::-webkit-scrollbar-thumb:hover, .add-side::-webkit-scrollbar-thumb:hover {
+  background: var(--sb-thumb-hi); background-clip: padding-box;
+}
+.rail::-webkit-scrollbar-corner, .rail-scroll::-webkit-scrollbar-corner, #artMd::-webkit-scrollbar-corner { background: transparent; }
+
+/* الشريط الجانبي العائم: مساحة من حواف النافذة + الجوتر + بادي للسكرول */
+@media (min-width: 861px) {
+  .rail {
+    margin: 12px 10px 18px;
+    padding: 12px 8px 10px 10px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    max-height: calc(100dvh - 100px);
+    overscroll-behavior: contain;
+  }
+  html[dir="ltr"] .rail { padding: 12px 10px 10px 8px; }
+  .rail-scroll {
+    flex: 1 1 auto; min-height: 0;
+    overflow-y: auto; overflow-x: hidden;
+    scrollbar-gutter: stable;
+    padding-inline-end: 4px;
+  }
+}
+@media (max-width: 860px) {
+  .rail { scrollbar-gutter: stable; padding-inline-end: 10px; }
+  .rail-scroll { scrollbar-gutter: stable; padding-inline-end: 4px; }
+}
+/* باقي الأسطح القابلة للسكرول */
+#list, .comments, #commentList, .art-preview, #artMd, .tag-manager-list, .res-pre { scrollbar-gutter: stable; }
+.art-prose { scrollbar-gutter: stable; }
