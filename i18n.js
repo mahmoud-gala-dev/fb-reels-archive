@@ -64,6 +64,7 @@
     [/^محفوظ$/, function () { return 'saved'; }],
     [/^(.+) · (.+)$/, function (m) { return tr(m[1]) + ' · ' + tr(m[2]); }],
     [/^«(.+)»$/, function (m) { return '“' + m[1] + '”'; }],
+    [/^من (دقيقة|ساعة|يوم)$/, function (m) { return 'a ' + ({ 'دقيقة': 'minute', 'ساعة': 'hour', 'يوم': 'day' })[m[1]] + ' ago'; }],
     [/^من (\d+) (دقيقة|دقايق|ساعة|ساعات|يوم|أيام)$/, function (m) {
       var u = { 'دقيقة': 'minute', 'دقايق': 'minutes', 'ساعة': 'hour', 'ساعات': 'hours', 'يوم': 'day', 'أيام': 'days' }[m[2]];
       return m[1] + ' ' + u + ' ago';
