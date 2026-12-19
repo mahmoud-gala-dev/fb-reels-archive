@@ -218,3 +218,25 @@ test('فحص الأرشيف: بيلاقي سجل يتيم ويصلّحه', async
   const after = await app.runIntegrity(false);
   assert.equal(after.orphanArticles.includes('ghost1'), false);
 });
+
+test('استيراد ملف Bookmarks: بيفلتر فيسبوك/يوتيوب ويضيف بتاج المصدر والمكرر بيتخطى', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [entry({ id: 'old', url: 'https://www.facebook.com/reel/111' })], prefs: {} } });
+  const html = '<html><body>' +
+    '<a href="https://www.facebook.com/reel/111/?fbclid=z">قديم</a>' +
+    '<a href="https://www.facebook.com/reel/222">Ahmed Ali</a>' +
+    '<a href="https://example.com/x">site</a>' +
+    '<a href="https://youtu.be/abc123XYZ">درس يوتيوب</a>' +
+    '</body></html>';
+  const file = new window.File([html], 'bookmarks.html', { type: 'text/html' });
+  const res = await app.importFromFile(file, 'bookmarks');
+  assert.equal(res.total, 3);
+  assert.equal(res.added, 2);
+  const st = app.state();
+  assert.equal(st.entries.length, 3);
+  const fb = st.entries.find((e) => e.url === 'https://www.facebook.com/reel/222');
+  assert.deepEqual(Array.from(fb.tags), ['فيسبوك']);
+  assert.equal(fb.title, 'Ahmed Ali');
+  assert.equal(fb.titleTyped, true);
+  const yt = st.entries.find((e) => e.url.indexOf('youtube.com/watch') !== -1);
+  assert.deepEqual(Array.from(yt.tags), ['يوتيوب']);
+});

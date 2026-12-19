@@ -18,9 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=86">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=86">
-<link rel="stylesheet" href="styles.css?v=86">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=87">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=87">
+<link rel="stylesheet" href="styles.css?v=87">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -436,7 +436,17 @@
                 <label class="check"><input type="checkbox" id="sqFav"> المفضلة بس</label>
                 <label class="check"><input type="checkbox" id="sqCover"> بغلاف بس</label>
                 <label class="check"><input type="checkbox" id="sqUntagged"> بدون تاج</label>
+                <label class="check"><input type="checkbox" id="sqHasArticle"> فيه مقالة</label>
+                <label class="check"><input type="checkbox" id="sqHasRes"> فيه موارد</label>
+                <label class="check"><input type="checkbox" id="sqHasCode"> فيه كود</label>
+                <label class="check"><input type="checkbox" id="sqNoComment"> بدون تعليق</label>
               </div>
+            </section>
+            <section class="facet facet-domains" aria-label="دومين الموارد">
+              <h3>الموارد من موقع</h3>
+              <select id="sqDomain" aria-label="فلترة بدومين الموارد">
+                <option value="">كل المواقع</option>
+              </select>
             </section>
             <section class="facet facet-dates" aria-label="التاريخ">
               <h3>تاريخ الإضافة</h3>
@@ -864,6 +874,15 @@
         </div>
       </section>
       <section class="set-sec">
+        <h3>استيراد من ملف</h3>
+        <p class="muted small">ملف محفوظات فيسبوك (Data Export) أو ملف Bookmarks من المتصفح — بيتلقط منه روابط فيسبوك ويوتيوب بس، والمكرر بيتخطى.</p>
+        <div class="set-row">
+          <label class="btn ghost small file-btn">ملف فيسبوك<input type="file" id="impFb" accept=".html,.htm,.json,.txt" hidden></label>
+          <label class="btn ghost small file-btn">ملف Bookmarks<input type="file" id="impBm" accept=".html,.htm" hidden></label>
+        </div>
+        <p class="set-hint" id="impOut"></p>
+      </section>
+      <section class="set-sec">
         <h3>نسخ محلية دوّارة</h3>
         <p class="muted small">نسخة أوتوماتيك كل يوم على الجهاز، آخر ٥ محفوظة — ترجّع أي واحدة بضغطة.</p>
         <div class="set-row">
@@ -922,12 +941,12 @@
   </div>
 </div>
 
-<script src="vendor/sweetalert2.all.min.js?v=86"></script>
-<script src="core.js?v=86"></script>
-<script src="vendor/flatpickr.min.js?v=86"></script>
-<script src="vendor/flatpickr.ar.js?v=86"></script>
-<script src="vendor/tom-select.min.js?v=86"></script>
-<script src="i18n.js?v=86"></script>
-<script src="app.js?v=86"></script>
+<script src="vendor/sweetalert2.all.min.js?v=87"></script>
+<script src="core.js?v=87"></script>
+<script src="vendor/flatpickr.min.js?v=87"></script>
+<script src="vendor/flatpickr.ar.js?v=87"></script>
+<script src="vendor/tom-select.min.js?v=87"></script>
+<script src="i18n.js?v=87"></script>
+<script src="app.js?v=87"></script>
 </body>
 </html>

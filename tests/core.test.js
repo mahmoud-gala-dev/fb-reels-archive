@@ -635,3 +635,34 @@ test('integrityReport: بيشم كل حالات الكسر', () => {
   const ok = F.integrityReport({ entries: [{ id: 'a', url: 'https://x/a', article: { stored: true } }], trash: [] }, { articleIds: ['a'], posterIds: [] });
   assert.equal(ok.clean, true);
 });
+
+/* ===== v87: فلاتر المحتوى + الدومين + تاجات أب وابن ===== */
+test('filterAdvanced: فلاتر المحتوى (مقالة/موارد/كود/بدون تعليق)', () => {
+  const entries = [
+    { id: '1', url: 'https://x/1', tags: [], comments: [], article: { markdown: 'نص' }, resources: [{ kind: 'code', domain: 'github.com' }] },
+    { id: '2', url: 'https://x/2', tags: [], comments: [{ id: 'c', text: 'تعليق' }], resources: [{ kind: 'link', domain: 'figma.com' }] },
+    { id: '3', url: 'https://x/3', tags: [], comments: [] }
+  ];
+  assert.deepEqual(F.filterAdvanced(entries, { hasArticle: true }).map((e) => e.id), ['1']);
+  assert.deepEqual(F.filterAdvanced(entries, { hasResources: true }).map((e) => e.id), ['1', '2']);
+  assert.deepEqual(F.filterAdvanced(entries, { hasCode: true }).map((e) => e.id), ['1']);
+  assert.deepEqual(F.filterAdvanced(entries, { noComment: true }).map((e) => e.id), ['1', '3']);
+  assert.deepEqual(F.filterAdvanced(entries, { resourceDomain: 'figma.com' }).map((e) => e.id), ['2']);
+});
+
+test('tags أب وابن: الفلتر بالأب بيشمل الأبناء', () => {
+  const meta = {};
+  meta[F.tagKey('تصميم')] = {};
+  meta[F.tagKey('Figma')] = { parent: 'تصميم' };
+  meta[F.tagKey('UI')] = { parent: 'Figma' };
+  assert.equal(F.tagParent(meta, 'Figma'), 'تصميم');
+  assert.deepEqual(F.tagDescendants(meta, 'تصميم').sort(), [F.tagKey('Figma'), F.tagKey('UI')].sort());
+  const entries = [
+    { id: '1', url: 'https://x/1', tags: ['Figma'] },
+    { id: '2', url: 'https://x/2', tags: ['UI'] },
+    { id: '3', url: 'https://x/3', tags: ['طبخ'] }
+  ];
+  assert.equal(F.filterAdvanced(entries, { tags: ['تصميم'], tagMeta: meta }).length, 2);
+  assert.equal(F.filterAdvanced(entries, { tags: ['Figma'], tagMeta: meta }).length, 2);
+  assert.equal(F.filterAdvanced(entries, { tags: ['تصميم'] }).length, 0);
+});

@@ -306,6 +306,39 @@
     return normArabic(tag);
   }
 
+  /* v87: تاجات أب وابن — الفلتر بالأب بيشمل الأبناء */
+  function tagParent(meta, tag) {
+    const m = tagMetaFor(meta, tag);
+    return m.parent ? String(m.parent) : '';
+  }
+
+  function tagDescendants(meta, tag, depth) {
+    const key = tagKey(tag);
+    const out = [];
+    const walk = (parentKey, level) => {
+      if (level > 6) return;
+      Object.keys(meta || {}).forEach((k) => {
+        const m = meta[k];
+        if (!m || !m.parent) return;
+        if (tagKey(m.parent) !== parentKey) return;
+        out.push(k);
+        walk(k, level + 1);
+      });
+    };
+    walk(key, 0);
+    return out;
+  }
+
+  /** يوسّع قايمة التاجات بكل الأبناء (يرجّع مفاتيح موحّدة) */
+  function expandTags(tags, meta) {
+    const set = new Set();
+    (tags || []).forEach((t) => {
+      set.add(tagKey(t));
+      tagDescendants(meta, t).forEach((k) => set.add(k));
+    });
+    return Array.from(set);
+  }
+
   function commentTexts(entry) {
     const list = (entry && entry.comments) || [];
     return list.map((c) => (c && c.text) || '').join(' ');
@@ -525,9 +558,16 @@
       if (o.before && dateOf(e) > o.before) return false;
       if (o.watched === 'yes' && !e.watched) return false;
       if (o.watched === 'no' && e.watched) return false;
+      if (o.hasArticle && !(e.article && (e.article.markdown || e.article.html || e.article.stored))) return false;
+      if (o.hasResources && !((e.resources || []).length)) return false;
+      if (o.hasCode && !((e.resources || []).some((r) => r && r.kind === 'code'))) return false;
+      if (o.noComment && (e.comments || []).length) return false;
+      if (o.resourceDomain && !((e.resources || []).some((r) => r && String(r.domain || '').toLowerCase() === String(o.resourceDomain).toLowerCase()))) return false;
       if (tags.length) {
         const keys = (e.tags || []).map(tagKey);
-        const hit = mode === 'and' ? tags.every((t) => keys.indexOf(t) !== -1) : tags.some((t) => keys.indexOf(t) !== -1);
+        // لو الفلتر بأب، بنضيف أبناءه (v87)
+        const wanted = o.tagMeta ? expandTags(o.tags || [], o.tagMeta) : tags;
+        const hit = mode === 'and' ? wanted.every((t) => keys.indexOf(t) !== -1) : wanted.some((t) => keys.indexOf(t) !== -1);
         if (!hit) return false;
       }
       if (q && entryHaystack(e).indexOf(q) === -1) return false;
@@ -1162,6 +1202,63 @@
     return out;
   }
 
+  /* ===== v87: استيراد من ملفات (فيسبوك / Bookmarks) ===== */
+  function stripTags(html) {
+    return String(html == null ? '' : html).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function decodeEntitiesLite(str) {
+    return String(str == null ? '' : str)
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0?39;/g, "'")
+      .replace(/&#x27;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>');
+  }
+
+  /** كل <a href> في HTML مع نص اللينك */
+  function parseAnchorLinks(html) {
+    const out = [];
+    const re = /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
+    const src = String(html == null ? '' : html);
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const href = decodeEntitiesLite(m[1] !== undefined ? m[1] : m[2]);
+      const title = decodeEntitiesLite(stripTags(m[3])).slice(0, 120);
+      if (href) out.push({ url: href, title: title });
+    }
+    return out;
+  }
+
+  /** مرشحين للاستيراد من نص/HTML: كل اللينكات + عناوينها، مفلترين بالمصدر */
+  function importCandidates(text, opts) {
+    const o = opts || {};
+    const sources = Array.isArray(o.sources) && o.sources.length ? o.sources : ['facebook', 'youtube'];
+    const raw = String(text == null ? '' : text);
+    const byUrl = new Map();
+    const add = (url, title) => {
+      const info = normalizeUrl(url);
+      if (!info.ok) return;
+      const src = info.isYouTube ? 'youtube' : info.isFacebook ? 'facebook' : 'other';
+      if (sources.indexOf(src) === -1) return;
+      const cleanTitle = String(title || '').trim();
+      const cur = byUrl.get(info.url);
+      if (!cur) byUrl.set(info.url, { url: info.url, title: cleanTitle, source: src });
+      else if (!cur.title && cleanTitle) cur.title = cleanTitle;
+    };
+    parseAnchorLinks(raw).forEach((a) => add(a.url, a.title));
+    extractUrls(stripTags(raw)).forEach((hit) => add(hit.url, ''));
+    return { total: byUrl.size, list: Array.from(byUrl.values()) };
+  }
+
+  /** عنوان مفيد ولا عام (اسم الموقع بس) */
+  function usefulImportTitle(title) {
+    const t = String(title || '').trim();
+    if (t.length < 3) return false;
+    return !/^(facebook|فيسبوك|watch|video|reel|reels|يوتيوب|youtube|home|الرئيسية|شاهد)$/i.test(t);
+  }
+
   /* ===== v86: نسخ محلية دوّارة ===== */
   const AUTO_SNAPSHOT_KEEP = 5;
   const AUTO_SNAPSHOT_HOURS = 24;
@@ -1272,6 +1369,9 @@
     autoTagColor,
     tagColor,
     tagMetaFor,
+    tagParent,
+    tagDescendants,
+    expandTags,
     tagList,
     withTagMeta,
     renameTag,
@@ -1288,6 +1388,10 @@
     parseRoute,
     parseBulkLines,
     extractUrls,
+    stripTags,
+    parseAnchorLinks,
+    importCandidates,
+    usefulImportTitle,
     stepId,
     formatDate,
     setLocale,

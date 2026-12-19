@@ -71,6 +71,7 @@
       'backupBar', 'backupBarText', 'backupNow', 'backupLater',
       'selTag', 'selFav', 'selExport', 'railSettings',
       'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
+      'impFb', 'impBm', 'impOut',
       'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
@@ -772,7 +773,7 @@
   }
 
   /* ===== صفحة البحث والفلترة ===== */
-  const sState = { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or', view: 'large' };
+  const sState = { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or', view: 'large', hasArticle: false, hasRes: false, hasCode: false, noComment: false, domain: '' };
 
   function searchView() {
     const parsed = F.parseSearch(sState.q);
@@ -787,7 +788,13 @@
       cover: sState.cover ? 'yes' : (parsed.cover || ''),
       posterIds: new Set(thumbBlobs.keys()),
       after: sState.after || parsed.after,
-      before: sState.before || parsed.before
+      before: sState.before || parsed.before,
+      hasArticle: sState.hasArticle,
+      hasResources: sState.hasRes,
+      hasCode: sState.hasCode,
+      noComment: sState.noComment,
+      resourceDomain: sState.domain,
+      tagMeta: state.tagMeta
     });
     if (sState.untagged) list = list.filter((e) => !(e.tags || []).length);
     list = F.sortAdvanced(list, parsed.sort || sState.sort);
@@ -818,6 +825,28 @@
       if (!same) tagSelect.setValue(wanted, true);
       tagSelect.refreshOptions(false);
     }
+    const domSel = document.getElementById('sqDomain');
+    if (domSel) {
+      const counts = new Map();
+      state.entries.forEach((e) => (e.resources || []).forEach((r) => {
+        const d = String((r && r.domain) || '').toLowerCase();
+        if (d) counts.set(d, (counts.get(d) || 0) + 1);
+      }));
+      const list = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 40);
+      const keep = domSel.value;
+      domSel.innerHTML = '';
+      const all = document.createElement('option');
+      all.value = '';
+      all.textContent = 'كل المواقع';
+      domSel.appendChild(all);
+      list.forEach(([d, n]) => {
+        const o = document.createElement('option');
+        o.value = d;
+        o.textContent = d + ' · ' + n;
+        domSel.appendChild(o);
+      });
+      domSel.value = list.some(([d]) => d === keep) ? keep : '';
+    }
     const tm = document.getElementById('sqTagMode');
     if (tm) tm.textContent = sState.mode === 'and' ? 'و (AND)' : 'أو (OR)';
   }
@@ -832,6 +861,13 @@
     if (cover) cover.checked = sState.cover;
     const untagged = document.getElementById('sqUntagged');
     if (untagged) untagged.checked = sState.untagged;
+    const sync = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+    sync('sqHasArticle', sState.hasArticle);
+    sync('sqHasRes', sState.hasRes);
+    sync('sqHasCode', sState.hasCode);
+    sync('sqNoComment', sState.noComment);
+    const domSel = document.getElementById('sqDomain');
+    if (domSel && domSel.value !== sState.domain) domSel.value = sState.domain;
     syncDates();
     const sort = document.getElementById('sqSort');
     if (sort) sort.value = sState.sort;
@@ -2965,6 +3001,43 @@
       head.appendChild(count);
       row.appendChild(head);
 
+      // الأب (v87): تاج تحت تاج — الفلتر بالأب بيشمل الأبناء
+      const parentRow = document.createElement('div');
+      parentRow.className = 'tag-parent-row';
+      const pLabel = document.createElement('span');
+      pLabel.className = 'tag-parent-label';
+      pLabel.textContent = L('تحت', 'Under');
+      const pSel = document.createElement('select');
+      pSel.className = 'tag-parent-select';
+      pSel.setAttribute('aria-label', L('التاج الأب', 'Parent tag'));
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = L('بدون أب', 'No parent');
+      pSel.appendChild(noneOpt);
+      const curParent = F.tagParent(state.tagMeta, t.tag);
+      const descendants = new Set(F.tagDescendants(state.tagMeta, t.tag));
+      tags.forEach((other) => {
+        if (F.tagKey(other.tag) === F.tagKey(t.tag)) return;
+        if (descendants.has(F.tagKey(other.tag))) return; // منع الدواير
+        const o = document.createElement('option');
+        o.value = other.tag;
+        o.textContent = other.tag;
+        pSel.appendChild(o);
+      });
+      pSel.value = curParent;
+      pSel.addEventListener('change', () => {
+        const val = pSel.value;
+        state.tagMeta = F.withTagMeta(state.tagMeta, t.tag, { parent: val || '' });
+        save();
+        renderTagManager();
+        renderSidebar();
+        if (route.view === 'grid') renderGrid();
+        else if (route.view === 'search') renderSearch();
+      });
+      parentRow.appendChild(pLabel);
+      parentRow.appendChild(pSel);
+      row.appendChild(parentRow);
+
       const swatches = document.createElement('div');
       swatches.className = 'swatches';
       F.TAG_PALETTE.forEach((color) => {
@@ -3447,6 +3520,45 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v87: استيراد من ملف فيسبوك أو Bookmarks ===== */
+  function readTextFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('read failed'));
+      reader.readAsText(file);
+    });
+  }
+
+  async function importFromFile(file, kind) {
+    if (!file) return null;
+    setHint(els.impOut, L('بقرا الملف…', 'Reading the file…'), '');
+    let text = '';
+    try { text = await readTextFile(file); } catch (e) { setHint(els.impOut, L('مقدرتش أقرا الملف.', 'Could not read the file.'), 'bad'); return null; }
+    const found = F.importCandidates(text, { sources: ['facebook', 'youtube'] });
+    if (!found.list.length) {
+      setHint(els.impOut, L('مفيش روابط فيسبوك أو يوتيوب في الملف ده.', 'No Facebook or YouTube links in that file.'), 'bad');
+      return { added: 0, skipped: 0, total: 0 };
+    }
+    const incoming = found.list.map((row) => {
+      const srcTag = kind === 'bookmarks' ? (row.source === 'youtube' ? 'يوتيوب' : 'فيسبوك') : '';
+      const title = F.usefulImportTitle(row.title) ? row.title : '';
+      const made = F.makeEntry({ url: row.url, title: title, tags: srcTag ? [srcTag] : [] }, new Date().toISOString());
+      if (title) made.titleTyped = true;
+      return made;
+    });
+    const res = F.mergeEntries(state.entries, incoming);
+    state.entries = res.entries.map(F.migrateEntry);
+    save();
+    refreshCurrentView();
+    updateBackupBar();
+    const line = L('الملف فيه ' + found.total + ' رابط · اتضاف ' + res.added + ' · اتخطى ' + res.skipped + ' (مكرر أو مش صالح).', found.total + ' links found · ' + res.added + ' added · ' + res.skipped + ' skipped.');
+    setHint(els.impOut, line, res.added ? 'good' : '');
+    toast(line, res.added ? 'ok' : 'warn', 7000);
+    if (res.added) fetchMissingPosters();
+    return { added: res.added, skipped: res.skipped, total: found.total };
+  }
+
   /* ===== v86: نسخ محلية دوّارة (آخر ٥) ===== */
   async function autoSnapshotNow(reason) {
     const articles = await collectArticles();
@@ -3795,6 +3907,16 @@
       else if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
     });
     if (els.setBackupNow) els.setBackupNow.addEventListener('click', () => exportJson());
+    if (els.impFb) els.impFb.addEventListener('change', async () => {
+      const f = els.impFb.files && els.impFb.files[0];
+      await importFromFile(f, 'facebook');
+      els.impFb.value = '';
+    });
+    if (els.impBm) els.impBm.addEventListener('change', async () => {
+      const f = els.impBm.files && els.impBm.files[0];
+      await importFromFile(f, 'bookmarks');
+      els.impBm.value = '';
+    });
     if (els.setSnapNow) els.setSnapNow.addEventListener('click', async () => {
       const made = await autoSnapshotNow('manual');
       if (!made) { setHint(els.setCheckOut, L('مقدرتش أعمل نسخة محلية.', 'Could not write a local snapshot.'), 'bad'); return; }
@@ -4245,6 +4367,12 @@
     if (sqCover) sqCover.addEventListener('change', () => { sState.cover = sqCover.checked; renderSearch(); });
     const sqUntagged = document.getElementById('sqUntagged');
     if (sqUntagged) sqUntagged.addEventListener('change', () => { sState.untagged = sqUntagged.checked; renderSearch(); });
+    [['sqHasArticle', 'hasArticle'], ['sqHasRes', 'hasRes'], ['sqHasCode', 'hasCode'], ['sqNoComment', 'noComment']].forEach(([id, key]) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => { sState[key] = el.checked; renderSearch(); });
+    });
+    const sqDomainEl = document.getElementById('sqDomain');
+    if (sqDomainEl) sqDomainEl.addEventListener('change', () => { sState.domain = sqDomainEl.value; renderSearch(); });
     const sqDatesClear = document.getElementById('sqDatesClear');
     if (sqDatesClear) sqDatesClear.addEventListener('click', () => {
       sState.after = ''; sState.before = '';
@@ -4897,6 +5025,7 @@
     listSnapshots: listSnapshots,
     restoreSnapshot: restoreSnapshot,
     runIntegrity: runIntegrity,
+    importFromFile: importFromFile,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),
