@@ -2,33 +2,33 @@
    الملف ده بيتولّد من scripts/build.mjs — متعدّلوش بإيدك.
    استراتيجية: الشبكة الأول للأصول والصفحات (عشان أي ديبلوي جديد يوصل فورًا ومفيش JS قديم)،
    والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first بسقف حجم. */
-const VERSION = 'v100';
+const VERSION = 'v101';
 const SHELL = 'fra-shell-' + VERSION;
 const IMGS = 'fra-img-v2';
 const OFFLINE = './offline.html';
 const IMG_MAX_ENTRIES = 160;
 const ASSETS = [
   "./",
-  "./index.html?v=100",
-  "./offline.html?v=100",
-  "./manifest-ar.webmanifest?v=100",
-  "./manifest-en.webmanifest?v=100",
-  "./styles.css?v=100",
-  "./app.js?v=100",
-  "./core.js?v=100",
-  "./i18n.js?v=100",
-  "./vendor/flatpickr.min.js?v=100",
-  "./vendor/flatpickr.min.css?v=100",
-  "./vendor/flatpickr.ar.js?v=100",
-  "./vendor/tom-select.min.js?v=100",
-  "./vendor/tom-select.min.css?v=100",
-  "./vendor/sweetalert2.all.min.js?v=100",
-  "./icon.svg?v=100",
-  "./icon-96.png?v=100",
-  "./icon-192.png?v=100",
-  "./icon-512.png?v=100",
-  "./icon-maskable-512.png?v=100",
-  "./apple-touch-icon.png?v=100"
+  "./index.html?v=101",
+  "./offline.html?v=101",
+  "./manifest-ar.webmanifest?v=101",
+  "./manifest-en.webmanifest?v=101",
+  "./styles.css?v=101",
+  "./app.js?v=101",
+  "./core.js?v=101",
+  "./i18n.js?v=101",
+  "./vendor/flatpickr.min.js?v=101",
+  "./vendor/flatpickr.min.css?v=101",
+  "./vendor/flatpickr.ar.js?v=101",
+  "./vendor/tom-select.min.js?v=101",
+  "./vendor/tom-select.min.css?v=101",
+  "./vendor/sweetalert2.all.min.js?v=101",
+  "./icon.svg?v=101",
+  "./icon-96.png?v=101",
+  "./icon-192.png?v=101",
+  "./icon-512.png?v=101",
+  "./icon-maskable-512.png?v=101",
+  "./apple-touch-icon.png?v=101"
 ];
 
 self.addEventListener('install', (event) => {
