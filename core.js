@@ -1294,7 +1294,9 @@
 
   /* ===== v88: تجميع الأرشيف في موضوعات (40) ===== */
   const CLUSTER_STOP = ('the and for with that this from have your you are was were will would could should about into over under ' +
-    'فيديو ريل ريلز شرح كلام حاجة تانية ازاي إزاي عن في من على مع هذا هذه').split(/\s+/);
+    'during when what which who how why not but all any more most some such than then there their them they been being just like ' +
+    'also very much many make made does did can may might must our out his her its one two three first phase development ' +
+    'فيديو ريل ريلز شرح كلام حاجة تانية ازاي إزاي عن في من على مع هذا هذه اللي اللي بيقول ممكن عشان كمان بردو يعني كلها').split(/\s+/);
 
   /** موضوعات محلية من التاجات والدومينات وكلمات العنوان — من غير أي مفتاح */
   function clusterEntries(entries, opts) {
