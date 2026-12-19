@@ -836,3 +836,49 @@ test('stripJinaWrapper + looksLikeCaptions: بيفرق بين ترجمة حقي�
   assert.match(F.stripJinaWrapper(real), /^1\n00:00:01/);
   assert.equal(F.looksLikeCaptions('<transcript><text start="0">hi</text></transcript>'), false, 'قصير جدًا');
 });
+
+/* ===== v95: المساحة، سجل الأخطاء، Share Target ===== */
+test('formatBytes: بيقرا الأرقام بوحدات مفهومة', () => {
+  assert.equal(F.formatBytes(0), '0 B');
+  assert.equal(F.formatBytes(512), '512 B');
+  assert.equal(F.formatBytes(2048), '2.0 KB');
+  assert.equal(F.formatBytes(5 * 1024 * 1024), '5.0 MB');
+  assert.equal(F.formatBytes(3 * 1024 * 1024 * 1024), '3.0 GB');
+});
+
+test('storagePercent: مقصوص بين 0 و100 وبيتعامل مع الغياب', () => {
+  assert.equal(F.storagePercent(5, 10), 50);
+  assert.equal(F.storagePercent(0, 0), 0);
+  assert.equal(F.storagePercent(30, 10), 100);
+  assert.equal(F.storagePercent(1, 3), 33.3);
+});
+
+test('pushErrorLog: الأحدث الأول، سقف، ونفس الخطأ بيتجمّع بعدّاد', () => {
+  let log = [];
+  log = F.pushErrorLog(log, { at: '2026-12-20T01:00:00Z', kind: 'js', msg: 'boom' }, 3);
+  log = F.pushErrorLog(log, { at: '2026-12-20T01:01:00Z', kind: 'js', msg: 'boom' }, 3);
+  assert.equal(log.length, 1);
+  assert.equal(log[0].count, 2);
+  assert.equal(log[0].at, '2026-12-20T01:01:00Z');
+  log = F.pushErrorLog(log, { at: '2026-12-20T01:02:00Z', kind: 'js', msg: 'other' }, 3);
+  assert.equal(log.length, 2);
+  assert.equal(log[0].msg, 'other');
+  log = F.pushErrorLog(log, { msg: '' }, 3);
+  assert.equal(log.length, 2, 'بدون رسالة مبيتسجلش');
+  log = F.pushErrorLog(log, { at: 'a', msg: '3' }, 3);
+  log = F.pushErrorLog(log, { at: 'b', msg: '4' }, 3);
+  assert.equal(log.length, 3, 'السقف شغال');
+});
+
+test('shareTargetParams: بياخد الرابط من url أو من أول رابط جوه text', () => {
+  const direct = F.shareTargetParams('?src=share&url=' + encodeURIComponent('https://www.facebook.com/reel/123456?fbclid=abc') + '&title=ريل');
+  assert.equal(direct.ok, true);
+  assert.equal(direct.url, 'https://www.facebook.com/reel/123456');
+  assert.equal(direct.title, 'ريل');
+  const fromText = F.shareTargetParams('?text=' + encodeURIComponent('شوف الريل ده https://youtu.be/dQw4w9WgXcQ حلو'));
+  assert.equal(fromText.ok, true);
+  assert.equal(fromText.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(F.shareTargetParams('?src=share').ok, false);
+  assert.equal(F.shareTargetParams('').ok, false);
+  assert.equal(F.shareTargetParams('?url=not-a-url').ok, false);
+});

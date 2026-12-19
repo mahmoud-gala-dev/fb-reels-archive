@@ -83,7 +83,9 @@
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
       'readerModal', 'readerClose', 'readerTitle', 'readerText', 'readerMeta',
-      'watchWatched'
+      'watchWatched',
+      'updateBar', 'updateText', 'updateGo', 'updateLater', 'pasteUrl',
+      'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -229,6 +231,9 @@
       state.sections = Array.isArray(parsed && parsed.sections) ? parsed.sections.filter((f) => f && f.id && f.name) : [];
       state.trash = Array.isArray(parsed && parsed.trash) ? parsed.trash.filter((r) => r && r.entry && r.entry.id) : [];
       state.meta = parsed && parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
+      if (!localStorage.getItem(LS_KEY) && localStorage.getItem(LS_KEY_OLD)) {
+        state.meta.fromOldKey = state.meta.fromOldKey || new Date().toISOString();
+      }
       state.tombstones = Array.isArray(parsed && parsed.tombstones) ? parsed.tombstones.filter((t) => t && t.id) : [];
     } catch (e) { console.warn('load failed', e); }
   }
@@ -246,6 +251,7 @@
       scheduleIndexRebuild();
       return true;
     } catch (e) {
+      logError('save', 'localStorage quota: ' + ((e && e.name) || 'error'));
       toast('مقدرتش أحفظ في المتصفح — المساحة مليانة. صدّر نسخة احتياطية بسرعة.', 'bad', 8000);
       return false;
     }
@@ -638,10 +644,14 @@
     canvas.width = w; canvas.height = h;
     canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
-    return await new Promise((resolve) => {
-      if (canvas.toBlob) canvas.toBlob((b) => resolve(b), 'image/jpeg', POSTER_QUALITY);
-      else resolve(null);
+    const encode = (type) => new Promise((resolve) => {
+      if (!canvas.toBlob) { resolve(null); return; }
+      canvas.toBlob((b) => resolve(b), type, POSTER_QUALITY);
     });
+    // v95: WebP الأول (أخف بكتير من JPEG)، ولو المتصفح مش بيدعمه بنرجع لـJPEG
+    const webp = await encode('image/webp');
+    if (webp && /^image\/webp/.test(webp.type || '')) return webp;
+    return await encode('image/jpeg');
   }
 
   async function fetchPoster(imageUrl) {
@@ -4642,6 +4652,9 @@
   function openSettings() {
     if (!els.settingsModal) return;
     syncSettingsUI();
+    renderErrors();
+    renderVersionLine();
+    void refreshStorage();
     void renderSnapshots();
     els.settingsModal.hidden = false;
     document.body.classList.add('is-modal');
@@ -5748,6 +5761,238 @@
     if (info && typeof info.playbackRate === 'number' && info.playbackRate > 0) setRateChips(info.playbackRate);
   });
 
+  /* ===== v95: تحديث النسخة، سجل الأخطاء، المساحة، المشاركة، اللصق ===== */
+  const ERR_KEY = 'fra.errlog.v1';
+  const ERR_MAX = 20;
+
+  function errorLog() {
+    const raw = readJsonLS(ERR_KEY);
+    return Array.isArray(raw) ? raw.filter((r) => r && r.msg) : [];
+  }
+
+  function logError(kind, msg, extra) {
+    try {
+      const text = String(msg == null ? '' : msg).slice(0, 300);
+      if (!text) return errorLog();
+      const item = Object.assign({ at: new Date().toISOString(), kind: String(kind || 'app'), msg: text }, extra || {});
+      writeJsonLS(ERR_KEY, F.pushErrorLog(errorLog(), item, ERR_MAX));
+      if (els.setErrs) renderErrors();
+      return errorLog();
+    } catch (e) { return []; }
+  }
+
+  function clearErrors() {
+    writeJsonLS(ERR_KEY, []);
+    renderErrors();
+    renderVersionLine();
+    toast(L('اتمسح سجل الأخطاء.', 'Error log cleared.'), 'ok');
+  }
+
+  function renderErrors() {
+    if (!els.setErrs) return;
+    const list = errorLog();
+    els.setErrs.innerHTML = '';
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'err-row muted small';
+      li.textContent = L('مفيش أخطاء مسجلة.', 'No errors logged.');
+      els.setErrs.appendChild(li);
+      return;
+    }
+    list.slice(0, 8).forEach((row) => {
+      const li = document.createElement('li');
+      li.className = 'err-row';
+      const when = document.createElement('span');
+      when.className = 'err-when';
+      when.textContent = (row.at ? F.formatDate(row.at) : '') + (row.count > 1 ? ' ×' + row.count : '');
+      const what = document.createElement('span');
+      what.className = 'err-msg';
+      what.textContent = (row.kind ? row.kind + ': ' : '') + row.msg;
+      li.appendChild(when);
+      li.appendChild(what);
+      els.setErrs.appendChild(li);
+    });
+  }
+
+  function errorsText() {
+    return errorLog().map((r) => (r.at || '') + ' · ' + (r.kind || '') + ' · ' + r.msg + (r.count > 1 ? ' ×' + r.count : '')).join('\n');
+  }
+
+  function appVersion() {
+    const meta = document.querySelector('meta[name="app-version"]');
+    if (meta) {
+      const v = String(meta.getAttribute('content') || '').trim();
+      if (v) return v;
+    }
+    const src = Array.from(document.querySelectorAll('script[src]'))
+      .map((s) => s.getAttribute('src') || '')
+      .find((s) => /app\.js/.test(s));
+    const m = src && src.match(/[?&]v=(\d+)/);
+    return m ? m[1] : '';
+  }
+
+  function renderVersionLine() {
+    if (!els.setVersion) return;
+    const v = appVersion();
+    const m = state.meta || {};
+    const bits = [];
+    bits.push(v ? L('الإصدار v' + v, 'Version v' + v) : L('إصدار غير معروف', 'Version unknown'));
+    if (m.fromOldKey) bits.push(L('اترقّى من fra.v2 في ' + F.formatDate(m.fromOldKey), 'Upgraded from fra.v2 on ' + F.formatDate(m.fromOldKey)));
+    if (m.articlesMigratedAt) bits.push(L('ترحيل المقالات: ' + F.formatDate(m.articlesMigratedAt), 'Articles migrated: ' + F.formatDate(m.articlesMigratedAt)));
+    bits.push(L(errorLog().length + ' خطأ مسجل', errorLog().length + ' errors logged'));
+    els.setVersion.textContent = bits.join(' · ');
+  }
+
+  async function storeBytes(store) {
+    const all = await idb.all(store);
+    let bytes = 0;
+    all.forEach((v) => { try { bytes += JSON.stringify(v).length; } catch (e) { /* تجاهل */ } });
+    return { count: all.size, bytes: bytes };
+  }
+
+  async function storageReport() {
+    const out = { usage: 0, quota: 0, percent: 0, available: false, thumbs: 0, thumbBytes: 0, articles: 0, articleBytes: 0, transcripts: 0, transcriptBytes: 0, snaps: 0, snapBytes: 0 };
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        out.usage = Number(est && est.usage) || 0;
+        out.quota = Number(est && est.quota) || 0;
+        out.percent = F.storagePercent(out.usage, out.quota);
+        out.available = out.quota > 0;
+      }
+    } catch (e) { logError('storage', 'estimate failed'); }
+    const t = thumbStats();
+    out.thumbs = t.count;
+    out.thumbBytes = t.bytes;
+    const arts = await storeBytes(ART_STORE);
+    out.articles = arts.count; out.articleBytes = arts.bytes;
+    const trs = await storeBytes(TR_STORE);
+    out.transcripts = trs.count; out.transcriptBytes = trs.bytes;
+    const sn = await storeBytes(SNAP_STORE);
+    out.snaps = sn.count; out.snapBytes = sn.bytes;
+    return out;
+  }
+
+  function renderStorage(rep) {
+    const r = rep || {};
+    if (els.setSpaceFill) els.setSpaceFill.style.width = Math.max(1, Math.min(100, r.percent || 0)) + '%';
+    if (!els.setSpaceText) return;
+    const bits = [];
+    if (r.available) bits.push(L('مستخدم ' + F.formatBytes(r.usage) + ' من ' + F.formatBytes(r.quota) + ' (' + r.percent + '%)', 'Using ' + F.formatBytes(r.usage) + ' of ' + F.formatBytes(r.quota) + ' (' + r.percent + '%)'));
+    else bits.push(L('المتصفح مش بيقول المساحة المتاحة.', 'The browser does not report available space.'));
+    bits.push(L('مصغرات: ' + r.thumbs + ' (' + F.formatBytes(r.thumbBytes) + ')', 'Thumbnails: ' + r.thumbs + ' (' + F.formatBytes(r.thumbBytes) + ')'));
+    bits.push(L('مقالات: ' + r.articles + ' (' + F.formatBytes(r.articleBytes) + ')', 'Articles: ' + r.articles + ' (' + F.formatBytes(r.articleBytes) + ')'));
+    bits.push(L('ترجمات: ' + r.transcripts + ' (' + F.formatBytes(r.transcriptBytes) + ')', 'Transcripts: ' + r.transcripts + ' (' + F.formatBytes(r.transcriptBytes) + ')'));
+    bits.push(L('نسخ محلية: ' + r.snaps + ' (' + F.formatBytes(r.snapBytes) + ')', 'Snapshots: ' + r.snaps + ' (' + F.formatBytes(r.snapBytes) + ')'));
+    els.setSpaceText.textContent = bits.join(' · ');
+  }
+
+  async function refreshStorage() {
+    const rep = await storageReport();
+    renderStorage(rep);
+    return rep;
+  }
+
+  /* شريط «نسخة جديدة متاحة» */
+  let swReg = null;
+  let pendingWorker = null;
+  let swReloading = false;
+
+  function showUpdate(worker) {
+    pendingWorker = worker || null;
+    if (els.updateBar) els.updateBar.hidden = false;
+  }
+
+  function hideUpdate() {
+    if (els.updateBar) els.updateBar.hidden = true;
+  }
+
+  function applyUpdate() {
+    const w = pendingWorker || (swReg && swReg.waiting);
+    if (w && w.postMessage) {
+      try { w.postMessage('skip-waiting'); } catch (e) { logError('sw', 'skip-waiting failed'); }
+    }
+    setTimeout(() => { try { location.reload(); } catch (e) { /* تجاهل */ } }, 500);
+  }
+
+  function watchSw(reg) {
+    if (!reg) return;
+    if (reg.waiting && navigator.serviceWorker && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+    if (typeof reg.addEventListener !== 'function') return;
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      if (!w || typeof w.addEventListener !== 'function') return;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker && navigator.serviceWorker.controller) showUpdate(w);
+      });
+    });
+  }
+
+  /* Share Target: من شير شيت الموبايل للتطبيق */
+  function handleShare(search) {
+    const p = F.shareTargetParams(search);
+    if (!p.ok) return false;
+    navigateTo('#/add');
+    if (els.url) {
+      els.url.value = p.url;
+      els.url.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (els.title && p.title && !els.title.value) els.title.value = p.title.slice(0, 160);
+    if (els.comment && p.text && !els.comment.value && p.text !== p.url) els.comment.value = p.text.slice(0, 500);
+    try { history.replaceState(null, '', location.pathname + '#/add'); } catch (e) { /* تجاهل */ }
+    toast(L('الرابط جاهز — اكتب تعليقك واحفظ.', 'Link ready — add your note and save.'), 'ok');
+    return true;
+  }
+
+  async function pasteFromClipboard() {
+    const clip = navigator.clipboard;
+    if (!clip || !clip.readText) {
+      toast(L('المتصفح مش بيسمح باللصق من الزرار ده. الصق يدوي في الخانة.', 'This browser does not allow paste from a button. Paste manually.'), 'warn', 6000);
+      return false;
+    }
+    let text = '';
+    try { text = await clip.readText(); }
+    catch (e) {
+      logError('clipboard', 'read denied');
+      toast(L('مقدرتش أقرا الحافظة — اسمح باللصق أو الصق يدوي.', 'Could not read the clipboard — allow paste or paste manually.'), 'warn', 6000);
+      return false;
+    }
+    const p = F.shareTargetParams('?text=' + encodeURIComponent(text || ''));
+    const url = p.ok ? p.url : String(text || '').trim();
+    if (!url) {
+      toast(L('الحافظة فاضية.', 'The clipboard is empty.'), 'warn');
+      return false;
+    }
+    if (els.url) {
+      els.url.value = url;
+      els.url.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    toast(L('اتلصق الرابط.', 'Link pasted.'), 'ok');
+    return true;
+  }
+
+  function bindV95() {
+    if (els.pasteUrl) els.pasteUrl.addEventListener('click', () => { void pasteFromClipboard(); });
+    if (els.updateGo) els.updateGo.addEventListener('click', applyUpdate);
+    if (els.updateLater) els.updateLater.addEventListener('click', hideUpdate);
+    if (els.setSpaceRefresh) els.setSpaceRefresh.addEventListener('click', () => { void refreshStorage(); });
+    if (els.setErrCopy) els.setErrCopy.addEventListener('click', async () => {
+      const txt = errorsText();
+      if (!txt) { toast(L('السجل فاضي.', 'The log is empty.'), 'warn'); return; }
+      const ok = await copyText(txt);
+      toast(ok ? L('اتنسخ السجل.', 'Log copied.') : L('مقدرتش أنسخ.', 'Could not copy.'), ok ? 'ok' : 'bad');
+    });
+    if (els.setErrClear) els.setErrClear.addEventListener('click', clearErrors);
+    window.addEventListener('error', (ev) => { logError('js', (ev && ev.message) || 'script error'); });
+    window.addEventListener('unhandledrejection', (ev) => {
+      const r = ev && ev.reason;
+      logError('promise', (r && (r.message || String(r))) || 'unhandled rejection');
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && swReg && typeof swReg.update === 'function') swReg.update().catch(() => {});
+    });
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -5788,6 +6033,7 @@
     saveThumbIndex();
     bind();
     bindV84();
+    bindV95();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -5797,6 +6043,7 @@
     updateBackupBar();
     if (window.FRA_PWA) window.FRA_PWA.init();
     routeNow();
+    handleShare(location.search);
   }
 
   /* ===== PWA: مانيفست بلغة الواجهة + زرار التثبيت + وضع standalone ===== */
@@ -5871,8 +6118,15 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        swReg = reg;
+        watchSw(reg);
         reg.update().catch(() => {});
       }).catch(() => { /* مش مشكلة لو مش متاح */ });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloading) return;
+      swReloading = true;
+      try { location.reload(); } catch (e) { /* تجاهل */ }
     });
   }
 
@@ -5931,6 +6185,18 @@
     updateBackupBar: updateBackupBar,
     renderTrash: renderTrash,
     settings: { open: openSettings, close: closeSettings, sync: syncSettingsUI },
+    logError: logError,
+    errorLog: errorLog,
+    errorsText: errorsText,
+    clearErrors: clearErrors,
+    storageReport: storageReport,
+    refreshStorage: refreshStorage,
+    handleShare: handleShare,
+    pasteFromClipboard: pasteFromClipboard,
+    showUpdate: showUpdate,
+    applyUpdate: applyUpdate,
+    setSwReg: (reg) => { swReg = reg; },
+    appVersion: appVersion,
     cloud: { cfg: cloudCfg, set: setCloudCfg },
     PWA: PWA,
     els: els,

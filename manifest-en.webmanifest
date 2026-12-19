@@ -7,6 +7,12 @@
   "dir": "ltr",
   "start_url": "./?src=pwa",
   "scope": "./",
+  "share_target": {
+    "action": "./?src=share",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",

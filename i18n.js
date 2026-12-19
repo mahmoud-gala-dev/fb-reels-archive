@@ -618,6 +618,21 @@
     [/^(\d+)\s+موارد?$/, function (m) { return m[1] + ' resources'; }]
   );
 
+  /* v95: شريط التحديث، المساحة، سجل الأخطاء، زرار اللصق */
+  Object.assign(DICT, {
+    'فيه نسخة جديدة من التطبيق جاهزة.': 'A new version of the app is ready.',
+    'حدّث دلوقتي': 'Update now',
+    'بعدين': 'Later',
+    'لصق': 'Paste',
+    'الصق من الحافظة': 'Paste from clipboard',
+    'المساحة': 'Storage',
+    'المتصفح بيدي التطبيق مساحة محدودة. الرقم ده بيقولك هتفضل مساحة قد إيه قبل ما الحفظ يفشل.': 'The browser gives the app a limited amount of space. This tells you how much is left before saving fails.',
+    'اقيس المساحة': 'Measure storage',
+    'الإصدار والأخطاء': 'Version and errors',
+    'انسخ السجل': 'Copy log',
+    'امسح السجل': 'Clear log'
+  });
+
   window.FRA_I18N = {
     t: tr,
     localize: localize,

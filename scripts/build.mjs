@@ -164,7 +164,9 @@ self.addEventListener('message', (event) => {
 
 const indexPath = join(ROOT, 'index.html');
 const indexSrc = readFileSync(indexPath, 'utf8');
-const nextIndex = indexSrc.replace(/\?v=\d+/g, '?v=' + VERSION);
+const nextIndex = indexSrc
+  .replace(/\?v=\d+/g, '?v=' + VERSION)
+  .replace(/(<meta name="app-version" content=")\d+(")/, '$1' + VERSION + '$2');
 
 const swPath = join(ROOT, 'sw.js');
 let currentSw = '';

@@ -2414,3 +2414,42 @@ html.is-offline::after {
   text-align: start; padding: 3px 0; cursor: pointer;
 }
 .topic-item:hover { color: var(--accent-2); }
+
+/* ===== v95: شريط التحديث، المساحة، سجل الأخطاء، زرار اللصق ===== */
+.url-row { display: flex; gap: 8px; align-items: center; }
+.url-row input { flex: 1 1 auto; min-width: 0; }
+.url-row .btn { flex: 0 0 auto; }
+
+.update-bar {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: 12px;
+  z-index: 90;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--card-2);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 14px;
+}
+.update-bar[hidden] { display: none; }
+
+.space-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.space-bar i { display: block; height: 100%; width: 1%; background: var(--accent); transition: width .3s ease; }
+
+.err-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; max-height: 170px; overflow: auto; }
+.err-row { display: flex; gap: 8px; font-size: 12px; align-items: baseline; }
+.err-when { color: var(--muted); white-space: nowrap; }
+.err-msg { word-break: break-word; }

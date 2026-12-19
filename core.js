@@ -1906,8 +1906,67 @@
     };
   }
 
+  /* ===== v95: أدوات الإصدار والمساحة وسجل الأخطاء والمشاركة ===== */
+  function formatBytes(n) {
+    const v = Math.max(0, Number(n) || 0);
+    if (v < 1024) return Math.round(v) + ' B';
+    const kb = v / 1024;
+    if (kb < 1024) return (kb < 10 ? kb.toFixed(1) : String(Math.round(kb))) + ' KB';
+    const mb = kb / 1024;
+    if (mb < 1024) return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + ' MB';
+    return (mb / 1024).toFixed(1) + ' GB';
+  }
+
+  /** نسبة المستخدم من المساحة، مقصوصة بين 0 و100 */
+  function storagePercent(usage, quota) {
+    const q = Number(quota) || 0;
+    const u = Number(usage) || 0;
+    if (q <= 0) return 0;
+    const pct = (u / q) * 100;
+    if (!Number.isFinite(pct) || pct <= 0) return 0;
+    return Math.min(100, Math.round(pct * 10) / 10);
+  }
+
+  /** سجل أخطاء صغير: الأحدث الأول، سقف، ونفس الخطأ المتكرر بيتجمّع بعدّاد */
+  function pushErrorLog(list, item, max) {
+    const cap = Number.isFinite(max) && max > 0 ? Math.floor(max) : 20;
+    const rows = (Array.isArray(list) ? list : []).filter((r) => r && r.msg).slice(0, cap);
+    if (!item || !item.msg) return rows;
+    const sig = String(item.kind || '') + '|' + String(item.msg).slice(0, 200);
+    const prev = rows[0];
+    if (prev && (String(prev.kind || '') + '|' + String(prev.msg).slice(0, 200)) === sig) {
+      const merged = Object.assign({}, prev, { at: item.at || prev.at, count: (prev.count || 1) + 1 });
+      return [merged].concat(rows.slice(1)).slice(0, cap);
+    }
+    return [Object.assign({ count: 1 }, item)].concat(rows).slice(0, cap);
+  }
+
+  /** بارامترات Share Target: بناخد الرابط من url أو من أول رابط جوه text */
+  function shareTargetParams(search) {
+    const out = { ok: false, url: '', title: '', text: '', kind: 'none' };
+    const q = String(search == null ? '' : search).replace(/^\?/, '').trim();
+    if (!q) return out;
+    let params = null;
+    try { params = new URLSearchParams(q); } catch (e) { return out; }
+    const text = String(params.get('text') || '').trim();
+    const title = String(params.get('title') || '').trim();
+    let raw = String(params.get('url') || '').trim();
+    if (!raw && text) {
+      const found = extractUrls(text);
+      raw = found.length ? String(found[0].url || '') : '';
+    }
+    if (!raw) return out;
+    const info = normalizeUrl(raw);
+    if (!info.ok) return out;
+    return { ok: true, url: info.url, title: title, text: text, kind: info.kind || 'link' };
+  }
+
   return {
     normalizeUrl,
+    formatBytes,
+    storagePercent,
+    pushErrorLog,
+    shareTargetParams,
     deriveTitle,
     embedUrl,
     ytThumb,

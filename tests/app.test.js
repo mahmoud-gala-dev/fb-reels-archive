@@ -370,3 +370,76 @@ test('المزامنة: علامة الحذف بتتسجل والدمج بيمس
   assert.equal(merged.entries.some((e) => e.id === 'd1'), false);
   assert.equal(merged.entries.some((e) => e.id === 'd2'), true);
 });
+
+/* ===== v95: اللصق، المشاركة، سجل الأخطاء، المساحة، شريط التحديث ===== */
+test('زرار اللصق: بياخد أول رابط من الحافظة ويحطه في الخانة', async () => {
+  const { window: w, doc } = await bootApp();
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: { readText: async () => 'شوف ده https://www.facebook.com/reel/555666777?fbclid=xyz' }
+  });
+  doc.getElementById('pasteUrl').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(doc.getElementById('url').value, 'https://www.facebook.com/reel/555666777');
+});
+
+test('زرار اللصق: لو المتصفح رافض، مفيش كراش والخانة بتفضل زي ما هي', async () => {
+  const { app, window: w, doc } = await bootApp();
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: { readText: async () => { throw new Error('denied'); } }
+  });
+  doc.getElementById('pasteUrl').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(doc.getElementById('url').value, '');
+  assert.ok(app.errorLog().some((r) => r.kind === 'clipboard'));
+});
+
+test('Share Target: بارامترات المشاركة بتفتح شاشة الإضافة بالرابط', async () => {
+  const { app, doc } = await bootApp();
+  const ok = app.handleShare('?src=share&url=' + encodeURIComponent('https://www.facebook.com/reel/424242') + '&title=' + encodeURIComponent('ريل من الموبايل'));
+  assert.equal(ok, true);
+  assert.equal(doc.getElementById('url').value, 'https://www.facebook.com/reel/424242');
+  assert.equal(doc.getElementById('title').value, 'ريل من الموبايل');
+  assert.equal(app.handleShare('?src=share'), false);
+});
+
+test('سجل الأخطاء: بيتسجل ويتجمّع ويظهر في الإعدادات', async () => {
+  const { app, doc } = await bootApp();
+  app.logError('js', 'boom');
+  app.logError('js', 'boom');
+  const log = app.errorLog();
+  assert.equal(log.length, 1);
+  assert.equal(log[0].count, 2);
+  app.settings.open();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(doc.getElementById('setErrs').textContent, /boom/);
+  assert.match(doc.getElementById('setVersion').textContent, /v\d+/);
+  app.clearErrors();
+  assert.equal(app.errorLog().length, 0);
+});
+
+test('تقرير المساحة: بيرجع أرقام وبيعرضها في الإعدادات', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 's1' })], prefs: {} } });
+  const rep = await app.storageReport();
+  assert.equal(typeof rep.thumbs, 'number');
+  assert.equal(typeof rep.articles, 'number');
+  assert.equal(typeof rep.transcripts, 'number');
+  assert.ok(rep.percent >= 0 && rep.percent <= 100);
+  await app.refreshStorage();
+  assert.match(doc.getElementById('setSpaceText').textContent, /مصغرات/);
+});
+
+test('شريط التحديث: بيظهر ويبعت skip-waiting للـworker', async () => {
+  const { app, doc } = await bootApp();
+  const sent = [];
+  const worker = { postMessage: (m) => sent.push(m) };
+  app.setSwReg({ waiting: worker, update: async () => {} });
+  app.showUpdate(worker);
+  assert.equal(doc.getElementById('updateBar').hidden, false);
+  doc.getElementById('updateLater').click();
+  assert.equal(doc.getElementById('updateBar').hidden, true);
+  app.showUpdate(worker);
+  doc.getElementById('updateGo').click();
+  assert.deepEqual(sent, ['skip-waiting']);
+});
