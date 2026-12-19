@@ -954,16 +954,28 @@
     els.railTags.innerHTML = '';
     const pinned = tags.filter((t) => t.pinned);
     const rest = tags.filter((t) => !t.pinned);
-    const addGroup = (title, list, countLabel) => {
-      const head = document.createElement('p');
-      head.className = 'rail-grp-title';
-      head.innerHTML = '<span>' + esc(title) + '</span>' + (countLabel ? '<span class="count">' + countLabel + '</span>' : '');
-      els.railTags.appendChild(head);
+    const addGroup = (title, list, countLabel, secKey) => {
+      const sec = document.createElement('section');
+      sec.className = 'rail-sec';
+      sec.dataset.sec = secKey;
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'rail-sec-head rail-grp-head';
+      head.dataset.secToggle = secKey;
+      head.setAttribute('aria-expanded', 'true');
+      head.innerHTML = '<span class="rail-sec-label">' + esc(title) + '</span>' +
+        (countLabel ? '<span class="count">' + countLabel + '</span>' : '') +
+        '<svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+      sec.appendChild(head);
+      const body = document.createElement('div');
+      body.className = 'rail-sec-body';
+      sec.appendChild(body);
+      els.railTags.appendChild(sec);
       if (!list.length) {
         const empty = document.createElement('p');
         empty.className = 'rail-empty';
         empty.textContent = q ? 'مفيش تاج بالاسم ده' : 'مفيش تاجات هنا';
-        els.railTags.appendChild(empty);
+        body.appendChild(empty);
         return;
       }
       list.forEach((t) => {
@@ -978,11 +990,11 @@
           (t.pinned ? '<span class="kbd-hint">مثبّت</span>' : '') +
           '<span class="count">' + t.count + '</span>';
         b.addEventListener('click', () => toggleTag(t.tag));
-        els.railTags.appendChild(b);
+        body.appendChild(b);
       });
     };
-    if (pinned.length) addGroup('مثبّتة', pinned);
-    addGroup('كل التاجات', rest, q ? tags.length + ' نتيجة' : all.length);
+    if (pinned.length) addGroup('مثبّتة', pinned, '', 'tagsPinned');
+    addGroup('كل التاجات', rest, q ? tags.length + ' نتيجة' : all.length, 'tagsAll');
 
     // الإحصائيات
     els.railStats.innerHTML = '';
@@ -3218,14 +3230,16 @@
       navigateTo('#/');
     });
 
-    $$('.rail-sec-head[data-sec-toggle]').forEach((head) => {
-      head.addEventListener('click', () => {
-        const name = head.dataset.secToggle;
-        state.prefs.sidebar = Object.assign({}, state.prefs.sidebar || {});
-        state.prefs.sidebar[name] = !sidebarOpen(name);
-        save();
-        applySidebarSections();
-      });
+    // فتح/قفل أقسام الشريط الجانبي — مستمع واحد مفوّض يشتغل مع الأقسام المبنية من JS كمان
+    els.rail.addEventListener('click', (ev) => {
+      const head = ev.target.closest('[data-sec-toggle]');
+      if (!head || !els.rail.contains(head)) return;
+      ev.preventDefault();
+      const name = head.dataset.secToggle;
+      state.prefs.sidebar = Object.assign({}, state.prefs.sidebar || {});
+      state.prefs.sidebar[name] = !sidebarOpen(name);
+      save();
+      applySidebarSections();
     });
 
     els.tagManageBtn.addEventListener('click', () => { openTagManager(); });
