@@ -18,9 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=73">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=73">
-<link rel="stylesheet" href="styles.css?v=73">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=76">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=76">
+<link rel="stylesheet" href="styles.css?v=76">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -587,21 +587,15 @@
           <section class="comments" aria-labelledby="commentsTitle">
             <header class="cmt-header">
               <h3 id="commentsTitle">التعليقات</h3>
-              <span class="cmt-count-pill" id="commentCount"></span>
+              <div class="cmt-head-tools">
+                <span class="cmt-count-pill" id="commentCount"></span>
+                <button type="button" id="commentAdd" class="cmt-add" aria-label="اكتب تعليق" title="اكتب تعليق">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20l4.5-1.2 9.4-9.4a2.1 2.1 0 0 0-3-3L5.5 15.8z"/><path d="M13.5 7.2l3.3 3.3"/></svg>
+                </button>
+              </div>
+              <style>/* الزرار يبقى جنب العنوان مش في الآخر */</style>
             </header>
             <ul id="commentList" class="comment-list"></ul>
-            <form id="commentForm" class="comment-form">
-              <div class="cmt-me" id="commentMe" aria-hidden="true"></div>
-              <div class="cmt-inputs">
-                <label for="commentInput" class="sr-only">تعليق جديد</label>
-                <input id="commentInput" type="text" placeholder="اكتب تعليق… (Enter للإضافة)" autocomplete="off">
-                <div class="cmt-row">
-                  <label for="commentAuthor" class="sr-only">اسمك</label>
-                  <input id="commentAuthor" type="text" placeholder="اسمك" autocomplete="off" maxlength="40">
-                  <button type="submit" class="btn primary small">ضيف</button>
-                </div>
-              </div>
-            </form>
           </section>
           <section class="art-card" id="artCard" aria-labelledby="artCardTitleLbl">
             <div class="art-card-empty" id="artCardEmpty">
@@ -798,12 +792,12 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="vendor/sweetalert2.all.min.js?v=73"></script>
-<script src="core.js?v=73"></script>
-<script src="vendor/flatpickr.min.js?v=73"></script>
-<script src="vendor/flatpickr.ar.js?v=73"></script>
-<script src="vendor/tom-select.min.js?v=73"></script>
-<script src="i18n.js?v=73"></script>
-<script src="app.js?v=73"></script>
+<script src="vendor/sweetalert2.all.min.js?v=76"></script>
+<script src="core.js?v=76"></script>
+<script src="vendor/flatpickr.min.js?v=76"></script>
+<script src="vendor/flatpickr.ar.js?v=76"></script>
+<script src="vendor/tom-select.min.js?v=76"></script>
+<script src="i18n.js?v=76"></script>
+<script src="app.js?v=76"></script>
 </body>
 </html>
