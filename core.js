@@ -367,6 +367,8 @@
     const raw = String(hash == null ? '' : hash).replace(/^#/, '');
     const m = raw.match(/^\/watch\/([A-Za-z0-9_-]+)/);
     if (m) return { view: 'watch', id: m[1] };
+    const am = raw.match(/^\/article\/([A-Za-z0-9_-]+)(\/edit)?/);
+    if (am) return { view: 'article', id: am[1], edit: !!am[2] };
     if (/^\/add(\?|$)/.test(raw)) {
       const q = raw.split('?')[1] || '';
       return { view: 'add', id: '', q: q };
