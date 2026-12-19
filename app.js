@@ -1738,7 +1738,7 @@
 
     // التعليقات
     const comments = (entry.comments || []).slice().sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
-    els.commentCount.textContent = comments.length ? (comments.length === 1 ? 'تعليق واحد' : comments.length + ' تعليقات') : 'لسه فاضي';
+    els.commentCount.textContent = comments.length ? (comments.length === 1 ? L('تعليق واحد', '1 comment') : L(comments.length + ' تعليقات', comments.length + ' comments')) : L('لسه فاضي', 'Empty');
     els.commentList.innerHTML = '';
     if (!comments.length) {
       const empty = document.createElement('li');
