@@ -717,3 +717,17 @@ test('zipStore: ملف ZIP صالح فيه كل الملفات', () => {
   assert.equal(end[10], 2);
   assert.equal(end[8], 2);
 });
+
+/* ===== v87: تشفير النسخة السحابية ===== */
+test('encryptJson/decryptJson: بترجع النص، وكلمة السر الغلط بترفض', async () => {
+  const text = JSON.stringify({ entries: [{ id: '1', title: 'ريل' }] });
+  const env = await F.encryptJson(text, 'كلمة سر قوية');
+  assert.equal(env.encrypted, true);
+  assert.ok(env.salt && env.iv && env.data);
+  assert.equal(env.data.indexOf('ريل') === -1, true, 'النص مش ظاهر في المظروف');
+  assert.equal(await F.decryptJson(env, 'كلمة سر قوية'), text);
+  await assert.rejects(() => F.decryptJson(env, 'غلط'));
+  // مظروفين لنفس النص مختلفين (salt/iv عشوائيين)
+  const env2 = await F.encryptJson(text, 'كلمة سر قوية');
+  assert.notEqual(env.data, env2.data);
+});

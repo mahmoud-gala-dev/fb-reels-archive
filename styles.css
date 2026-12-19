@@ -2350,3 +2350,37 @@ body.is-modal { overflow: hidden; }
   padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); resize: vertical;
 }
+
+/* v87: شريط التنقل السفلي (موبايل بس) */
+.bottom-nav { display: none; }
+@media (max-width: 860px) {
+  .bottom-nav {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 55;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: color-mix(in srgb, var(--bg) 92%, #000);
+    border-top: 1px solid var(--line);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    backdrop-filter: blur(8px);
+  }
+  .bn-item {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    border: 0; background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 10px; padding: 6px 2px; border-radius: 10px; cursor: pointer;
+  }
+  .bn-item .bn-ico { font-size: 16px; line-height: 1; }
+  .bn-item.is-active { color: var(--accent-2); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .bn-add .bn-ico {
+    width: 30px; height: 30px; border-radius: 99px; display: grid; place-items: center;
+    background: var(--accent); color: #fff; font-size: 18px; margin-top: -8px;
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 80%, transparent);
+  }
+  /* بنسيب مساحة تحت عشان الشريط ما يغطيش المحتوى */
+  body { padding-bottom: 64px; }
+  .fab { display: none; }
+}
+html.is-offline::after {
+  content: 'أوفلاين — الإضافة شغالة';
+  position: fixed; top: 0; inset-inline: 0; z-index: 70;
+  text-align: center; font-size: 11px; padding: 3px 0;
+  background: color-mix(in srgb, var(--danger, #ef4444) 85%, #000); color: #fff;
+}

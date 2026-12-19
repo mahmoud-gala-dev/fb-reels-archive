@@ -285,3 +285,33 @@ test('نسخ المقالة: بتتحفظ نسخة عند الحفظ وتنست�
   const after = app.state().entries[0];
   assert.ok(after.article.markdown === 'نص تاني' || after.article.markdown === 'نص أول');
 });
+
+test('شريط التنقل السفلي موجود وبينقل بين الشاشات', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'n1' })], prefs: {} } });
+  const nav = doc.getElementById('bottomNav');
+  assert.ok(nav);
+  const items = nav.querySelectorAll('[data-bn]');
+  assert.equal(items.length, 5);
+  nav.querySelector('[data-bn="review"]').click();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().view, 'review');
+  assert.equal(nav.querySelector('[data-bn="review"]').classList.contains('is-active'), true);
+  nav.querySelector('[data-bn="trash"]').click();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().view, 'trash');
+});
+
+test('الإضافة أوفلاين: الريل بيتحفظ ومعلّم إن بياناته ناقصة، وflush بيجيبها', async () => {
+  const { app, window } = await bootApp();
+  const onlineBefore = window.navigator.onLine;
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false });
+  const made = app.addEntry('https://www.facebook.com/reel/909090');
+  assert.ok(made);
+  assert.equal(made.enrichPending, true);
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => onlineBefore });
+  // fetch لسه مقفول في الاختبار، فالتجربة بتتأكد إن الطابور بيتفضى ويحاول
+  const n = await app.flushPendingEnrich();
+  assert.equal(n, 1);
+  const after = app.state().entries.find((e) => e.id === made.id);
+  assert.equal(!!after.enrichPending, false);
+});

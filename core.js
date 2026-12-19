@@ -1425,6 +1425,83 @@
     return { count: list.length, words: words, topTags: top, watched: list.filter((e) => e.watched).length };
   }
 
+  /* ===== v87: تشفير النسخة السحابية (WebCrypto) ===== */
+  const CRYPTO_ITER = 120000;
+
+  function b64(bytes) {
+    let out = '';
+    const arr = new Uint8Array(bytes);
+    for (let i = 0; i < arr.length; i += 1) out += String.fromCharCode(arr[i]);
+    if (typeof btoa === 'function') return btoa(out);
+    return Buffer.from(arr).toString('base64');
+  }
+
+  function unb64(str) {
+    const raw = String(str || '');
+    let bin = '';
+    if (typeof atob === 'function') bin = atob(raw);
+    else bin = Buffer.from(raw, 'base64').toString('binary');
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function cryptoApi() {
+    const c = (typeof globalThis !== 'undefined' && globalThis.crypto) || null;
+    return c && c.subtle ? c : null;
+  }
+
+  async function deriveKey(passphrase, salt, usage) {
+    const c = cryptoApi();
+    if (!c) throw new Error('مفيش WebCrypto في المتصفح ده');
+    const base = await c.subtle.importKey('raw', utf8(String(passphrase)), 'PBKDF2', false, ['deriveKey']);
+    return await c.subtle.deriveKey(
+      { name: 'PBKDF2', salt: salt, iterations: CRYPTO_ITER, hash: 'SHA-256' },
+      base,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      [usage]
+    );
+  }
+
+  /** يشفر نص JSON بكلمة سر → مظروف جاهز للرفع */
+  async function encryptJson(text, passphrase) {
+    const c = cryptoApi();
+    if (!c) throw new Error('مفيش WebCrypto');
+    if (!String(passphrase || '').length) throw new Error('محتاج كلمة سر');
+    const salt = c.getRandomValues(new Uint8Array(16));
+    const iv = c.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(passphrase, salt, 'encrypt');
+    const data = await c.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, utf8(text));
+    return {
+      app: 'fb-reels-archive',
+      encrypted: true,
+      v: 1,
+      iter: CRYPTO_ITER,
+      salt: b64(salt),
+      iv: b64(iv),
+      data: b64(data)
+    };
+  }
+
+  /** يفك المظروف المشفر ويرجّع النص */
+  async function decryptJson(envelope, passphrase) {
+    const c = cryptoApi();
+    if (!c) throw new Error('مفيش WebCrypto');
+    if (!envelope || !envelope.encrypted) throw new Error('الملف مش مشفر');
+    const salt = unb64(envelope.salt);
+    const iv = unb64(envelope.iv);
+    const key = await deriveKey(passphrase, salt, 'decrypt');
+    let plain;
+    try {
+      plain = await c.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, unb64(envelope.data));
+    } catch (e) {
+      throw new Error('كلمة السر غلط');
+    }
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(plain);
+    return Buffer.from(new Uint8Array(plain)).toString('utf8');
+  }
+
   /* ===== v86: نسخ محلية دوّارة ===== */
   const AUTO_SNAPSHOT_KEEP = 5;
   const AUTO_SNAPSHOT_HOURS = 24;
@@ -1600,6 +1677,8 @@
     integrityReport,
     daysAgoIso,
     reviewQueue,
-    weekDigest
+    weekDigest,
+    encryptJson,
+    decryptJson
   };
 });

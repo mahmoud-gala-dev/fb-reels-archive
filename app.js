@@ -75,7 +75,7 @@
       'impFb', 'impBm', 'impOut',
       'viewReview', 'reviewList', 'reviewNote', 'reviewDigest', 'reviewBack',
       'viewArticles', 'articlesList', 'articlesNote', 'articlesBack', 'articlesBundle',
-      'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
+      'bottomNav', 'setGistPass', 'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
       'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
@@ -693,10 +693,38 @@
       save();
     } catch (e) {
       entry.enrichError = String((e && e.message) || e);
+      // أوفلاين: بنعلّمه عشان يتجاب تاني أول ما النت يرجع (v87)
+      if (!navigator.onLine) entry.enrichPending = true;
     } finally {
       busy.delete(id);
       refreshCurrentView();
     }
+  }
+
+  /** الريلز اللي اتضافت أوفلاين: بنجيب بياناتها أول ما النت يرجع */
+  async function flushPendingEnrich() {
+    const pending = state.entries.filter((e) => e && e.enrichPending);
+    if (!pending.length || !navigator.onLine) return 0;
+    let done = 0;
+    for (const e of pending) {
+      delete e.enrichPending;
+      await enrich(e.id);
+      done += 1;
+    }
+    save();
+    refreshCurrentView();
+    if (done) toast(L('النت رجع — اتجابت بيانات ' + done + ' ريل.', 'Back online — metadata fetched for ' + done + ' reels.'), 'ok', 4500);
+    return done;
+  }
+
+  function bindOffline() {
+    window.addEventListener('online', () => { void flushPendingEnrich(); });
+    if (!navigator.onLine) document.documentElement.classList.add('is-offline');
+    window.addEventListener('offline', () => {
+      document.documentElement.classList.add('is-offline');
+      toast(L('مفيش نت — الإضافة شغالة، والعنوان والمصغرة هيتجيبوا أول ما يرجع.', 'Offline — adding still works; titles and thumbnails will fill in when you are back.'), 'warn', 6000);
+    });
+    window.addEventListener('online', () => document.documentElement.classList.remove('is-offline'));
   }
 
   async function fetchMissingPosters() {
@@ -766,7 +794,18 @@
     else renderGrid();
     renderSidebar();
     renderStats();
+    syncBottomNav();
     window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function syncBottomNav() {
+    if (!els.bottomNav) return;
+    const cur = route.view === 'grid' ? 'grid' : route.view;
+    $$('#bottomNav [data-bn]').forEach((b) => {
+      const on = b.dataset.bn === cur || (cur === 'watch' && b.dataset.bn === 'grid') || (cur === 'articles' && b.dataset.bn === 'review');
+      b.classList.toggle('is-active', !!on);
+      b.setAttribute('aria-current', on ? 'page' : 'false');
+    });
   }
 
   function refreshCurrentView() {
@@ -1693,6 +1732,7 @@
     const entry = F.makeEntry({ url: info.url, title: o.title || '', comment: o.comment || '', tags: o.tags || [] });
     if (!entry) return null;
     entry.comments = o.comment ? [{ id: F.uid(), text: String(o.comment).trim(), createdAt: entry.createdAt }] : [];
+    if (!navigator.onLine) entry.enrichPending = true; // v87: بيتجاب أول ما النت يرجع
     state.entries.unshift(entry);
     return entry;
   }
@@ -3968,7 +4008,12 @@
     const cfg = cloudCfg();
     try {
       const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
-      const content = JSON.stringify(payload);
+      const pass = els.setGistPass ? els.setGistPass.value : '';
+      let content = JSON.stringify(payload);
+      if (pass) {
+        const envelope = await F.encryptJson(content, pass);
+        content = JSON.stringify(envelope);
+      }
       const body = JSON.stringify({
         description: 'أرشيف ريلز — ' + todayStamp(),
         public: false,
@@ -4016,7 +4061,13 @@
       if (file.truncated && file.raw_url) {
         content = await (await fetchWithTimeout(file.raw_url, { headers: ghHeaders(token) }, 30000)).text();
       }
-      const parsed = F.readBackup(JSON.parse(content));
+      let rawJson = JSON.parse(content);
+      if (rawJson && rawJson.encrypted) {
+        const pass = els.setGistPass ? els.setGistPass.value : '';
+        if (!pass) throw new Error(L('النسخة دي مشفرة — اكتب كلمة السر الأول.', 'This backup is encrypted — type the passphrase first.'));
+        rawJson = JSON.parse(await F.decryptJson(rawJson, pass));
+      }
+      const parsed = F.readBackup(rawJson);
       if (!parsed.ok) throw new Error(L('الملف مش نسخة صالحة.', 'Not a valid backup.'));
       const merged = applyBackupParts(parsed);
       for (const [id, a] of Object.entries(parsed.articles || {})) {
@@ -4087,6 +4138,7 @@
   function syncSettingsUI() {
     const cfg = cloudCfg();
     if (els.setGistToken) els.setGistToken.value = cfg.token || '';
+    if (els.setGistPass) els.setGistPass.value = '';
     setHint(els.setGistStatus, cfg.lastUploadAt ? L('آخر رفع: ' + F.formatDate(cfg.lastUploadAt), 'Last upload: ' + F.formatDate(cfg.lastUploadAt)) : L('لسه مرفعتش نسخة.', 'No cloud copy yet.'), '');
     const p = (state.prefs && state.prefs.meta) || {};
     if (els.setProvJina) els.setProvJina.checked = p.jina !== false;
@@ -4170,6 +4222,14 @@
       else if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
     });
     if (els.setBackupNow) els.setBackupNow.addEventListener('click', () => exportJson());
+    if (els.bottomNav) {
+      const map = { grid: '#/', search: '#/search', add: '#/add', review: '#/review', trash: '#/trash' };
+      els.bottomNav.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-bn]');
+        if (!b) return;
+        navigateTo(map[b.dataset.bn] || '#/');
+      });
+    }
     if (els.reviewBack) els.reviewBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBack) els.articlesBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBundle) els.articlesBundle.addEventListener('click', () => exportMarkdownBundle(articleEntries().map((x) => x.entry.id)));
@@ -5182,6 +5242,8 @@
     saveThumbIndex();
     bind();
     bindV84();
+    bindOffline();
+    void flushPendingEnrich();
     initFilterLibs();
     setRailTab(railTab || 'views');
     purgeOldTrash(false);
@@ -5302,6 +5364,7 @@
     exportMarkdownBundle: exportMarkdownBundle,
     pushArticleVersion: pushArticleVersion,
     openVersions: openVersions,
+    flushPendingEnrich: flushPendingEnrich,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),
