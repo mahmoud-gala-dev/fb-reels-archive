@@ -438,6 +438,7 @@
     if (/^\/trash(\?|$)/.test(raw)) return { view: 'trash', id: '' };
     if (/^\/review(\?|$)/.test(raw)) return { view: 'review', id: '' };
     if (/^\/articles(\?|$)/.test(raw)) return { view: 'articles', id: '' };
+    if (/^\/topics(\?|$)/.test(raw)) return { view: 'topics', id: '' };
     return { view: 'grid', id: '' };
   }
 
@@ -1007,6 +1008,7 @@
       prefs: s.prefs || {},
       meta: s.meta || {},
       trash: Array.isArray(s.trash) ? s.trash : [],
+      tombstones: Array.isArray(s.tombstones) ? s.tombstones : [],
       articles: articles,
       posters: ex.posters || {}
     };
@@ -1038,6 +1040,7 @@
       prefs: src.prefs && typeof src.prefs === 'object' ? src.prefs : {},
       meta: src.meta && typeof src.meta === 'object' ? src.meta : {},
       trash: Array.isArray(src.trash) ? src.trash.filter((r) => r && r.entry && r.entry.id) : [],
+      tombstones: Array.isArray(src.tombstones) ? src.tombstones.filter((t) => t && t.id) : [],
       articles: articles,
       posters: src.posters && typeof src.posters === 'object' ? src.posters : {}
     };
@@ -1265,6 +1268,107 @@
     const t = String(title || '').trim();
     if (t.length < 3) return false;
     return !/^(facebook|فيسبوك|watch|video|reel|reels|يوتيوب|youtube|home|الرئيسية|شاهد)$/i.test(t);
+  }
+
+  /* ===== v88: تجميع الأرشيف في موضوعات (40) ===== */
+  const CLUSTER_STOP = ('the and for with that this from have your you are was were will would could should about into over under ' +
+    'فيديو ريل ريلز شرح كلام حاجة تانية ازاي إزاي عن في من على مع هذا هذه').split(/\s+/);
+
+  /** موضوعات محلية من التاجات والدومينات وكلمات العنوان — من غير أي مفتاح */
+  function clusterEntries(entries, opts) {
+    const o = opts || {};
+    const max = Number(o.max) > 0 ? Number(o.max) : 12;
+    const list = (entries || []).filter((e) => e && e.id);
+    const topics = new Map();
+    const bump = (key, label, kind, id) => {
+      const cur = topics.get(key);
+      if (cur) { if (cur.ids.indexOf(id) === -1) cur.ids.push(id); return; }
+      topics.set(key, { key: key, label: label, kind: kind, ids: [id] });
+    };
+    const termDf = new Map();
+    list.forEach((e) => {
+      const terms = new Set(tokenize(String(e.title || '')).filter((t) => t.length >= 3 && CLUSTER_STOP.indexOf(t) === -1));
+      terms.forEach((t) => termDf.set(t, (termDf.get(t) || 0) + 1));
+    });
+    list.forEach((e) => {
+      (e.tags || []).forEach((t) => {
+        const label = String(t).trim();
+        if (label) bump('tag:' + tagKey(label), label, 'tag', e.id);
+      });
+      const domains = new Set();
+      (e.resources || []).forEach((r) => { if (r && r.domain) domains.add(String(r.domain).toLowerCase()); });
+      domains.forEach((d) => bump('domain:' + d, d, 'domain', e.id));
+      const terms = new Set(tokenize(String(e.title || '')).filter((t) => t.length >= 3 && CLUSTER_STOP.indexOf(t) === -1));
+      terms.forEach((t) => { if ((termDf.get(t) || 0) >= 2) bump('term:' + t, t, 'term', e.id); });
+    });
+    const out = Array.from(topics.values()).filter((t) => t.ids.length >= 2);
+    out.sort((a, b) => (b.ids.length - a.ids.length) || (a.kind === 'tag' ? -1 : 1));
+    return out.slice(0, max);
+  }
+
+  /* ===== v88: مزامنة اتجاهين (38) ===== */
+  const SYNC_VERSION = 1;
+
+  function tombstoneSet(tombstones) {
+    const map = new Map();
+    (tombstones || []).forEach((t) => { if (t && t.id) map.set(t.id, String(t.at || '')); });
+    return map;
+  }
+
+  /**
+   * دمج محلي + بعيد: آخر تعديل بيكسب، والحذف (tombstone) بيكسب لو أحدث من التعديل.
+   * local/remote: {entries, tombstones, tagMeta, folders, sections}
+   */
+  function mergeSync(local, remote, opts) {
+    const o = opts || {};
+    const l = local || {};
+    const r = remote || {};
+    const localEntries = new Map((l.entries || []).map((e) => [e.id, e]));
+    const remoteEntries = new Map((r.entries || []).map((e) => [e.id, e]));
+    const stones = new Map();
+    tombstoneSet(l.tombstones).forEach((at, id) => stones.set(id, at));
+    tombstoneSet(r.tombstones).forEach((at, id) => { if (!stones.has(id) || at > stones.get(id)) stones.set(id, at); });
+    // تعديل جديد بيلغي علامة الحذف القديمة
+    const newer = (a, b) => String(a || '') > String(b || '');
+    localEntries.forEach((e, id) => {
+      const at = stones.get(id);
+      if (at && !newer(e.updatedAt || e.createdAt, at)) return;
+      if (at) stones.delete(id);
+    });
+    remoteEntries.forEach((e, id) => {
+      const at = stones.get(id);
+      if (at && !newer(e.updatedAt || e.createdAt, at)) return;
+      if (at) stones.delete(id);
+    });
+
+    const merged = new Map();
+    const stats = { addedLocal: 0, updatedLocal: 0, deletedLocal: 0, remoteOnly: 0, keptLocal: 0, deletedRemote: 0 };
+    const ids = new Set(Array.from(localEntries.keys()).concat(Array.from(remoteEntries.keys())));
+    ids.forEach((id) => {
+      if (stones.has(id)) {
+        if (localEntries.has(id)) stats.deletedLocal += 1;
+        if (remoteEntries.has(id)) stats.deletedRemote += 1;
+        return;
+      }
+      const le = localEntries.get(id);
+      const re = remoteEntries.get(id);
+      if (le && re) {
+        if (newer(re.updatedAt || re.createdAt, le.updatedAt || le.createdAt)) { merged.set(id, re); stats.updatedLocal += 1; }
+        else { merged.set(id, le); stats.keptLocal += 1; }
+      } else if (le) {
+        merged.set(id, le);
+        stats.remoteOnly += 1; // موجود محليًا بس → هيتدفع للسحابة
+      } else if (re) {
+        merged.set(id, re);
+        stats.addedLocal += 1;
+      }
+    });
+    return {
+      entries: Array.from(merged.values()),
+      tombstones: Array.from(stones.entries()).map(([id, at]) => ({ id: id, at: at })),
+      stats: stats,
+      changed: stats.addedLocal + stats.updatedLocal + stats.deletedLocal + stats.remoteOnly + stats.deletedRemote
+    };
   }
 
   /* ===== v88: فهرس البحث الحقيقي (37) ===== */
@@ -1826,6 +1930,9 @@
     slugify,
     toObsidianBundle,
     tokenize,
+    clusterEntries,
+    mergeSync,
+    SYNC_VERSION,
     entryIndexText,
     buildSearchIndex,
     indexStamp,

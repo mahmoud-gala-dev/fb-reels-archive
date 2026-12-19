@@ -76,6 +76,7 @@
       'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
       'impFb', 'impBm', 'impOut',
       'viewReview', 'reviewList', 'reviewNote', 'reviewDigest', 'reviewBack',
+      'viewTopics', 'topicsList', 'topicsNote', 'topicsBack', 'topicsAi', 'setSyncPreview', 'setSyncApply', 'setSyncOut',
       'viewArticles', 'articlesList', 'articlesNote', 'articlesBack', 'articlesBundle',
       'bottomNav', 'setGistPass', 'trBlock', 'trCount', 'trFetch', 'trPaste', 'trClear', 'trHint', 'trForm', 'trInput', 'trSave', 'trCancel', 'trPreview', 'setPiped', 'setInvidious', 'setTrStatus', 'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
       'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
@@ -93,11 +94,12 @@
     els.viewTrash = document.getElementById('view-trash');
     els.viewReview = document.getElementById('view-review');
     els.viewArticles = document.getElementById('view-articles');
+    els.viewTopics = document.getElementById('view-topics');
     els.stageTools = document.getElementById('stageTools');
   }
 
   /* ===== الحالة ===== */
-  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [], trash: [], meta: {} };
+  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [], trash: [], meta: {}, tombstones: [] };
   const posters = new Map();
   const busy = new Set();
   let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '' };
@@ -227,6 +229,7 @@
       state.sections = Array.isArray(parsed && parsed.sections) ? parsed.sections.filter((f) => f && f.id && f.name) : [];
       state.trash = Array.isArray(parsed && parsed.trash) ? parsed.trash.filter((r) => r && r.entry && r.entry.id) : [];
       state.meta = parsed && parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
+      state.tombstones = Array.isArray(parsed && parsed.tombstones) ? parsed.tombstones.filter((t) => t && t.id) : [];
     } catch (e) { console.warn('load failed', e); }
   }
 
@@ -775,6 +778,7 @@
     if (els.viewTrash) els.viewTrash.hidden = route.view !== 'trash';
     if (els.viewReview) els.viewReview.hidden = route.view !== 'review';
     if (els.viewArticles) els.viewArticles.hidden = route.view !== 'articles';
+    if (els.viewTopics) els.viewTopics.hidden = route.view !== 'topics';
     if (els.viewArticle) els.viewArticle.hidden = route.view !== 'article';
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
@@ -787,6 +791,7 @@
     else if (route.view === 'trash') renderTrash();
     else if (route.view === 'review') renderReview();
     else if (route.view === 'articles') renderArticles();
+    else if (route.view === 'topics') renderTopics();
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -1168,6 +1173,15 @@
     revBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">✎</span><span class="rail-item-label">مراجعة الأسبوع</span><span class="count">' + (review.missingCount || '') + '</span>';
     revBtn.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/review'); });
     els.railViews.appendChild(revBtn);
+
+    const topBtn = document.createElement('button');
+    topBtn.type = 'button';
+    topBtn.className = 'rail-item';
+    topBtn.dataset.rail = 'topics';
+    topBtn.setAttribute('aria-pressed', route.view === 'topics' ? 'true' : 'false');
+    topBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">✦</span><span class="rail-item-label">الموضوعات</span>';
+    topBtn.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/topics'); });
+    els.railViews.appendChild(topBtn);
 
     const arts = articleEntries();
     const artBtn = document.createElement('button');
@@ -3334,6 +3348,7 @@
         kill.addEventListener('click', async () => {
           if (!(await swConfirm({ title: L('تمسحه نهائي؟', 'Delete forever?'), text: L('مش هينفع ترجّعه بعد كده.', 'This cannot be undone.'), confirmText: L('امسح نهائي', 'Delete forever') }))) return;
           state.trash = (state.trash || []).filter((r) => !(r.entry && r.entry.id === e.id));
+          addTombstone(e.id);
           void setPoster(e.id, '');
           void idb.del(ART_STORE, e.id);
           void idb.del(SNAP_STORE, e.id);
@@ -3380,6 +3395,7 @@
     rows.forEach((row) => {
       const id = row.entry && row.entry.id;
       if (!id) return;
+      addTombstone(id);
       void setPoster(id, '');
       void idb.del(ART_STORE, id);
       void idb.del(SNAP_STORE, id);
@@ -3618,6 +3634,228 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v88: الموضوعات (40) ===== */
+  let lastClusters = [];
+
+  async function renderTopics() {
+    if (!els.topicsList) return;
+    const clusters = F.clusterEntries(state.entries, { max: 12 });
+    lastClusters = clusters;
+    if (els.topicsNote) {
+      els.topicsNote.textContent = clusters.length
+        ? L(clusters.length + ' موضوع من تاجاتك ودومينات مواردك وكلمات عناوينك.', clusters.length + ' topics from your tags, resource domains and titles.')
+        : L('محتاج ريلز أكتر — الموضوع بيظهر لما ريلين على الأقل يشتركوا في تاج أو دومين أو كلمة.', 'Need a few more reels — a topic shows once two share a tag, domain or word.');
+    }
+    if (els.topicsAi) els.topicsAi.hidden = !aiCfg().key;
+    els.topicsList.innerHTML = '';
+    clusters.forEach((c) => {
+      const card = document.createElement('section');
+      card.className = 'topic-card';
+      const head = document.createElement('div');
+      head.className = 'topic-head';
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.className = 'topic-label';
+      label.innerHTML = '<span class="topic-kind">' + esc(c.kind === 'tag' ? '#' : c.kind === 'domain' ? '⧉' : '⌘') + '</span> ' + esc(c.label);
+      const count = document.createElement('span');
+      count.className = 'muted small';
+      count.textContent = c.ids.length + L(' ريل', ' reels');
+      head.appendChild(label);
+      head.appendChild(count);
+      card.appendChild(head);
+      const list = document.createElement('div');
+      list.className = 'topic-items';
+      list.hidden = true;
+      c.ids.forEach((id) => {
+        const e = findEntry(id);
+        if (!e) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'topic-item';
+        b.textContent = e.title || 'ريل';
+        b.addEventListener('click', () => navigateTo('#/watch/' + id));
+        list.appendChild(b);
+      });
+      label.addEventListener('click', () => { list.hidden = !list.hidden; });
+      card.appendChild(list);
+      els.topicsList.appendChild(card);
+    });
+  }
+
+  /** اختياري: دمج وإعادة تسمية الموضوعات بمفتاح Gemini — من غيره المحلي شغال */
+  async function refineTopicsWithAi() {
+    const cfg = aiCfg();
+    if (!cfg.key) { toast(L('محتاج مفتاح Gemini في الإعدادات.', 'Add a Gemini key in Settings first.'), 'warn'); return 0; }
+    const clusters = lastClusters.length ? lastClusters : F.clusterEntries(state.entries, { max: 12 });
+    if (!clusters.length) return 0;
+    const model = cfg.model || 'gemini-2.0-flash';
+    const prompt = 'عندي موضوعات في أرشيف ريلز. دمج المتشابه منها وأعطني أسماء عربية قصيرة. رد بـJSON فقط بالشكل: [{"label":"اسم","keys":["tag:..","domain:.."]}].\n' +
+      JSON.stringify(clusters.map((c) => ({ key: c.key, label: c.label, count: c.ids.length })));
+    try {
+      const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      }, 25000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const text = (((j.candidates || [])[0] || {}).content || {}).parts.map((p) => p.text || '').join(' ');
+      const m = text.match(/\[[\s\S]*\]/);
+      if (!m) throw new Error('رد مش مفهوم');
+      const groups = JSON.parse(m[0]);
+      const byKey = new Map(clusters.map((c) => [c.key, c]));
+      const merged = [];
+      groups.forEach((g) => {
+        const ids = new Set();
+        (g.keys || []).forEach((k) => { const c = byKey.get(k); if (c) c.ids.forEach((id) => ids.add(id)); });
+        if (ids.size >= 2) merged.push({ key: 'ai:' + String(g.label || '').slice(0, 40), label: String(g.label || '').slice(0, 40), kind: 'ai', ids: Array.from(ids) });
+      });
+      if (!merged.length) throw new Error('مفيش مجموعات');
+      lastClusters = merged.sort((a, b) => b.ids.length - a.ids.length).slice(0, 12);
+      if (els.topicsNote) els.topicsNote.textContent = L('موضوعات مدموجة بالـAI.', 'Topics merged with AI.');
+      els.topicsList.innerHTML = '';
+      lastClusters.forEach((c) => {
+        const card = document.createElement('section');
+        card.className = 'topic-card';
+        const head = document.createElement('div');
+        head.className = 'topic-head';
+        head.innerHTML = '<span class="topic-label"><span class="topic-kind">✦</span> ' + esc(c.label) + '</span><span class="muted small">' + c.ids.length + L(' ريل', ' reels') + '</span>';
+        card.appendChild(head);
+        const list = document.createElement('div');
+        list.className = 'topic-items';
+        c.ids.forEach((id) => {
+          const e = findEntry(id);
+          if (!e) return;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'topic-item';
+          b.textContent = e.title || 'ريل';
+          b.addEventListener('click', () => navigateTo('#/watch/' + id));
+          list.appendChild(b);
+        });
+        card.appendChild(list);
+        els.topicsList.appendChild(card);
+      });
+      toast(L('اتحسّنت الموضوعات بالـAI.', 'Topics refined with AI.'), 'ok', 4000);
+      return lastClusters.length;
+    } catch (e) {
+      toast(L('الـAI مش متاح دلوقتي — الموضوعات المحلية شغالة زي ما هي.', 'AI unavailable — the local topics stay as they are.'), 'warn', 5000);
+      return 0;
+    }
+  }
+
+  /* ===== v88: مزامنة اتجاهين (38) ===== */
+  function addTombstone(id) {
+    if (!id) return;
+    state.tombstones = (state.tombstones || []).filter((t) => t.id !== id);
+    state.tombstones.push({ id: id, at: new Date().toISOString() });
+    if (state.tombstones.length > 2000) state.tombstones = state.tombstones.slice(-2000);
+  }
+
+  async function pullRemoteBackup() {
+    const token = cloudToken();
+    const cfg = cloudCfg();
+    if (!token) throw new Error(L('محتاج توكن GitHub في الإعدادات.', 'A GitHub token is needed in Settings.'));
+    let gistId = cfg.gistId;
+    if (!gistId) {
+      const listRes = await fetchWithTimeout('https://api.github.com/gists?per_page=100', { headers: ghHeaders(token) }, 30000);
+      if (!listRes.ok) throw new Error('HTTP ' + listRes.status);
+      const list = await listRes.json();
+      const hit = (Array.isArray(list) ? list : []).find((g) => g && g.files && g.files['fra-backup.json']);
+      if (!hit) throw new Error(L('مفيش نسخة على الحساب ده.', 'No cloud copy on this account.'));
+      gistId = hit.id;
+    }
+    const res = await fetchWithTimeout('https://api.github.com/gists/' + gistId, { headers: ghHeaders(token) }, 30000);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const file = j && j.files && j.files['fra-backup.json'];
+    if (!file) throw new Error(L('الـGist مفيهوش ملف النسخة.', 'That gist has no backup file.'));
+    let content = file.content;
+    if (file.truncated && file.raw_url) content = await (await fetchWithTimeout(file.raw_url, { headers: ghHeaders(token) }, 30000)).text();
+    let json = JSON.parse(content);
+    if (json && json.encrypted) {
+      const pass = els.setGistPass ? els.setGistPass.value : '';
+      if (!pass) throw new Error(L('النسخة مشفرة — اكتب كلمة السر.', 'The cloud copy is encrypted — type the passphrase.'));
+      json = JSON.parse(await F.decryptJson(json, pass));
+    }
+    const parsed = F.readBackup(json);
+    if (!parsed.ok) throw new Error(L('النسخة السحابية مش صالحة.', 'The cloud copy is not valid.'));
+    return { parsed: parsed, gistId: gistId };
+  }
+
+  let pendingSync = null;
+
+  async function syncPreview() {
+    if (!els.setSyncOut) return null;
+    setHint(els.setSyncOut, L('بقارن المحلي بالسحابة…', 'Comparing local and cloud…'), '');
+    try {
+      const remote = await pullRemoteBackup();
+      const local = { entries: state.entries, tombstones: state.tombstones || [] };
+      const merged = F.mergeSync(local, { entries: remote.parsed.entries, tombstones: remote.parsed.tombstones || [] });
+      pendingSync = { merged: merged, parsed: remote.parsed, gistId: remote.gistId };
+      const s = merged.stats;
+      setHint(els.setSyncOut,
+        L('هيتضاف عندك ' + s.addedLocal + ' · هيتحدّث ' + s.updatedLocal + ' · هيتشال من عندك ' + s.deletedLocal + ' · هيتدفع للسحابة ' + s.remoteOnly,
+          s.addedLocal + ' to add · ' + s.updatedLocal + ' to update · ' + s.deletedLocal + ' to remove · ' + s.remoteOnly + ' to push'),
+        merged.changed ? '' : 'good');
+      return merged;
+    } catch (e) {
+      setHint(els.setSyncOut, L('المقارنة فشلت: ', 'Compare failed: ') + ((e && e.message) || e), 'bad');
+      return null;
+    }
+  }
+
+  async function syncApply() {
+    if (!els.setSyncOut) return 0;
+    if (!pendingSync) {
+      const p = await syncPreview();
+      if (!p) return 0;
+    }
+    const merged = pendingSync.merged;
+    if (!merged.changed) {
+      setHint(els.setSyncOut, L('مفيش أي تغيير — المحلي والسحابة متطابقين.', 'No changes — local and cloud match.'), 'good');
+      return 0;
+    }
+    // نسخة محلية قبل أي كتابة
+    const snap = await autoSnapshotNow('pre-sync');
+    const token = cloudToken();
+    const local = { entries: state.entries, tombstones: state.tombstones || [] };
+    const merged2 = F.mergeSync(local, { entries: pendingSync.parsed.entries, tombstones: pendingSync.parsed.tombstones || [] });
+    state.entries = merged2.entries.map(F.migrateEntry);
+    state.tombstones = merged2.tombstones;
+    for (const [id, a] of Object.entries(pendingSync.parsed.articles || {})) {
+      const entry = findEntry(id);
+      if (!entry) continue;
+      entry.article = Object.assign({}, a);
+      await persistArticle(entry);
+    }
+    state.meta = state.meta || {};
+    state.meta.lastSyncAt = new Date().toISOString();
+    save();
+    refreshCurrentView();
+    updateTrashBadge();
+    await rebuildIndex(true);
+    // نرفع النسخة المدمجة
+    try {
+      const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
+      let content = JSON.stringify(payload);
+      const pass = els.setGistPass ? els.setGistPass.value : '';
+      if (pass) content = JSON.stringify(await F.encryptJson(content, pass));
+      const res = await fetchWithTimeout('https://api.github.com/gists/' + pendingSync.gistId, {
+        method: 'PATCH',
+        headers: ghHeaders(token),
+        body: JSON.stringify({ description: 'أرشيف ريلز — مزامنة ' + todayStamp(), files: { 'fra-backup.json': { content: content } } })
+      }, 30000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      setHint(els.setSyncOut, L('اتزامن ✓ · نسخة محلية قبلها: ' + (snap ? 'أيوه' : 'لأ'), 'Synced ✓'), 'good');
+      toast(L('المزامنة خلصت: اتضاف ' + merged2.stats.addedLocal + ' واتحدّث ' + merged2.stats.updatedLocal + '.', 'Sync done: ' + merged2.stats.addedLocal + ' added, ' + merged2.stats.updatedLocal + ' updated.'), 'ok', 5000);
+    } catch (e) {
+      setHint(els.setSyncOut, L('اتطبّق محليًا بس الرفع فشل: ', 'Applied locally, upload failed: ') + ((e && e.message) || e), 'bad');
+    }
+    pendingSync = null;
+    return merged2.changed;
+  }
+
   /* ===== v88: فهرس البحث في IndexedDB (37) ===== */
   let searchIdx = null;
   let searchIdxRaw = null;
@@ -4527,6 +4765,10 @@
       setTrCfg(Object.assign({}, cfg, { invidious: els.setInvidious.value.trim() }));
       setHint(els.setTrStatus, els.setInvidious.value.trim() ? L('اتحفظ عنوان Invidious.', 'Invidious URL saved.') : L('اتشال عنوان Invidious.', 'Invidious URL cleared.'), '');
     });
+    if (els.topicsBack) els.topicsBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.topicsAi) els.topicsAi.addEventListener('click', () => { void refineTopicsWithAi(); });
+    if (els.setSyncPreview) els.setSyncPreview.addEventListener('click', () => { pendingSync = null; void syncPreview(); });
+    if (els.setSyncApply) els.setSyncApply.addEventListener('click', () => { void syncApply(); });
     if (els.reviewBack) els.reviewBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBack) els.articlesBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBundle) els.articlesBundle.addEventListener('click', () => exportMarkdownBundle(articleEntries().map((x) => x.entry.id)));
@@ -5670,6 +5912,10 @@
     rebuildIndex: rebuildIndex,
     indexedHits: indexedHits,
     searchIdx: () => searchIdx,
+    renderTopics: renderTopics,
+    syncPreview: syncPreview,
+    syncApply: syncApply,
+    addTombstone: addTombstone,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),

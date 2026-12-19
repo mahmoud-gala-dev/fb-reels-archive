@@ -342,3 +342,31 @@ test('الترانكسكريبت: بيتحفظ، بيتقرا من الذاكر�
   await app.rebuildIndex(true);
   assert.equal(app.indexedHits('البرمجة').length, 1);
 });
+
+test('الموضوعات: بتتعرض من الأرشيف وبيفتح منها الريل', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [
+    entry({ id: 't1', title: 'شرح مركبات القمر', tags: ['فضاء'] }),
+    entry({ id: 't2', title: 'القمر والمريخ', tags: ['فضاء'] })
+  ], prefs: {} } });
+  app.navigateTo('#/topics');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().view, 'topics');
+  const cards = doc.querySelectorAll('#topicsList .topic-card');
+  assert.ok(cards.length >= 1);
+  assert.match(cards[0].textContent, /فضاء/);
+  cards[0].querySelector('.topic-item').click();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().view, 'watch');
+});
+
+test('المزامنة: علامة الحذف بتتسجل والدمج بيمسح المحذوف', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 'd1', title: 'هيتحذف' }), entry({ id: 'd2', title: 'يفضل' })], prefs: {} } });
+  app.addTombstone('d1');
+  assert.equal(app.state().tombstones.some((t) => t.id === 'd1'), true);
+  const merged = app.F.mergeSync(
+    { entries: app.state().entries, tombstones: app.state().tombstones },
+    { entries: [], tombstones: [] }
+  );
+  assert.equal(merged.entries.some((e) => e.id === 'd1'), false);
+  assert.equal(merged.entries.some((e) => e.id === 'd2'), true);
+});

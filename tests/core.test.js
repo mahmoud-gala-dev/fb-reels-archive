@@ -782,3 +782,46 @@ test('indexStamp: بيتغير لما البيانات تتغير', () => {
   assert.notEqual(F.indexStamp(a), F.indexStamp(b));
   assert.notEqual(F.indexStamp(a), F.indexStamp([].concat(a, [{ id: '2', url: 'v' }])));
 });
+
+/* ===== v88: الموضوعات والمزامنة ===== */
+test('clusterEntries: موضوعات من التاجات والدومينات وكلمات العنوان', () => {
+  const entries = [
+    { id: '1', url: 'u', title: 'شرح مركبات القمر', tags: ['فضاء'] },
+    { id: '2', url: 'u', title: 'القمر والمريخ', tags: ['فضاء'] },
+    { id: '3', url: 'u', title: 'تصميم على figma', resources: [{ domain: 'figma.com' }] },
+    { id: '4', url: 'u', title: 'كورس figma', resources: [{ domain: 'figma.com' }] },
+    { id: '5', url: 'u', title: 'حاجة لوحدها' }
+  ];
+  const clusters = F.clusterEntries(entries);
+  const byLabel = new Map(clusters.map((c) => [c.label, c]));
+  assert.equal(byLabel.get('فضاء').ids.length, 2);
+  assert.equal(byLabel.get('figma.com').ids.length, 2);
+  assert.ok(clusters.every((c) => c.ids.length >= 2), 'الموضوع بيظهر من ريلين');
+  assert.equal(clusters.some((c) => c.label === 'حاجة'), false);
+});
+
+test('mergeSync: آخر تعديل بيكسب والحذف بيكسب لو أحدث', () => {
+  const local = { entries: [{ id: 'a', url: 'u', updatedAt: '2026-12-01' }, { id: 'b', url: 'u', updatedAt: '2026-12-01' }], tombstones: [] };
+  const remote = { entries: [{ id: 'a', url: 'u', updatedAt: '2026-12-02', title: 'أحدث' }, { id: 'c', url: 'u', updatedAt: '2026-12-01' }], tombstones: [{ id: 'b', at: '2026-12-05' }] };
+  const m = F.mergeSync(local, remote);
+  const ids = m.entries.map((e) => e.id).sort();
+  assert.deepEqual(ids, ['a', 'c']);
+  assert.equal(m.entries.find((e) => e.id === 'a').title, 'أحدث');
+  assert.equal(m.stats.addedLocal, 1);
+  assert.equal(m.stats.updatedLocal, 1);
+  assert.equal(m.stats.deletedLocal, 1);
+  assert.equal(m.tombstones.some((t) => t.id === 'b'), true);
+});
+
+test('mergeSync: تعديل أحدث من علامة الحذف بيرجّع الريل', () => {
+  const local = { entries: [{ id: 'x', url: 'u', updatedAt: '2026-12-09', title: 'رجعت' }], tombstones: [] };
+  const remote = { entries: [], tombstones: [{ id: 'x', at: '2026-12-05' }] };
+  const m = F.mergeSync(local, remote);
+  assert.equal(m.entries.length, 1);
+  assert.equal(m.tombstones.length, 0);
+});
+
+test('mergeSync: بدون تغيير بيرجع changed = 0', () => {
+  const same = { entries: [{ id: 'a', url: 'u', updatedAt: '2026-12-01' }], tombstones: [] };
+  assert.equal(F.mergeSync(same, JSON.parse(JSON.stringify(same))).changed, 0);
+});

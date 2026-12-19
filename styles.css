@@ -2397,3 +2397,20 @@ html.is-offline::after {
   margin: 6px 0 0; font-size: 12px; line-height: 1.7; color: var(--muted);
   max-height: 120px; overflow: auto; white-space: pre-wrap;
 }
+
+/* v88: الموضوعات */
+.topics-list { display: flex; flex-direction: column; gap: 8px; }
+.topic-card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); padding: 10px 12px; }
+.topic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.topic-label {
+  border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13.5px;
+  cursor: pointer; text-align: start; padding: 0;
+}
+.topic-label:hover { color: var(--accent-2); }
+.topic-kind { color: var(--accent); }
+.topic-items { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.topic-item {
+  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
+  text-align: start; padding: 3px 0; cursor: pointer;
+}
+.topic-item:hover { color: var(--accent-2); }
