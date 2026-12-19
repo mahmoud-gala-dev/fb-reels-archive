@@ -980,3 +980,50 @@ test('mergeTag: بينقل التاجات ويشيل الأصل ويرث الل�
   assert.equal(st.tagMeta['ai'], undefined);
   assert.equal(F.mergeTag(st, 'تصميم', 'تصميم').moved, 0);
 });
+
+/* ===== v97: قراءة، أوقات الترجمة، اقتراحات ===== */
+test('parseCaptionText: الكيوهات بأوقاتها من SRT وVTT وXML', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\nhello there friend\n\n2\n00:01:05,500 --> 00:01:08,000\nsecond line here\n';
+  const r = F.parseCaptionText(srt);
+  assert.equal(r.cues, 2);
+  assert.equal(r.cueList.length, 2);
+  assert.equal(r.cueList[0].t, 1);
+  assert.equal(r.cueList[1].t, 66);
+  assert.equal(r.text, 'hello there friend second line here');
+  const vtt = 'WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nvtt line one\n\n00:00:05.000 --> 00:00:06.000\nvtt line two\n';
+  assert.equal(F.parseCaptionText(vtt).cueList[1].t, 5);
+  const xml = '<transcript><text start="12.5">مرحبا</text><text start="20">بيك</text></transcript>';
+  assert.equal(F.parseCaptionText(xml).cueList[0].t, 13);
+  assert.equal(F.timeLabel(66), '01:06');
+  assert.equal(F.timeLabel(5), '00:05');
+});
+
+test('headingsOf: فهرس بعمق ومعرّفات فريدة', () => {
+  const h = F.headingsOf('# عنوان\n\n## جزء\n\nنص\n\n## جزء\n');
+  assert.equal(h.length, 3);
+  assert.equal(h[0].level, 1);
+  assert.equal(h[1].id, 'جزء');
+  assert.equal(h[2].id, 'جزء-2');
+});
+
+test('addHighlight/removeHighlight: بدون تكرار وبسقف', () => {
+  let list = F.addHighlight([], 'نص مهم هنا', 'a');
+  assert.equal(list.length, 1);
+  list = F.addHighlight(list, 'نص مهم هنا', 'b');
+  assert.equal(list.length, 1);
+  list = F.addHighlight(list, ' ab ', 'c');
+  assert.equal(list.length, 1, 'قصير جدًا مبيتسجلش');
+  list = F.addHighlight(list, 'سطر تاني', 'd', 1);
+  assert.equal(list.length, 1);
+  assert.equal(F.removeHighlight(list, 'سطر تاني').length, 0);
+});
+
+test('onThisDay/monthBuckets/monthRange', () => {
+  const list = [{ createdAt: '2024-12-20T00:00:00Z' }, { createdAt: '2026-12-20T00:00:00Z' }, { createdAt: '2025-12-21T00:00:00Z' }];
+  assert.equal(F.onThisDay(list, '2026-12-20T10:00:00Z').length, 1);
+  assert.equal(F.onThisDay(list, '2026-12-22T10:00:00Z').length, 0);
+  const buckets = F.monthBuckets([{ createdAt: '2026-12-01' }, { createdAt: '2026-11-02' }, { createdAt: '2026-12-09' }]);
+  assert.equal(buckets[0].key, '2026-12');
+  assert.equal(buckets[0].count, 2);
+  assert.equal(F.monthRange('2026-02').before, '2026-02-28');
+});

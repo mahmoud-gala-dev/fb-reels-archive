@@ -1589,20 +1589,49 @@
 
   /* ===== v88: الترانكسكريبت (39) ===== */
   /** SRT / VTT / timedtext XML / json3 → نص عادي + إشارات وقت */
+  /** تحويل ثواني لـmm:ss */
+  function timeLabel(sec) {
+    const n = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(n / 60);
+    const s = n % 60;
+    return (m < 10 ? '0' + m : String(m)) + ':' + (s < 10 ? '0' + s : String(s));
+  }
+
+  /** "00:01:02,500" أو "62.5" → ثواني */
+  function parseTimeToken(tok) {
+    const t = String(tok || '').trim().replace(',', '.');
+    if (!t) return 0;
+    if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+    const parts = t.split(':').map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return 0;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    return 0;
+  }
+
   function parseCaptionText(raw) {
     const text = String(raw == null ? '' : raw);
-    if (!text.trim()) return { text: '', cues: 0 };
+    if (!text.trim()) return { text: '', cues: 0, cueList: [] };
     const out = [];
+    const cueList = [];
     let cues = 0;
+    const push = (line, sec) => {
+      if (!line) return;
+      out.push(line);
+      cues += 1;
+      cueList.push({ t: Math.max(0, Math.round(Number(sec) || 0)), text: line });
+    };
     // XML (timedtext)
     if (/<transcript|<text\b/i.test(text)) {
-      const re = /<text\b[^>]*>([\s\S]*?)<\/text>/gi;
+      const re = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
       let m;
       while ((m = re.exec(text)) !== null) {
-        const line = decodeEntitiesLite(stripTags(m[1])).replace(/\s+/g, ' ').trim();
-        if (line) { out.push(line); cues += 1; }
+        const attrs = m[1] || '';
+        const startM = attrs.match(/\bstart\s*=\s*"([^"]+)"/i);
+        const line = decodeEntitiesLite(stripTags(m[2])).replace(/\s+/g, ' ').trim();
+        push(line, startM ? parseTimeToken(startM[1]) : 0);
       }
-      return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+      return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues, cueList: cueList };
     }
     // json3
     if (/^\s*\{/.test(text)) {
@@ -1610,24 +1639,34 @@
         const j = JSON.parse(text);
         (j.events || []).forEach((ev) => {
           const line = (ev.segs || []).map((seg) => seg.utf8 || '').join('').replace(/\s+/g, ' ').trim();
-          if (line) { out.push(line); cues += 1; }
+          push(line, (Number(ev.tStartMs) || 0) / 1000);
         });
-        return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+        return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues, cueList: cueList };
       } catch (e) { /* نكمل كـSRT/VTT */ }
     }
-    // SRT / VTT
-    const lines = text.split(/\r?\n/);
-    lines.forEach((line) => {
-      const t = line.trim();
-      if (!t) return;
-      if (/^WEBVTT/i.test(t)) return;
-      if (/^\d+$/.test(t)) return;
-      if (/-->/.test(t)) return;
-      if (/^NOTE\b/.test(t)) return;
-      const clean = decodeEntitiesLite(stripTags(t)).replace(/\s+/g, ' ').trim();
-      if (clean) { out.push(clean); cues += 1; }
+    // SRT / VTT: بلوكات (رقم / وقت / نص)
+    const blocks = text.split(/\r?\n\s*\r?\n/);
+    blocks.forEach((block) => {
+      const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) return;
+      let sec = 0;
+      let body = [];
+      let sawTime = false;
+      lines.forEach((line) => {
+        if (/^WEBVTT/i.test(line) || /^NOTE\b/i.test(line)) return;
+        if (/-->/.test(line)) {
+          sawTime = true;
+          sec = parseTimeToken(line.split('-->')[0].trim());
+          return;
+        }
+        if (/^\d+$/.test(line) && !body.length && !sawTime) return; // رقم الكيو
+        body.push(line);
+      });
+      if (!body.length) return;
+      const clean = body.map((l) => decodeEntitiesLite(stripTags(l)).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ').trim();
+      push(clean, sec);
     });
-    return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+    return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues, cueList: cueList };
   }
 
   /** اختيار أفضل مسار ترجمة: عربي الأول، وبعده إنجليزي */
@@ -2147,6 +2186,76 @@
     return { moved: moved, entries: touched };
   }
 
+  /* ===== v97: قراءة (فهرس، تظليل)، ترانكسكريبت بأوقات، «في مثل هذا اليوم»، رف الشهور ===== */
+  /** عناوين Markdown بعمقها + معرّف للربط */
+  function headingsOf(markdown) {
+    const out = [];
+    const seen = new Map();
+    String(markdown || '').split(/\r?\n/).forEach((line) => {
+      const m = line.match(/^(#{1,4})\s+(.+?)\s*$/);
+      if (!m) return;
+      const text = m[2].replace(/[*_`]/g, '').trim();
+      if (!text) return;
+      let id = slugify(text) || 'h' + out.length;
+      const n = seen.get(id) || 0;
+      seen.set(id, n + 1);
+      if (n) id = id + '-' + (n + 1);
+      out.push({ level: m[1].length, text: text, id: id });
+    });
+    return out;
+  }
+
+  /** تظليل: نص واحد مكرر مايتسجلش مرتين، وسقف ٦٠ */
+  function addHighlight(list, text, at, max) {
+    const cap = Number.isFinite(max) && max > 0 ? Math.floor(max) : 60;
+    const rows = (Array.isArray(list) ? list : []).filter((h) => h && h.text);
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (clean.length < 3) return rows;
+    if (rows.some((h) => h.text === clean)) return rows;
+    return [{ text: clean, at: at || new Date().toISOString() }].concat(rows).slice(0, cap);
+  }
+
+  function removeHighlight(list, text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    return (Array.isArray(list) ? list : []).filter((h) => h && h.text && h.text !== clean);
+  }
+
+  /** ريلز نفس اليوم والشهر من سنين فاتت */
+  function onThisDay(entries, nowIso) {
+    const now = nowIso ? new Date(nowIso) : new Date();
+    const base = Number.isNaN(now.getTime()) ? new Date() : now;
+    const mm = String(base.getMonth() + 1).padStart(2, '0');
+    const dd = String(base.getDate()).padStart(2, '0');
+    const year = base.getFullYear();
+    return (entries || []).filter((e) => {
+      const d = String((e && e.createdAt) || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+      if (d.slice(5) !== mm + '-' + dd) return false;
+      return Number(d.slice(0, 4)) < year;
+    });
+  }
+
+  /** رف الشهور: كل شهر وعدّاد الريلز فيه، الأحدث الأول */
+  function monthBuckets(entries) {
+    const map = new Map();
+    (entries || []).forEach((e) => {
+      const d = String((e && e.createdAt) || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(d)) return;
+      map.set(d, (map.get(d) || 0) + 1);
+    });
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([key, count]) => ({ key: key, count: count }));
+  }
+
+  /** حدود الشهر عشان فلتر after/before */
+  function monthRange(key) {
+    const m = String(key || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return { after: '', before: '' };
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    return { after: m[1] + '-' + m[2] + '-01', before: m[1] + '-' + m[2] + '-' + String(last).padStart(2, '0') };
+  }
+
   return {
     normalizeUrl,
     formatBytes,
@@ -2220,6 +2329,14 @@
     searchIndex,
     snippetFor,
     parseCaptionText,
+    parseTimeToken,
+    timeLabel,
+    headingsOf,
+    addHighlight,
+    removeHighlight,
+    onThisDay,
+    monthBuckets,
+    monthRange,
     pickCaptionTrack,
     extractCaptionTracks,
     zipStore,

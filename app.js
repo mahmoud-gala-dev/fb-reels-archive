@@ -86,7 +86,10 @@
       'watchWatched',
       'updateBar', 'updateText', 'updateGo', 'updateLater', 'pasteUrl',
       'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear',
-      'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip'
+      'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip',
+      'artSmaller', 'artBigger', 'artWidth', 'artFocus', 'artSpeak', 'artMark', 'artToc',
+      'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
+      'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -1660,6 +1663,9 @@
 
   function renderGrid() {
     renderArchiveChip();
+    renderResumeRow();
+    renderOnDayRow();
+    renderMonths();
     const all = currentView();
     const paged = F.paginate(all, filter.page, filter.size);
     filter.page = paged.page;
@@ -2489,6 +2495,7 @@
 
   function renderArticle(entry) {
     if (!entry) return;
+    applyReadPrefs();
     const a = articleOf(entry);
     const editing = artMode === 'edit' || !!(route && route.edit);
     if (els.artReadView) els.artReadView.hidden = editing;
@@ -2512,6 +2519,9 @@
       els.artProse.setAttribute('dir', isAr ? 'rtl' : 'ltr');
       els.artProse.classList.toggle('is-ar', isAr);
       setArtSaved('');
+      renderToc(md);
+      applyHighlights(entry);
+      restoreReading(entry.id);
     }
     if (els.artBack) els.artBack.textContent = L('→ رجوع للفيديو', '→ Back to the video');
     if (I18.localize) I18.localize(els.viewArticle);
@@ -3985,7 +3995,7 @@
       toast(L('ده مش ترانكسكريبت — ده غلاف صفحة.', 'That is a page wrapper, not a transcript.'), 'warn', 5000);
       return false;
     }
-    const rec = { text: parsed.text, lang: lang || '', source: source || 'manual', at: Date.now(), chars: parsed.text.length, cues: parsed.cues };
+    const rec = { text: parsed.text, lang: lang || '', source: source || 'manual', at: Date.now(), chars: parsed.text.length, cues: parsed.cues, cueList: (parsed.cueList || []).slice(0, 4000) };
     const ok = await idb.set(TR_STORE, entry.id, rec);
     transcripts.set(entry.id, rec);
     entry.transcriptText = rec.text;
@@ -3993,6 +4003,7 @@
     entry.updatedAt = new Date().toISOString();
     save();
     if (!ok) toast(L('اتحفظ في الذاكرة بس — IndexedDB رفض.', 'Kept in memory only — IndexedDB refused.'), 'warn', 5000);
+    renderTranscript(entry);
     return true;
   }
 
@@ -4004,6 +4015,7 @@
     await idb.del(TR_STORE, entry.id);
     entry.updatedAt = new Date().toISOString();
     save();
+    renderTranscript(entry);
   }
 
   /** سلسلة جلب الترجمة — كل مسار معزول وبيقول سبب فشله */
@@ -4119,6 +4131,74 @@
         els.trHint.className = 'res-hint';
       }
     }
+    if (els.trFindRow) els.trFindRow.hidden = !rec;
+    if (els.trQuote) els.trQuote.hidden = !rec;
+    renderTrHits(entry);
+  }
+
+  function transcriptRec(entry) {
+    if (!entry) return null;
+    return transcripts.get(entry.id) || (entry.transcriptText ? { text: entry.transcriptText, chars: entry.transcriptText.length, cueList: [] } : null);
+  }
+
+  function renderTrHits(entry) {
+    if (!els.trHits || !els.trFindRow) return;
+    const rec = transcriptRec(entry);
+    const q = els.trFind ? F.normArabic(els.trFind.value || '') : '';
+    if (!rec || !q) {
+      els.trHits.hidden = true;
+      els.trHits.innerHTML = '';
+      if (els.trFindOut) els.trFindOut.textContent = '';
+      return;
+    }
+    const cues = (rec.cueList || []).filter((c) => c && F.normArabic(c.text).indexOf(q) !== -1).slice(0, 20);
+    els.trHits.innerHTML = '';
+    els.trHits.hidden = false;
+    if (els.trFindOut) els.trFindOut.textContent = cues.length ? L(cues.length + ' نتيجة', cues.length + ' hits') : L('مفيش نتيجة', 'No hits');
+    if (!cues.length) return;
+    const info = F.normalizeUrl(entry.url);
+    cues.forEach((c) => {
+      const li = document.createElement('li');
+      li.className = 'tr-hit';
+      const t = document.createElement('span');
+      t.className = 'tr-time';
+      t.textContent = F.timeLabel(c.t);
+      const txt = document.createElement('span');
+      txt.className = 'tr-hit-text';
+      txt.textContent = c.text;
+      txt.setAttribute('data-raw', '1');
+      li.appendChild(t);
+      li.appendChild(txt);
+      if (info.isYouTube) {
+        const a = document.createElement('a');
+        a.className = 'tr-open';
+        a.href = 'https://www.youtube.com/watch?v=' + info.id + '&t=' + c.t + 's';
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = L('افتح عند ' + F.timeLabel(c.t), 'Open at ' + F.timeLabel(c.t));
+        li.appendChild(a);
+      }
+      els.trHits.appendChild(li);
+    });
+  }
+
+  async function quoteTranscriptSelection() {
+    const entry = findEntry(route.id);
+    if (!entry) return false;
+    const sel = window.getSelection ? String(window.getSelection().toString() || '') : '';
+    const text = sel.replace(/\s+/g, ' ').trim();
+    if (text.length < 3) {
+      toast(L('حدّد سطر من النص الأول.', 'Select a line from the transcript first.'), 'warn');
+      return false;
+    }
+    const a = articleOf(entry);
+    a.markdown = (a.markdown ? String(a.markdown).replace(/\s*$/, '\n\n') : '') + '> ' + text + '\n\n';
+    a.updatedAt = new Date().toISOString();
+    await persistArticle(entry);
+    save();
+    if (els.artMd) els.artMd.value = a.markdown;
+    toast(L('اتضاف الاقتباس لمقالة الريل.', 'Quote added to the reel article.'), 'ok', 6000).action(L('افتح المقالة', 'Open article'), () => navigateTo('#/article/' + entry.id));
+    return true;
   }
 
   /* ===== v87: المراجعة الأسبوعية (50) ===== */
@@ -6133,6 +6213,275 @@
     }
   }
 
+  /* ===== v97: موضع القراءة، في مثل هذا اليوم، رف الشهور ===== */
+  const READ_KEY = 'fra.readpos.v1';
+
+  function readPositions() {
+    const raw = readJsonLS(READ_KEY);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  }
+
+  function saveReadPos(id, pct) {
+    if (!id) return;
+    const all = readPositions();
+    const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    all[id] = { pct: v, at: new Date().toISOString() };
+    writeJsonLS(READ_KEY, all);
+  }
+
+  function getReadPos(id) {
+    const all = readPositions();
+    return (id && all[id]) || null;
+  }
+
+  function scrollPct() {
+    const el = document.scrollingElement || document.documentElement;
+    const max = (el.scrollHeight || 0) - (el.clientHeight || 0);
+    if (max <= 0) return 0;
+    return (el.scrollTop / max) * 100;
+  }
+
+  function trackReading() {
+    if (route.view !== 'article' || !route.id) return;
+    saveReadPos(route.id, scrollPct());
+  }
+
+  function restoreReading(id) {
+    const pos = getReadPos(id);
+    if (!pos || pos.pct < 3) return;
+    setTimeout(() => {
+      const el = document.scrollingElement || document.documentElement;
+      const max = (el.scrollHeight || 0) - (el.clientHeight || 0);
+      if (max > 0) window.scrollTo(0, Math.round((pos.pct / 100) * max));
+    }, 120);
+  }
+
+  function renderResumeRow() {
+    if (!els.resumeRow || !els.resumeList) return;
+    const all = readPositions();
+    const rows = Object.keys(all)
+      .map((id) => ({ id: id, pos: all[id], entry: findEntry(id) }))
+      .filter((r) => r.entry && r.pos && r.pos.pct >= 3 && r.pos.pct <= 97)
+      .sort((a, b) => String(b.pos.at).localeCompare(String(a.pos.at)))
+      .slice(0, 4);
+    els.resumeRow.hidden = !rows.length;
+    els.resumeList.innerHTML = '';
+    rows.forEach((r) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'resume-card';
+      b.dataset.id = r.id;
+      const t = document.createElement('span');
+      t.className = 'resume-title';
+      t.textContent = r.entry.title || 'ريل';
+      t.setAttribute('data-raw', '1');
+      const m = document.createElement('span');
+      m.className = 'resume-meta';
+      m.textContent = L('وصلت ' + r.pos.pct + '%', r.pos.pct + '% read');
+      b.appendChild(t);
+      b.appendChild(m);
+      b.addEventListener('click', () => navigateTo('#/article/' + r.id));
+      els.resumeList.appendChild(b);
+    });
+  }
+
+  function renderOnDayRow() {
+    if (!els.onDayRow || !els.onDayList) return;
+    const list = F.onThisDay(state.entries, new Date().toISOString()).slice(0, 4);
+    els.onDayRow.hidden = !list.length;
+    els.onDayList.innerHTML = '';
+    list.forEach((e) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'resume-card';
+      b.dataset.id = e.id;
+      const t = document.createElement('span');
+      t.className = 'resume-title';
+      t.textContent = e.title || 'ريل';
+      t.setAttribute('data-raw', '1');
+      const m = document.createElement('span');
+      m.className = 'resume-meta';
+      m.textContent = F.formatDate(e.createdAt);
+      b.appendChild(t);
+      b.appendChild(m);
+      b.addEventListener('click', () => navigateTo('#/watch/' + e.id));
+      els.onDayList.appendChild(b);
+    });
+  }
+
+  function renderMonths() {
+    if (!els.railMonths) return;
+    const buckets = F.monthBuckets(state.entries).slice(0, 24);
+    els.railMonths.innerHTML = '';
+    if (!buckets.length) {
+      const p = document.createElement('p');
+      p.className = 'rail-empty';
+      p.textContent = L('مفيش شهور لسه.', 'No months yet.');
+      els.railMonths.appendChild(p);
+      return;
+    }
+    buckets.forEach((b) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rail-row';
+      btn.dataset.month = b.key;
+      const label = document.createElement('span');
+      label.className = 'rail-row-label';
+      label.textContent = b.key;
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = b.count;
+      btn.appendChild(label);
+      btn.appendChild(count);
+      btn.addEventListener('click', () => {
+        const range = F.monthRange(b.key);
+        filter.after = range.after;
+        filter.before = range.before;
+        filter.archived = '';
+        filter.page = 1;
+        renderGrid();
+        toast(L('بتعرض شهر ' + b.key + ' (' + b.count + ' ريل)', 'Showing ' + b.key + ' (' + b.count + ' reels)'), 'ok');
+      });
+      els.railMonths.appendChild(btn);
+    });
+  }
+
+  function bindV97() {
+    let t = 0;
+    window.addEventListener('scroll', () => {
+      if (t) return;
+      t = setTimeout(() => { t = 0; trackReading(); }, 500);
+    }, { passive: true });
+    if (els.artSmaller) els.artSmaller.addEventListener('click', () => setReadPref('readFont', Math.max(0, readPrefs().font - 1)));
+    if (els.artBigger) els.artBigger.addEventListener('click', () => setReadPref('readFont', Math.min(2, readPrefs().font + 1)));
+    if (els.artWidth) els.artWidth.addEventListener('click', () => setReadPref('readWidth', !readPrefs().wide));
+    if (els.artFocus) els.artFocus.addEventListener('click', () => { setReadPref('readFocus', !readPrefs().focus); });
+    if (els.artSpeak) els.artSpeak.addEventListener('click', toggleSpeak);
+    if (els.artMark) els.artMark.addEventListener('click', markSelection);
+    if (els.trFind) els.trFind.addEventListener('input', () => renderTrHits(findEntry(route.id)));
+    if (els.trQuote) els.trQuote.addEventListener('click', () => { void quoteTranscriptSelection(); });
+  }
+
+  /* ===== v97: فهرس، حجم الخط، وضع التركيز، قراءة صوتية، تظليل ===== */
+  function readPrefs() {
+    const p = state.prefs || {};
+    return { font: Math.max(0, Math.min(2, Number(p.readFont) || 0)), wide: !!p.readWidth, focus: !!p.readFocus };
+  }
+
+  function applyReadPrefs() {
+    const r = readPrefs();
+    document.documentElement.style.setProperty('--read-scale', String(1 + r.font * 0.1));
+    if (els.viewArticle) els.viewArticle.classList.toggle('is-wide', r.wide);
+    document.body.classList.toggle('is-focus', r.focus && route.view === 'article');
+    if (els.artWidth) els.artWidth.setAttribute('aria-pressed', r.wide ? 'true' : 'false');
+    if (els.artFocus) els.artFocus.setAttribute('aria-pressed', r.focus ? 'true' : 'false');
+  }
+
+  function setReadPref(key, value) {
+    state.prefs = state.prefs || {};
+    state.prefs[key] = value;
+    save();
+    applyReadPrefs();
+  }
+
+  function renderToc(md) {
+    if (!els.artToc) return;
+    els.artToc.innerHTML = '';
+    const nodes = els.artProse ? Array.from(els.artProse.querySelectorAll('h1,h2,h3,h4')) : [];
+    if (nodes.length < 2) { els.artToc.hidden = true; return; }
+    els.artToc.hidden = false;
+    const title = document.createElement('p');
+    title.className = 'art-toc-title';
+    title.textContent = L('فهرس المقالة', 'Contents');
+    els.artToc.appendChild(title);
+    const used = new Map();
+    nodes.forEach((node) => {
+      const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      let id = F.slugify(text) || 'h' + used.size;
+      const n = used.get(id) || 0;
+      used.set(id, n + 1);
+      if (n) id = id + '-' + (n + 1);
+      node.id = id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'art-toc-link lvl-' + (node.tagName === 'H1' ? 1 : node.tagName === 'H2' ? 2 : node.tagName === 'H3' ? 3 : 4);
+      b.textContent = text;
+      b.setAttribute('data-raw', '1');
+      b.addEventListener('click', () => node.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      els.artToc.appendChild(b);
+    });
+  }
+
+  function applyHighlights(entry) {
+    const list = (entry && entry.highlights) || [];
+    if (!els.artProse || !list.length) return;
+    const phrases = list.map((h) => h.text).filter((t) => t && t.length >= 3);
+    if (!phrases.length) return;
+    const walker = document.createTreeWalker(els.artProse, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let n = walker.nextNode();
+    while (n) { nodes.push(n); n = walker.nextNode(); }
+    nodes.forEach((node) => {
+      const text = node.nodeValue || '';
+      let hit = null;
+      phrases.forEach((p) => { if (!hit && text.indexOf(p) !== -1) hit = p; });
+      if (!hit) return;
+      const parts = text.split(hit);
+      const frag = document.createDocumentFragment();
+      parts.forEach((part, i) => {
+        if (i) {
+          const mark = document.createElement('mark');
+          mark.className = 'hl';
+          mark.textContent = hit;
+          frag.appendChild(mark);
+        }
+        if (part) frag.appendChild(document.createTextNode(part));
+      });
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  function markSelection() {
+    const entry = findEntry(route.id);
+    if (!entry) return null;
+    const sel = window.getSelection ? window.getSelection() : null;
+    const text = sel ? String(sel.toString() || '').replace(/\s+/g, ' ').trim() : '';
+    if (text.length < 3) { toast(L('حدّد نص من المقالة الأول.', 'Select some text in the article first.'), 'warn'); return null; }
+    entry.highlights = F.addHighlight(entry.highlights, text, new Date().toISOString());
+    save();
+    renderArticle(entry);
+    toast(L('اتظلّل.', 'Highlighted.'), 'ok');
+    return text;
+  }
+
+  function readAloudText(entry) {
+    const a = articleOf(entry);
+    return String((a && a.markdown) || '').replace(/[#*_>`]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function toggleSpeak() {
+    const entry = findEntry(route.id);
+    if (!entry || !window.speechSynthesis) { toast(L('المتصفح مش بيدعم القراءة الصوتية.', 'This browser has no speech support.'), 'warn'); return; }
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      if (els.artSpeak) els.artSpeak.setAttribute('aria-pressed', 'false');
+      return;
+    }
+    const text = readAloudText(entry);
+    if (!text) { toast(L('مفيش نص يتقري.', 'Nothing to read.'), 'warn'); return; }
+    const u = new SpeechSynthesisUtterance(text.slice(0, 30000));
+    const ar = /[\u0600-\u06FF]/.test(text);
+    u.lang = ar ? 'ar-EG' : 'en-US';
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const match = voices.find((v) => v.lang && v.lang.toLowerCase().indexOf(ar ? 'ar' : 'en') === 0);
+    if (match) u.voice = match;
+    else if (ar) toast(L('مفيش صوت عربي على الجهاز — هيقرا بصوت المتصفح الافتراضي.', 'No Arabic voice on this device — the default voice will read it.'), 'warn', 5000);
+    u.onend = () => { if (els.artSpeak) els.artSpeak.setAttribute('aria-pressed', 'false'); };
+    window.speechSynthesis.speak(u);
+    if (els.artSpeak) els.artSpeak.setAttribute('aria-pressed', 'true');
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -6175,6 +6524,7 @@
     bindV84();
     bindV95();
     bindV96();
+    bindV97();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -6327,6 +6677,18 @@
     renderTrash: renderTrash,
     settings: { open: openSettings, close: closeSettings, sync: syncSettingsUI },
     toggleApplied: toggleApplied,
+    markSelection: markSelection,
+    toggleSpeak: toggleSpeak,
+    setReadPref: setReadPref,
+    applyReadPrefs: applyReadPrefs,
+    renderToc: renderToc,
+    renderTrHits: renderTrHits,
+    quoteTranscriptSelection: quoteTranscriptSelection,
+    saveReadPos: saveReadPos,
+    getReadPos: getReadPos,
+    renderMonths: renderMonths,
+    renderResumeRow: renderResumeRow,
+    renderOnDayRow: renderOnDayRow,
     setArchiveDays: setArchiveDays,
     archiveDays: archiveDays,
     copyDigest: copyDigest,

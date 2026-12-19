@@ -512,3 +512,110 @@ test('إضافة رابط إنستجرام: بيتحفظ بمصدره الصح',
   assert.equal(e.url, 'https://www.instagram.com/reel/CxAbC123/');
   assert.equal(app.F.sourceOf(e), 'instagram');
 });
+
+/* ===== v97: قراءة، فهرس، تظليل، بحث في الترجمة، صفوف ===== */
+test('موضع القراءة: بيتسجل ويظهر في «كمّل قراءة»', async () => {
+  const { app, doc } = await bootApp({
+    storage: { entries: [entry({ id: 'r1', title: 'مقالة طويلة', article: { markdown: '# عنوان\n\n## جزء\n\nنص كتير هنا\n' } })], prefs: {} }
+  });
+  app.saveReadPos('r1', 40);
+  assert.equal(app.getReadPos('r1').pct, 40);
+  app.navigateTo('#/');
+  await new Promise((r) => setTimeout(r, 60));
+  const row = doc.getElementById('resumeRow');
+  assert.equal(row.hidden, false);
+  assert.match(doc.getElementById('resumeList').textContent, /مقالة طويلة/);
+  assert.match(doc.getElementById('resumeList').textContent, /40%/);
+});
+
+test('فهرس المقالة: بيتبني من العناوين وبيربط العناصر', async () => {
+  const { app, doc } = await bootApp({
+    storage: { entries: [entry({ id: 't1', article: { markdown: '# عنوان\n\n## أول\n\nنص\n\n## تاني\n\nنص\n' } })], prefs: {} }
+  });
+  app.navigateTo('#/article/t1');
+  await new Promise((r) => setTimeout(r, 80));
+  const toc = doc.getElementById('artToc');
+  assert.equal(toc.hidden, false);
+  const links = toc.querySelectorAll('.art-toc-link');
+  assert.equal(links.length, 2);
+  assert.equal(doc.getElementById('artProse').querySelector('h2').id, 'أول');
+});
+
+test('تظليل: بيتسجل على الريل ويتعرض كـmark', async () => {
+  const { app, doc, window: w } = await bootApp({
+    storage: { entries: [entry({ id: 'h1', article: { markdown: '# عنوان\n\nنص مهم جدًا هنا\n' } })], prefs: {} }
+  });
+  app.navigateTo('#/article/h1');
+  await new Promise((r) => setTimeout(r, 80));
+  const prose = doc.getElementById('artProse');
+  const sel = w.getSelection();
+  const tn = Array.from(prose.querySelectorAll('p')).map((p) => p.firstChild).find((n) => n && n.nodeValue && n.nodeValue.indexOf('نص مهم') !== -1);
+  assert.ok(tn, 'لقيت النص');
+  const range = doc.createRange();
+  range.setStart(tn, 0);
+  range.setEnd(tn, Math.min(7, tn.nodeValue.length));
+  sel.removeAllRanges();
+  sel.addRange(range);
+  doc.getElementById('artMark').click();
+  const e = app.state().entries.find((x) => x.id === 'h1');
+  assert.equal(e.highlights.length, 1);
+  assert.ok(doc.querySelector('#artProse mark.hl'));
+});
+
+test('حجم الخط ووضع التركيز: بيتغيروا ويتحفظوا', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f1', article: { markdown: '# x\n\nنص\n' } })], prefs: {} } });
+  app.navigateTo('#/article/f1');
+  await new Promise((r) => setTimeout(r, 60));
+  doc.getElementById('artBigger').click();
+  assert.equal(app.state().prefs.readFont, 1);
+  assert.equal(doc.documentElement.style.getPropertyValue('--read-scale'), '1.1');
+  doc.getElementById('artFocus').click();
+  assert.equal(doc.body.classList.contains('is-focus'), true);
+  assert.equal(doc.getElementById('artFocus').getAttribute('aria-pressed'), 'true');
+});
+
+test('بحث في الترجمة: بيلاقي الكيو ويعرض وقته', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'tr1', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })], prefs: {} } });
+  app.navigateTo('#/watch/tr1');
+  await new Promise((r) => setTimeout(r, 60));
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\nالخوارزميات مهمة\n\n2\n00:01:05,500 --> 00:01:08,000\nكلام تاني خالص\n';
+  await app.saveTranscript(app.state().entries[0], srt, 'manual', 'ar');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doc.getElementById('trFindRow').hidden, false);
+  doc.getElementById('trFind').value = 'الخوارزميات';
+  doc.getElementById('trFind').dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 40));
+  const hits = doc.querySelectorAll('#trHits .tr-hit');
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].textContent, /00:01/);
+  assert.match(hits[0].querySelector('.tr-open').getAttribute('href'), /t=1s/);
+});
+
+test('اقتباس من الترجمة: بيتضاف لمقالة الريل', async () => {
+  const { app, window: w } = await bootApp({ storage: { entries: [entry({ id: 'q1', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })], prefs: {} } });
+  app.navigateTo('#/watch/q1');
+  await new Promise((r) => setTimeout(r, 60));
+  const e = app.state().entries[0];
+  await app.saveTranscript(e, '1\n00:00:01,000 --> 00:00:03,000\nسطر يتقتبس\n', 'manual', 'ar');
+  const pre = w.document.getElementById('trPreview');
+  const range = w.document.createRange();
+  range.selectNodeContents(pre);
+  const sel = w.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const ok = await app.quoteTranscriptSelection();
+  assert.equal(ok, true);
+  assert.match(e.article.markdown, /^> /m);
+});
+
+test('الشهور: رف بيعرض الشهور ويفلتر بيها', async () => {
+  const { app, doc } = await bootApp({
+    storage: { entries: [entry({ id: 'm1', createdAt: '2026-12-01T00:00:00Z' }), entry({ id: 'm2', createdAt: '2026-11-05T00:00:00Z' })], prefs: {} }
+  });
+  const rows = doc.querySelectorAll('#railMonths .rail-row');
+  assert.ok(rows.length >= 2);
+  rows[0].click();
+  await new Promise((r) => setTimeout(r, 60));
+  const ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.equal(JSON.stringify(ids), JSON.stringify(['m1']));
+});
