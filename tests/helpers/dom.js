@@ -8,6 +8,30 @@ const ROOT = path.join(__dirname, '..', '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 const LS_KEY = 'fra.v3';
+const DB_NAME = 'fra-posters';
+const DB_STORES = ['thumbs', 'posters', 'articles', 'snaps', 'autobak'];
+
+/** بيفتح القاعدة ويفضّي المخازن قبل إقلاع التطبيق */
+function clearStores() {
+  return new Promise((resolve) => {
+    const req = indexedDB.open(DB_NAME, 4);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      DB_STORES.forEach((name) => { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name); });
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      const names = Array.from(db.objectStoreNames);
+      if (!names.length) { db.close(); resolve(); return; }
+      const tx = db.transaction(names, 'readwrite');
+      names.forEach((n) => tx.objectStore(n).clear());
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); resolve(); };
+    };
+    req.onerror = () => resolve();
+  });
+}
 
 async function bootApp(opts) {
   const o = opts || {};
@@ -15,6 +39,8 @@ async function bootApp(opts) {
   const dom = new JSDOM(html, { url: o.url || 'https://example.test/', pretendToBeVisual: true, runScripts: 'outside-only' });
   const w = dom.window;
 
+  // كل اختبار بيبدأ بمخازن نضيفة (fake-indexeddb مشترك على مستوى العملية)
+  await clearStores();
   w.indexedDB = indexedDB;
   w.IDBKeyRange = IDBKeyRange;
   w.matchMedia = () => ({ matches: false, media: '', addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });

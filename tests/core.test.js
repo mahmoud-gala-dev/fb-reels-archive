@@ -571,3 +571,67 @@ test('keepInline: لو IndexedDB مش متاح، المقالة تفضل في ا
   assert.equal(split.articles.length, 0);
   assert.equal(split.state.entries[0].article.markdown, 'نص');
 });
+
+/* ===== v86: كل اللينكات في النص، مش أول واحد ===== */
+test('parseBulkLines: بياخد كل اللينكات حتى لو كذا واحد في سطر', () => {
+  const rows = F.parseBulkLines('شوف ده https://fb.watch/x1 وده https://fb.watch/x2\nhttps://www.youtube.com/watch?v=abc123XYZ');
+  assert.equal(rows.filter((r) => r.ok).length, 3);
+  assert.deepEqual(rows.filter((r) => r.ok).map((r) => r.url), [
+    'https://fb.watch/x1',
+    'https://fb.watch/x2',
+    'https://www.youtube.com/watch?v=abc123XYZ'
+  ]);
+  assert.equal(rows[0].raw, 'https://fb.watch/x1');
+});
+
+test('parseBulkLines: سطر من غير لينك بيبقى صف مرفوض، والتكرار بيتشال', () => {
+  const rows = F.parseBulkLines('كلام عادي\nhttps://www.facebook.com/reel/1\nhttps://www.facebook.com/reel/1?fbclid=zz');
+  assert.equal(rows[0].ok, false);
+  assert.equal(rows[0].reason, 'no-link');
+  assert.equal(rows.filter((r) => r.ok).length, 1);
+});
+
+test('extractUrls: بينضف علامات الترقيم ونهايات الأقواس', () => {
+  const urls = F.extractUrls('(شوف https://www.facebook.com/reel/99/). وبعدين https://youtu.be/abc123،');
+  assert.deepEqual(urls.map((u) => u.url), ['https://www.facebook.com/reel/99', 'https://www.youtube.com/watch?v=abc123']);
+  assert.equal(urls[0].isFacebook, true);
+  assert.equal(urls[1].isYouTube, true);
+});
+
+/* ===== v86: نسخ محلية دوّارة + فحص السلامة ===== */
+test('snapshotDue: نسخة كل ٢٤ ساعة', () => {
+  const now = '2026-12-19T12:00:00.000Z';
+  assert.equal(F.snapshotDue({}, now).due, true);
+  assert.equal(F.snapshotDue({ lastAutoSnapshotAt: '2026-12-19T06:00:00.000Z' }, now).due, false);
+  assert.equal(F.snapshotDue({ lastAutoSnapshotAt: '2026-12-18T06:00:00.000Z' }, now).due, true);
+});
+
+test('trimSnapshots: بيسيب الأحدث بس', () => {
+  const list = ['1', '2', '3', '4', '5', '6'].map((n) => ({ at: '2026-12-0' + n + 'T00:00:00.000Z' }));
+  const kept = F.trimSnapshots(list, 5);
+  assert.equal(kept.length, 5);
+  assert.equal(kept[0].at, '2026-12-06T00:00:00.000Z');
+  assert.equal(kept.some((x) => x.at === '2026-12-01T00:00:00.000Z'), false);
+});
+
+test('integrityReport: بيشم كل حالات الكسر', () => {
+  const state = {
+    entries: [
+      { id: 'a', url: 'https://x/a', article: { stored: true } },
+      { id: 'a', url: 'https://x/a' },
+      { id: 'b', url: '' },
+      { id: 'c', url: 'https://x/c', article: { stored: true } }
+    ],
+    trash: [{ entry: { id: 't1' } }]
+  };
+  const r = F.integrityReport(state, { articleIds: ['a', 't1', 'orphan'], posterIds: ['b', 'ghost'] });
+  assert.deepEqual(r.dupes, ['a']);
+  assert.deepEqual(r.noUrl, ['b']);
+  assert.deepEqual(r.missingArticles, ['c']);
+  assert.deepEqual(r.orphanArticles, ['orphan']);
+  assert.deepEqual(r.orphanPosters, ['ghost']);
+  assert.equal(r.clean, false);
+  // ولما كل حاجة سليمة
+  const ok = F.integrityReport({ entries: [{ id: 'a', url: 'https://x/a', article: { stored: true } }], trash: [] }, { articleIds: ['a'], posterIds: [] });
+  assert.equal(ok.clean, true);
+});

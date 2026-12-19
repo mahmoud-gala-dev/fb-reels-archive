@@ -6,11 +6,12 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_VERSION = 3;
+  const IDB_VERSION = 4;
   const IDB_STORE = 'thumbs';
   const IDB_LEGACY = 'posters';
   const ART_STORE = 'articles';
   const SNAP_STORE = 'snaps';
+  const BAK_STORE = 'autobak';
   const MAX_THUMBS = 300;
   const MAX_BYTES = 50 * 1024 * 1024;
   const MAX_POSTER_W = 480;
@@ -70,6 +71,7 @@
       'backupBar', 'backupBarText', 'backupNow', 'backupLater',
       'selTag', 'selFav', 'selExport', 'railSettings',
       'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
+      'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
       'readerModal', 'readerClose', 'readerTitle', 'readerText', 'readerMeta',
@@ -115,6 +117,7 @@
             if (!db.objectStoreNames.contains(IDB_LEGACY)) db.createObjectStore(IDB_LEGACY);
             if (!db.objectStoreNames.contains(ART_STORE)) db.createObjectStore(ART_STORE);
             if (!db.objectStoreNames.contains(SNAP_STORE)) db.createObjectStore(SNAP_STORE);
+            if (!db.objectStoreNames.contains(BAK_STORE)) db.createObjectStore(BAK_STORE);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -1669,7 +1672,7 @@
       label.textContent = row.ok ? row.url : row.raw;
       const state_ = document.createElement('span');
       state_.className = 'bulk-state ' + (!row.ok ? 'bad' : known ? 'warn' : 'ok');
-      state_.textContent = !row.ok ? 'رابط غلط' : known ? 'محفوظ' : 'جديد';
+      state_.textContent = !row.ok ? (row.reason === 'no-link' ? 'مفيش رابط' : 'رابط غلط') : known ? 'محفوظ' : 'جديد';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn ghost small';
@@ -3444,6 +3447,101 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v86: نسخ محلية دوّارة (آخر ٥) ===== */
+  async function autoSnapshotNow(reason) {
+    const articles = await collectArticles();
+    const payload = F.buildBackup(state, { posters: {}, articles: articles });
+    const at = new Date().toISOString();
+    const row = { at: at, count: payload.entries.length, reason: reason || 'auto', payload: payload };
+    const ok = await idb.set(BAK_STORE, at, row);
+    if (!ok) return null;
+    const all = await idb.all(BAK_STORE);
+    const list = [];
+    all.forEach((v, k) => { if (v && v.at) list.push({ at: v.at, count: v.count || 0 }); });
+    const keep = F.trimSnapshots(list, F.AUTO_SNAPSHOT_KEEP);
+    const keepSet = new Set(keep.map((x) => x.at));
+    const drop = list.filter((x) => !keepSet.has(x.at));
+    for (const x of drop) await idb.del(BAK_STORE, x.at);
+    state.meta = state.meta || {};
+    state.meta.lastAutoSnapshotAt = at;
+    save();
+    return { at: at, count: row.count, dropped: drop.length };
+  }
+
+  async function maybeAutoSnapshot() {
+    const st = F.snapshotDue(state.meta, new Date().toISOString(), F.AUTO_SNAPSHOT_HOURS);
+    if (!st.due) return null;
+    if (!state.entries.length) return null;
+    return await autoSnapshotNow('auto');
+  }
+
+  async function listSnapshots() {
+    const all = await idb.all(BAK_STORE);
+    const list = [];
+    all.forEach((v, k) => {
+      if (v && v.at) list.push({ at: v.at, count: v.count || 0, size: JSON.stringify(v.payload || {}).length });
+    });
+    return list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+
+  async function restoreSnapshot(at) {
+    const row = await idb.get(BAK_STORE, at);
+    if (!row || !row.payload) { toast(L('النسخة دي مش موجودة.', 'That snapshot is gone.'), 'warn'); return 0; }
+    const parsed = F.readBackup(row.payload);
+    if (!parsed.ok) { toast(L('النسخة دي مش صالحة.', 'That snapshot is not valid.'), 'bad'); return 0; }
+    const res = applyBackupParts(parsed);
+    let arts = 0;
+    for (const [id, a] of Object.entries(parsed.articles || {})) {
+      const entry = findEntry(id);
+      if (!entry) continue;
+      entry.article = Object.assign({}, a);
+      await persistArticle(entry);
+      arts += 1;
+    }
+    save();
+    refreshCurrentView();
+    updateTrashBadge();
+    toast(L('اترجعت نسخة ' + F.formatDate(at) + ' — اتضاف ' + res.added + ' ريل' + (arts ? ' و' + arts + ' مقالة' : '') + '.', 'Restored the ' + F.formatDate(at) + ' snapshot.'), 'ok', 6500);
+    return res.added;
+  }
+
+  /* ===== v86: فحص وإصلاح ===== */
+  async function runIntegrity(repair) {
+    const artMap = await idb.all(ART_STORE);
+    const snapMap = await idb.all(SNAP_STORE);
+    const report = F.integrityReport(state, { articleIds: Array.from(artMap.keys()), posterIds: Array.from(thumbBlobs.keys()) });
+    if (!repair) return report;
+    let fixed = 0;
+    // سجلات يتيمة
+    for (const id of report.orphanArticles) { await idb.del(ART_STORE, id); fixed += 1; }
+    for (const id of report.orphanPosters) { await idb.del(IDB_STORE, id); fixed += 1; }
+    // مقالات ضاعت: بنشيل علامة التخزين عشان الواجهة تقول الحقيقة بدل ما تفترض وجودها
+    for (const id of report.missingArticles) {
+      const e = findEntry(id);
+      if (e && e.article) { e.article = Object.assign({}, e.article, { stored: true, missing: true }); fixed += 1; }
+    }
+    // سجلات موردين لمقالة/ريل مش موجود
+    const live = new Set(state.entries.map((e) => e.id));
+    (state.trash || []).forEach((r) => { if (r && r.entry) live.add(r.entry.id); });
+    snapMap.forEach((v, k) => {
+      const id = String(k).split(':')[0];
+      if (!live.has(id)) { void idb.del(SNAP_STORE, k); fixed += 1; }
+    });
+    // تكرار نفس المعرف: بنسيب الأول ونحوّل الباقي لمعرف جديد
+    report.dupes.forEach((id) => {
+      const seen = new Set();
+      state.entries = state.entries.filter((e) => {
+        if (!e || e.id !== id) return true;
+        if (!seen.has(id)) { seen.add(id); return true; }
+        e.id = F.uid();
+        fixed += 1;
+        return true;
+      });
+    });
+    if (fixed) save();
+    return Object.assign({}, report, { fixed: fixed });
+  }
+
   /* ===== v84: إعدادات + نسخة سحابية (Gist) + قارئ أوفلاين ===== */
   const CLOUD_KEY = 'fra.cloud.v1';
   const AI_KEY_STORE = 'fra.ai.v1';
@@ -3458,6 +3556,17 @@
   function setCloudCfg(next) { writeJsonLS(CLOUD_KEY, next); }
   function aiCfg() { return readJsonLS(AI_KEY_STORE); }
   function setAiCfg(next) { writeJsonLS(AI_KEY_STORE, next); }
+
+  function integrityLine(r) {
+    if (r.clean) return L('الأرشيف سليم: ' + r.entries + ' ريل، مفيش مقالات ضايعة ولا سجلات يتيمة.', 'Archive is clean: ' + r.entries + ' reels, no missing articles or orphan records.');
+    const bits = [];
+    if (r.missingArticles.length) bits.push(L(r.missingArticles.length + ' مقالة ضايعة', r.missingArticles.length + ' missing articles'));
+    if (r.orphanArticles.length) bits.push(L(r.orphanArticles.length + ' مقالة يتيمة', r.orphanArticles.length + ' orphan articles'));
+    if (r.orphanPosters.length) bits.push(L(r.orphanPosters.length + ' مصغرة يتيمة', r.orphanPosters.length + ' orphan posters'));
+    if (r.dupes.length) bits.push(L(r.dupes.length + ' معرف مكرر', r.dupes.length + ' duplicate ids'));
+    if (r.noUrl.length) bits.push(L(r.noUrl.length + ' ريل بدون رابط', r.noUrl.length + ' reels without a URL'));
+    return L('لقيت: ', 'Found: ') + bits.join(' · ');
+  }
 
   function setHint(el, text, kind) {
     if (!el) return;
@@ -3569,6 +3678,38 @@
     document.body.classList.remove('is-modal');
   }
 
+  async function renderSnapshots() {
+    if (!els.setSnaps) return;
+    const list = await listSnapshots();
+    els.setSnaps.innerHTML = '';
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'snap-empty';
+      li.textContent = L('مفيش نسخ محلية لسه.', 'No local snapshots yet.');
+      els.setSnaps.appendChild(li);
+      return;
+    }
+    list.forEach((row) => {
+      const li = document.createElement('li');
+      li.className = 'snap-row';
+      const when = document.createElement('span');
+      when.className = 'snap-when';
+      when.textContent = F.formatDate(row.at) + ' · ' + row.count + L(' ريل', ' reels') + ' · ' + Math.round(row.size / 1024) + ' ك.ب';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn ghost small';
+      btn.textContent = L('استرجع', 'Restore');
+      btn.addEventListener('click', async () => {
+        if (!(await swConfirm({ title: L('ترجّع النسخة دي؟', 'Restore this snapshot?'), text: L('الريلز اللي اتضافت بعدها هتفضل موجودة — الاسترجاع بيدمج مش بيمسح.', 'Reels added after it stay — restoring merges, it does not delete.'), confirmText: L('استرجع', 'Restore'), danger: false }))) return;
+        await restoreSnapshot(row.at);
+        renderSnapshots();
+      });
+      li.appendChild(when);
+      li.appendChild(btn);
+      els.setSnaps.appendChild(li);
+    });
+  }
+
   function syncSettingsUI() {
     const cfg = cloudCfg();
     if (els.setGistToken) els.setGistToken.value = cfg.token || '';
@@ -3590,6 +3731,7 @@
   function openSettings() {
     if (!els.settingsModal) return;
     syncSettingsUI();
+    void renderSnapshots();
     els.settingsModal.hidden = false;
     document.body.classList.add('is-modal');
   }
@@ -3653,6 +3795,21 @@
       else if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
     });
     if (els.setBackupNow) els.setBackupNow.addEventListener('click', () => exportJson());
+    if (els.setSnapNow) els.setSnapNow.addEventListener('click', async () => {
+      const made = await autoSnapshotNow('manual');
+      if (!made) { setHint(els.setCheckOut, L('مقدرتش أعمل نسخة محلية.', 'Could not write a local snapshot.'), 'bad'); return; }
+      await renderSnapshots();
+      toast(L('اتعملت نسخة محلية (' + made.count + ' ريل).', 'Local snapshot saved (' + made.count + ' reels).'), 'ok', 4000);
+    });
+    if (els.setCheck) els.setCheck.addEventListener('click', async () => {
+      const r = await runIntegrity(false);
+      setHint(els.setCheckOut, integrityLine(r), r.clean ? 'good' : 'bad');
+    });
+    if (els.setRepair) els.setRepair.addEventListener('click', async () => {
+      const r = await runIntegrity(true);
+      setHint(els.setCheckOut, integrityLine(r) + (r.fixed ? L(' · اتصلّح ' + r.fixed + ' حاجة.', ' · fixed ' + r.fixed + ' items.') : ''), r.fixed || r.clean ? 'good' : 'bad');
+      if (r.fixed) { refreshCurrentView(); updateTrashBadge(); }
+    });
     if (els.setRestore) els.setRestore.addEventListener('click', () => { if (els.importFile) els.importFile.click(); });
     if (els.setGistUp) els.setGistUp.addEventListener('click', cloudUpload);
     if (els.setGistDown) els.setGistDown.addEventListener('click', cloudDownload);
@@ -4598,6 +4755,7 @@
     load();
     applyTheme();
     await migrateArticles();
+    void maybeAutoSnapshot();
     els.onlyFav.checked = !!state.prefs.onlyFav;
     els.sort.value = state.prefs.sort || 'new';
     // 1) المصغرات المحفوظة كـBlob
@@ -4734,6 +4892,11 @@
     importJson: importJson,
     applyBackupParts: applyBackupParts,
     migrateArticles: migrateArticles,
+    autoSnapshotNow: autoSnapshotNow,
+    maybeAutoSnapshot: maybeAutoSnapshot,
+    listSnapshots: listSnapshots,
+    restoreSnapshot: restoreSnapshot,
+    runIntegrity: runIntegrity,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),

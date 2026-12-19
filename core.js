@@ -401,15 +401,45 @@
     return { view: 'grid', id: '' };
   }
 
-  /** سطور الإضافة المتعددة: كل سطر → {url, ok, normalized, reason} */
+  /* v86: استخراج كل اللينكات من نص — مش أول واحد بس */
+  const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"'\u0600-\u06FF]+|(?:facebook\.com|fb\.watch|fb\.me|fb\.com|m\.facebook\.com|web\.facebook\.com|youtube\.com|youtu\.be|youtube-nocookie\.com)\/[^\s<>"'\u0600-\u06FF]*/gi;
+
+  /** كل اللينكات في نص واحد، من غير تكرار، بنفس ترتيب ظهورها */
+  function extractUrls(text) {
+    const src = String(text == null ? '' : text);
+    const found = src.match(URL_RE) || [];
+    const out = [];
+    const seen = new Set();
+    found.forEach((raw) => {
+      const clean = String(raw).replace(/[.,;:!?\u060C\u061B]+$/, '').replace(/\)+$/, '');
+      const info = normalizeUrl(clean);
+      if (!info.ok) return;
+      const key = info.url;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ raw: clean, url: info.url, kind: info.kind, isFacebook: info.isFacebook, isYouTube: info.isYouTube });
+    });
+    return out;
+  }
+
+  /** سطور الإضافة المتعددة: كل لينك في النص بقى سطر لوحده — حتى لو كذا لينك في سطر واحد */
   function parseBulkLines(text) {
     const lines = String(text == null ? '' : text).split(/\r?\n/);
     const out = [];
+    const seen = new Set();
     lines.forEach((line) => {
       const raw = line.trim();
       if (!raw) return;
-      const info = normalizeUrl(raw);
-      out.push({ raw, url: info.ok ? info.url : '', ok: !!info.ok, reason: info.ok ? '' : info.reason || 'bad' });
+      const found = extractUrls(raw);
+      if (!found.length) {
+        out.push({ raw: raw, url: '', ok: false, reason: 'no-link' });
+        return;
+      }
+      found.forEach((hit) => {
+        if (seen.has(hit.url)) return;
+        seen.add(hit.url);
+        out.push({ raw: hit.raw, url: hit.url, ok: true, reason: '' });
+      });
     });
     return out;
   }
@@ -1132,6 +1162,59 @@
     return out;
   }
 
+  /* ===== v86: نسخ محلية دوّارة ===== */
+  const AUTO_SNAPSHOT_KEEP = 5;
+  const AUTO_SNAPSHOT_HOURS = 24;
+
+  function snapshotDue(meta, nowIso, hours) {
+    const m = meta || {};
+    const now = nowIso ? Date.parse(nowIso) : Date.now();
+    const last = m.lastAutoSnapshotAt ? Date.parse(m.lastAutoSnapshotAt) : 0;
+    const gap = (Number(hours) > 0 ? Number(hours) : AUTO_SNAPSHOT_HOURS) * 3600000;
+    return { due: !last || (now - last) >= gap, lastAt: m.lastAutoSnapshotAt || '' };
+  }
+
+  /** آخر keep نسخ بس (الأحدث الأول) */
+  function trimSnapshots(list, keep) {
+    const k = Number(keep) > 0 ? Number(keep) : AUTO_SNAPSHOT_KEEP;
+    return (list || []).slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, k);
+  }
+
+  /* ===== v86: فحص السلامة ===== */
+  function integrityReport(state, facts) {
+    const f = facts || {};
+    const entries = (state && state.entries) || [];
+    const trash = (state && state.trash) || [];
+    const articleIds = new Set(f.articleIds || []);
+    const posterIds = new Set(f.posterIds || []);
+    const live = new Set();
+    const trashIds = new Set();
+    trash.forEach((r) => { if (r && r.entry && r.entry.id) trashIds.add(r.entry.id); });
+    const dupes = [];
+    const noUrl = [];
+    const missingArticles = [];
+    entries.forEach((e) => {
+      if (!e || !e.id) return;
+      if (live.has(e.id)) dupes.push(e.id);
+      live.add(e.id);
+      if (!e.url) noUrl.push(e.id);
+      if (e.article && e.article.stored && !e.article.missing && !articleIds.has(e.id)) missingArticles.push(e.id);
+    });
+    const known = new Set(Array.from(live).concat(Array.from(trashIds)));
+    const orphanArticles = Array.from(articleIds).filter((id) => !known.has(id));
+    const orphanPosters = Array.from(posterIds).filter((id) => !known.has(id));
+    return {
+      entries: entries.length,
+      trash: trashIds.size,
+      dupes: dupes,
+      noUrl: noUrl,
+      missingArticles: missingArticles,
+      orphanArticles: orphanArticles,
+      orphanPosters: orphanPosters,
+      clean: !dupes.length && !noUrl.length && !missingArticles.length && !orphanArticles.length && !orphanPosters.length
+    };
+  }
+
   /* ===== v84: تصدير مجموعة مختارة ===== */
   function selectionBundle(state, ids, extras) {
     const s = state || {};
@@ -1204,6 +1287,7 @@
     relativeTime,
     parseRoute,
     parseBulkLines,
+    extractUrls,
     stepId,
     formatDate,
     setLocale,
@@ -1234,6 +1318,11 @@
     watchStats,
     nextUnwatched,
     suggestTags,
-    selectionBundle
+    selectionBundle,
+    AUTO_SNAPSHOT_KEEP,
+    AUTO_SNAPSHOT_HOURS,
+    snapshotDue,
+    trimSnapshots,
+    integrityReport
   };
 });

@@ -179,3 +179,42 @@ test('صفحة المشغل: تلميح أدوات المشغل بيتكتب (م
   assert.ok(hint.textContent.trim().length > 10);
   assert.equal(doc.getElementById('watchWatched').getAttribute('aria-pressed'), 'false');
 });
+
+test('نسخ محلية دوّارة: بتتعمل، بتتسجل، وبترجّع ريل اتحذف', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 's1', title: 'ريل النسخة' })], prefs: {} } });
+  const made = await app.autoSnapshotNow('test');
+  assert.ok(made && made.count === 1);
+  const list = await app.listSnapshots();
+  assert.ok(list.length >= 1, 'لازم تبقى فيه نسخة محلية');
+  assert.equal(list[0].count, 1);
+  // نحذف الريل ثم نرجّع النسخة
+  app.deleteEntry('s1');
+  assert.equal(app.state().entries.length, 0);
+  await app.restoreSnapshot(list[0].at);
+  assert.equal(app.state().entries.length, 1);
+  assert.equal(app.state().entries[0].title, 'ريل النسخة');
+});
+
+test('فحص الأرشيف: بيلاقي سجل يتيم ويصلّحه', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [entry({ id: 'x1' })], prefs: {} } });
+  const before = await app.runIntegrity(false);
+  assert.equal(before.clean, true);
+  // سجل مقالة لريل مش موجود (بنكتبه مباشرة في نفس القاعدة)
+  await new Promise((resolve) => {
+    const req = window.indexedDB.open('fra-posters', 4);
+    req.onsuccess = () => {
+      const d = req.result;
+      const tx = d.transaction('articles', 'readwrite');
+      tx.objectStore('articles').put({ markdown: 'يتيم', updatedAt: 1 }, 'ghost1');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    };
+    req.onerror = () => resolve();
+  });
+  const found = await app.runIntegrity(false);
+  assert.equal(found.orphanArticles.includes('ghost1'), true);
+  const fixed = await app.runIntegrity(true);
+  assert.ok(fixed.fixed >= 1);
+  const after = await app.runIntegrity(false);
+  assert.equal(after.orphanArticles.includes('ghost1'), false);
+});

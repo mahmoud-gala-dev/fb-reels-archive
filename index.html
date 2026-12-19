@@ -18,9 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=85">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=85">
-<link rel="stylesheet" href="styles.css?v=85">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=86">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=86">
+<link rel="stylesheet" href="styles.css?v=86">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -363,7 +363,7 @@
 
             <div id="bulkBox" class="bulk" hidden>
               <div class="bulk-head">
-                <label for="bulk">روابط كتير — كل رابط في سطر، وتقدر تضيف كل واحد لوحده على طول</label>
+                <label for="bulk">روابط كتير — الصق أي نص فيه روابط (حتى لو كذا رابط في سطر واحد) وكلهم هيتلقطوا</label>
                 <button type="button" id="bulkClear" class="btn ghost small">تفريغ القائمة</button>
               </div>
               <textarea id="bulk" rows="3" dir="ltr" placeholder="https://www.facebook.com/reel/111&#10;https://www.facebook.com/reel/222" spellcheck="false"></textarea>
@@ -371,6 +371,7 @@
               <div class="bulk-foot">
                 <button type="button" id="bulkSave" class="btn primary small">أضف كل الجديد</button>
                 <span class="hint" id="bulkHint"></span>
+                <span class="hint" id="bulkNote">لو لقيت كلام من غير روابط، السطور دي بتتحسب «رابط غلط» وبتتخطى لوحدها.</span>
               </div>
             </div>
           </form>
@@ -863,6 +864,23 @@
         </div>
       </section>
       <section class="set-sec">
+        <h3>نسخ محلية دوّارة</h3>
+        <p class="muted small">نسخة أوتوماتيك كل يوم على الجهاز، آخر ٥ محفوظة — ترجّع أي واحدة بضغطة.</p>
+        <div class="set-row">
+          <button type="button" class="btn ghost small" id="setSnapNow">اعمل نسخة دلوقتي</button>
+        </div>
+        <ul id="setSnaps" class="snap-list"></ul>
+      </section>
+      <section class="set-sec">
+        <h3>فحص الأرشيف</h3>
+        <p class="muted small">يتأكد إن كل مقالة ومصغرة موجودة فعلًا، ومفيش سجلات يتيمة أو معرفات مكررة.</p>
+        <div class="set-row">
+          <button type="button" class="btn ghost small" id="setCheck">افحص</button>
+          <button type="button" class="btn ghost small" id="setRepair">افحص وأصلح</button>
+        </div>
+        <p class="set-hint" id="setCheckOut"></p>
+      </section>
+      <section class="set-sec">
         <h3>نسخة سحابية (اختياري)</h3>
         <p class="muted small">بترفع نسخة على GitHub Gist خاصة بحسابك. محتاج توكن GitHub بصلاحية <code>gist</code> بس — الصقه هنا، بيتخزن على جهازك لوحده ومش بيطلع في النسخة الاحتياطية.</p>
         <input id="setGistToken" type="password" placeholder="ghp_…" autocomplete="off" spellcheck="false">
@@ -904,12 +922,12 @@
   </div>
 </div>
 
-<script src="vendor/sweetalert2.all.min.js?v=85"></script>
-<script src="core.js?v=85"></script>
-<script src="vendor/flatpickr.min.js?v=85"></script>
-<script src="vendor/flatpickr.ar.js?v=85"></script>
-<script src="vendor/tom-select.min.js?v=85"></script>
-<script src="i18n.js?v=85"></script>
-<script src="app.js?v=85"></script>
+<script src="vendor/sweetalert2.all.min.js?v=86"></script>
+<script src="core.js?v=86"></script>
+<script src="vendor/flatpickr.min.js?v=86"></script>
+<script src="vendor/flatpickr.ar.js?v=86"></script>
+<script src="vendor/tom-select.min.js?v=86"></script>
+<script src="i18n.js?v=86"></script>
+<script src="app.js?v=86"></script>
 </body>
 </html>
