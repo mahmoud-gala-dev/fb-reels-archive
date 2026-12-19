@@ -882,3 +882,101 @@ test('shareTargetParams: بياخد الرابط من url أو من أول را�
   assert.equal(F.shareTargetParams('').ok, false);
   assert.equal(F.shareTargetParams('?url=not-a-url').ok, false);
 });
+
+/* ===== v96: منصات تانية، تكرار، أرشيف، ملخص، دمج تاجات ===== */
+test('normalizeUrl: إنستجرام وتيك توك وإكس ليهم تطبيع ومعرّف ونوع', () => {
+  const ig = F.normalizeUrl('https://www.instagram.com/reel/CxAbC123/?igsh=abc');
+  assert.equal(ig.ok, true);
+  assert.equal(ig.url, 'https://www.instagram.com/reel/CxAbC123/');
+  assert.equal(ig.kind, 'igreel');
+  assert.equal(ig.id, 'CxAbC123');
+  assert.equal(ig.source, 'instagram');
+  const igp = F.normalizeUrl('https://instagram.com/p/XYZ987/');
+  assert.equal(igp.url, 'https://www.instagram.com/p/XYZ987/');
+  assert.equal(igp.kind, 'igpost');
+  const tt = F.normalizeUrl('https://www.tiktok.com/@user.name/video/7312345678901234567?is_from_webapp=1');
+  assert.equal(tt.ok, true);
+  assert.equal(tt.url, 'https://www.tiktok.com/@user.name/video/7312345678901234567');
+  assert.equal(tt.kind, 'ttvideo');
+  assert.equal(tt.source, 'tiktok');
+  const x = F.normalizeUrl('https://twitter.com/someone/status/1234567890?s=20');
+  assert.equal(x.ok, true);
+  assert.equal(x.url, 'https://x.com/someone/status/1234567890');
+  assert.equal(x.source, 'x');
+  assert.equal(F.normalizeUrl('https://www.instagram.com/explore/').ok, true, 'صفحة مش ريل بتفضل رابط عادي');
+});
+
+test('embedUrl: إنستجرام وتيك توك ليهم مشغل، وإكس لأ (بصراحة)', () => {
+  assert.equal(F.embedUrl({ url: 'https://www.instagram.com/reel/CxAbC123/' }), 'https://www.instagram.com/reel/CxAbC123/embed/');
+  assert.equal(F.embedUrl({ url: 'https://www.tiktok.com/@u/video/7312345678901234567' }), 'https://www.tiktok.com/embed/v2/7312345678901234567');
+  assert.equal(F.embedUrl({ url: 'https://x.com/someone/status/1234567890' }), '');
+  assert.equal(F.sourceKeyOf({ url: 'https://x.com/a/status/1' }), 'x');
+});
+
+test('dupeKey/findDupe: نفس الريل بروابط مختلفة بيتلاقي', () => {
+  const list = [{ id: 'a', url: 'https://www.facebook.com/reel/123456' }];
+  assert.equal(F.dupeKey('https://m.facebook.com/reel/123456/?fbclid=zz'), 'facebook:123456');
+  assert.equal(F.findDupe(list, 'https://www.facebook.com/reel/123456?mibextid=x').id, 'a');
+  assert.equal(F.findDupe(list, 'https://www.facebook.com/reel/999'), null);
+  const yt = [{ id: 'y', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }];
+  assert.equal(F.findDupe(yt, 'https://youtu.be/dQw4w9WgXcQ').id, 'y');
+});
+
+test('findSimilar: عنوان مطابق بعد تطبيع الحروف', () => {
+  const list = [{ id: 'a', title: 'أحمد بيكلم عن الذكاء الاصطناعي' }];
+  assert.equal(F.findSimilar(list, { title: 'احمد بيكلم عن الذكاء الاصطناعي' }).id, 'a');
+  assert.equal(F.findSimilar(list, { title: 'احمد بيكلم عن الذكاء الاصطناعي', skipId: 'a' }), null);
+  assert.equal(F.findSimilar(list, { title: 'قصير' }), null);
+});
+
+test('isAutoArchived/archivedCount: المشاهد القديم بس، والمتثبت مش بيتأرشف', () => {
+  const now = '2026-12-20T00:00:00.000Z';
+  const old = { id: 'a', watched: true, createdAt: '2026-01-01T00:00:00.000Z' };
+  const fresh = { id: 'b', watched: true, createdAt: '2026-12-19T00:00:00.000Z' };
+  const notWatched = { id: 'c', watched: false, createdAt: '2026-01-01T00:00:00.000Z' };
+  const pinned = { id: 'd', watched: true, keepActive: true, createdAt: '2026-01-01T00:00:00.000Z' };
+  assert.equal(F.isAutoArchived(old, 90, now), true);
+  assert.equal(F.isAutoArchived(fresh, 90, now), false);
+  assert.equal(F.isAutoArchived(notWatched, 90, now), false);
+  assert.equal(F.isAutoArchived(pinned, 90, now), false);
+  assert.equal(F.isAutoArchived(old, 0, now), false, 'مقفول');
+  assert.equal(F.archivedCount([old, fresh, notWatched, pinned], 90, now), 1);
+});
+
+test('filterAdvanced: is:applied و is:archived والوضع الافتراضي بيخفي المؤرشف', () => {
+  const now = '2026-12-20T00:00:00.000Z';
+  const list = [
+    { id: 'a', watched: true, applied: true, createdAt: '2026-01-01T00:00:00.000Z', tags: [] },
+    { id: 'b', watched: true, applied: false, createdAt: '2026-12-19T00:00:00.000Z', tags: [] }
+  ];
+  const applied = F.parseSearch('is:applied');
+  assert.equal(applied.applied, true);
+  assert.deepEqual(F.filterAdvanced(list, { applied: true }).map((e) => e.id), ['a']);
+  assert.deepEqual(F.filterAdvanced(list, { archiveDays: 90, nowIso: now }).map((e) => e.id), ['b'], 'المؤرشف بيتخبّى');
+  assert.deepEqual(F.filterAdvanced(list, { archived: 'only', archiveDays: 90, nowIso: now }).map((e) => e.id), ['a']);
+  assert.equal(F.parseSearch('is:archived').archived, true);
+});
+
+test('digestText: نص ملخص فيه العدد والتاجات والروابط', () => {
+  const txt = F.digestText([
+    { title: 'ريل أول', url: 'https://x.test/1', createdAt: '2026-12-18T00:00:00.000Z', watched: true, applied: true, tags: ['فضاء'], comments: [{ text: 'ليه حفظته' }] }
+  ], { days: 7, nowIso: '2026-12-20T00:00:00.000Z' });
+  assert.match(txt, /أرشيف ريلز/);
+  assert.match(txt, /1 ريل/);
+  assert.match(txt, /فضاء/);
+  assert.match(txt, /ريل أول — ليه حفظته/);
+  assert.match(txt, /https:\/\/x\.test\/1/);
+});
+
+test('mergeTag: بينقل التاجات ويشيل الأصل ويرث اللون', () => {
+  const st = {
+    entries: [{ tags: ['AI', 'تصميم'] }, { tags: ['ذكاء اصطناعي'] }, { tags: ['ai'] }],
+    tagMeta: { 'ai': { color: '#123456' }, 'تصميم': { color: '#abcdef' } }
+  };
+  const res = F.mergeTag(st, 'AI', 'ذكاء اصطناعي');
+  assert.equal(res.moved, 2);
+  assert.deepEqual(st.entries[0].tags, ['ذكاء اصطناعي', 'تصميم']);
+  assert.equal(st.entries[2].tags.length, 1);
+  assert.equal(st.tagMeta['ai'], undefined);
+  assert.equal(F.mergeTag(st, 'تصميم', 'تصميم').moved, 0);
+});

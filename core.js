@@ -84,6 +84,57 @@
     return 'link';
   }
 
+  const IG_HOSTS = ['instagram.com', 'instagr.am'];
+  const TT_HOSTS = ['tiktok.com'];
+  const X_HOSTS = ['x.com', 'twitter.com'];
+
+  function hostIn(host, list) {
+    const h = String(host || '').toLowerCase().replace(/^(www|m)\./, '');
+    return list.some((b) => h === b || h.endsWith('.' + b));
+  }
+
+  /** إنستجرام / تيك توك / إكس: تطبيع الرابط + المعرّف + النوع (v96) */
+  function socialInfo(u) {
+    const host = String((u && u.hostname) || '').toLowerCase();
+    const path = String((u && u.pathname) || '').replace(/\/{2,}/g, '/');
+    if (hostIn(host, IG_HOSTS)) {
+      const m = path.match(/\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+      if (!m) return null;
+      const code = m[2];
+      const isReel = /^reels?$/i.test(m[1]);
+      return {
+        ok: true,
+        url: 'https://www.instagram.com/' + (isReel ? 'reel' : 'p') + '/' + code + '/',
+        isFacebook: false, isYouTube: false, isInstagram: true, isTikTok: false, isX: false,
+        source: 'instagram', kind: isReel ? 'igreel' : 'igpost', id: code, note: ''
+      };
+    }
+    if (hostIn(host, TT_HOSTS)) {
+      const withUser = path.match(/\/@([^/]+)\/video\/(\d+)/i);
+      const bare = path.match(/\/video\/(\d+)/i);
+      if (!withUser && !bare) return null;
+      const id = withUser ? withUser[2] : bare[1];
+      const user = withUser ? withUser[1] : '';
+      return {
+        ok: true,
+        url: 'https://www.tiktok.com/' + (user ? '@' + user + '/video/' : 'video/') + id,
+        isFacebook: false, isYouTube: false, isInstagram: false, isTikTok: true, isX: false,
+        source: 'tiktok', kind: 'ttvideo', id: id, note: user ? '' : 'no-user'
+      };
+    }
+    if (hostIn(host, X_HOSTS)) {
+      const m = path.match(/\/([^/]+)\/status\/(\d+)/i);
+      if (!m) return null;
+      return {
+        ok: true,
+        url: 'https://x.com/' + m[1] + '/status/' + m[2],
+        isFacebook: false, isYouTube: false, isInstagram: false, isTikTok: false, isX: true,
+        source: 'x', kind: 'xpost', id: m[2], note: ''
+      };
+    }
+    return null;
+  }
+
   /**
    * ترجع { ok, url, isFacebook, kind, id, note }
    * ok=false لما الرابط ميبقاش رابط خالص.
@@ -121,6 +172,9 @@
         note: ''
       };
     }
+
+    const social = socialInfo(u);
+    if (social) return social;
 
     if (!isFacebookHost(u.hostname)) {
       // رابط مش فيسبوك: بنحفظه زي ما هو (ممكن يبقى مصدر تاني لنفس الريل)
@@ -182,6 +236,14 @@
         return 'فيديو يوتيوب';
       case 'other':
         return 'رابط خارجي';
+      case 'igreel':
+        return 'ريل إنستجرام';
+      case 'igpost':
+        return 'بوست إنستجرام';
+      case 'ttvideo':
+        return 'فيديو تيك توك';
+      case 'xpost':
+        return 'بوست إكس';
       default:
         return 'ريل';
     }
@@ -193,6 +255,10 @@
     const info = normalizeUrl(entry && entry.url);
     if (!info.ok) return '';
     if (info.isYouTube) return ytEmbed(info.id, { autoplay: o.autoplay !== false, origin: o.origin });
+    // إنستجرام وتيك توك عندهم embed عام (إكس لأ — بيحتاج widgets.js)
+    if (info.isInstagram) return 'https://www.instagram.com/' + (info.kind === 'igreel' ? 'reel' : 'p') + '/' + info.id + '/embed/';
+    if (info.isTikTok) return 'https://www.tiktok.com/embed/v2/' + info.id;
+    if (info.isX) return '';
     if (!info.isFacebook) return '';
     if (info.kind === 'other' || info.kind === 'photo' || info.kind === 'story') return '';
     const params = new URLSearchParams();
@@ -207,13 +273,21 @@
 
   function isPortrait(entry) {
     const info = normalizeUrl(entry && entry.url);
-    return info.kind === 'reel' || info.kind === 'share' || info.kind === 'story' || info.kind === 'shorts';
+    return info.kind === 'reel' || info.kind === 'share' || info.kind === 'story' || info.kind === 'shorts' || info.kind === 'igreel' || info.kind === 'ttvideo';
   }
 
   function sourceOf(entry) {
+    return sourceKeyOf(entry);
+  }
+
+  /** مفتاح المصدر: facebook / youtube / instagram / tiktok / x / other */
+  function sourceKeyOf(entry) {
     const info = normalizeUrl(entry && entry.url);
     if (info.isYouTube) return 'youtube';
     if (info.isFacebook) return 'facebook';
+    if (info.isInstagram) return 'instagram';
+    if (info.isTikTok) return 'tiktok';
+    if (info.isX) return 'x';
     return 'other';
   }
 
@@ -504,7 +578,7 @@
   };
 
   function parseSearch(input) {
-    const out = { text: '', tags: [], fav: false, cover: '', after: '', before: '', sort: '', source: '' };
+    const out = { text: '', tags: [], fav: false, cover: '', after: '', before: '', sort: '', source: '', applied: false, archived: false, watched: '' };
     const raw = String(input == null ? '' : input);
     const parts = raw.split(/\s+/);
     const words = [];
@@ -517,7 +591,12 @@
       if (key === 'tag') {
         val.split(/[|,،]/).forEach((t) => { const clean = cleanTag(t); if (clean) out.tags.push(clean); });
       } else if (key === 'is') {
-        if (val.toLowerCase() === 'fav' || val === 'مفضلة') out.fav = true;
+        const v = val.toLowerCase();
+        if (v === 'fav' || val === 'مفضلة') out.fav = true;
+        else if (v === 'applied' || val === 'طبقت' || val === 'طبّقته') out.applied = true;
+        else if (v === 'archived' || val === 'ارشيف' || val === 'أرشيف') out.archived = true;
+        else if (v === 'watched' || val === 'شاف') out.watched = 'yes';
+        else if (v === 'unwatched' || val === 'مش-شاف') out.watched = 'no';
       } else if (key === 'has') {
         const v = val.toLowerCase();
         if (v === 'cover' || v === 'غلاف') out.cover = 'yes';
@@ -528,6 +607,9 @@
         const v = val.toLowerCase();
         if (v === 'youtube' || v === 'yt' || v === 'يوتيوب') out.source = 'youtube';
         else if (v === 'facebook' || v === 'fb' || v === 'فيسبوك') out.source = 'facebook';
+        else if (v === 'instagram' || v === 'ig' || v === 'انستجرام' || v === 'إنستجرام') out.source = 'instagram';
+        else if (v === 'tiktok' || v === 'tt' || v === 'تيكتوك' || v === 'تيك-توك') out.source = 'tiktok';
+        else if (v === 'x' || v === 'twitter' || v === 'تويتر') out.source = 'x';
         else if (v === 'reels' || v === 'ريلز') out.source = 'reels';
       } else if (key === 'sort') {
         out.sort = SORT_ALIASES[val.toLowerCase()] || '';
@@ -552,9 +634,13 @@
     const cover = o.cover || '';
     return (entries || []).filter((e) => {
       if (o.onlyFav && !e.fav) return false;
+      if (o.applied && !e.applied) return false;
+      if (o.archived === 'only') {
+        if (!isAutoArchived(e, o.archiveDays, o.nowIso)) return false;
+      } else if (Number(o.archiveDays) > 0 && isAutoArchived(e, o.archiveDays, o.nowIso)) return false;
       if (o.source) {
         const info = normalizeUrl(e.url);
-        const src = info.isYouTube ? 'youtube' : info.isFacebook ? 'facebook' : 'other';
+        const src = sourceKeyOf(e);
         if (o.source === 'reels') {
           if (!(src === 'facebook' && (info.kind === 'reel' || info.kind === 'share'))) return false;
         } else if (src !== o.source) return false;
@@ -1961,12 +2047,122 @@
     return { ok: true, url: info.url, title: title, text: text, kind: info.kind || 'link' };
   }
 
+  /* ===== v96: تكرار، أرشيف قديم، ملخص أسبوعي، دمج تاجات ===== */
+  /** مفتاح موحّد للرابط: المصدر + المعرف، أو الرابط من غير بارامترات */
+  function dupeKey(url) {
+    const info = normalizeUrl(url);
+    if (!info.ok) return '';
+    const src = info.source || 'other';
+    if (info.id) return src + ':' + String(info.id);
+    return 'url:' + String(info.url || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+  }
+
+  function findDupe(entries, url) {
+    const key = dupeKey(url);
+    if (!key) return null;
+    return (entries || []).find((e) => e && dupeKey(e.url) === key) || null;
+  }
+
+  /** عنوان مطابق حرفيًا (بعد تطبيع الحروف) لريل تاني */
+  function findSimilar(entries, opts) {
+    const o = opts || {};
+    const title = normArabic(String(o.title || ''));
+    if (title.length < 6) return null;
+    return (entries || []).find((e) => e && e.id !== o.skipId && normArabic(String(e.title || '')) === title) || null;
+  }
+
+  function archiveCutoff(days, nowIso) {
+    const d = Number(days) || 0;
+    if (d <= 0) return '';
+    const now = nowIso ? new Date(nowIso) : new Date();
+    const base = Number.isNaN(now.getTime()) ? new Date() : now;
+    return new Date(base.getTime() - d * 86400000).toISOString();
+  }
+
+  /** الريل المشاهد اللي عدّى عليه المدة بيتحوّل تلقائي للأرشيف القديم (إلا لو متثبت) */
+  function isAutoArchived(entry, days, nowIso) {
+    const cut = archiveCutoff(days, nowIso);
+    if (!cut || !entry || !entry.watched || entry.keepActive) return false;
+    return String(entry.createdAt || '') < cut;
+  }
+
+  function archivedCount(entries, days, nowIso) {
+    return (entries || []).filter((e) => isAutoArchived(e, days, nowIso)).length;
+  }
+
+  /** ملخص أسبوعي كنص جاهز للنسخ أو المشاركة */
+  function digestText(entries, opts) {
+    const o = opts || {};
+    const nowIso = o.nowIso || new Date().toISOString();
+    const days = Number(o.days) || 7;
+    const since = daysAgoIso(days, nowIso);
+    const list = (entries || []).filter((e) => e && String(e.createdAt || '') >= since);
+    const lines = [];
+    lines.push('أرشيف ريلز — ملخص آخر ' + days + ' أيام');
+    lines.push(list.length + ' ريل · ' + list.filter((e) => e.watched).length + ' اتشاف · ' + list.filter((e) => e.applied).length + ' اتطبّق');
+    const tags = new Map();
+    list.forEach((e) => (e.tags || []).forEach((t) => tags.set(t, (tags.get(t) || 0) + 1)));
+    const top = Array.from(tags.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (top.length) lines.push('أكتر تاجات: ' + top.map(([t, n]) => t + ' (' + n + ')').join(' · '));
+    lines.push('');
+    list.slice(0, 20).forEach((e, i) => {
+      const note = (e.comments || []).map((c) => (c && c.text) || '').filter(Boolean).slice(0, 1).join(' ');
+      lines.push(i + 1 + ') ' + (e.title || 'ريل') + (note ? ' — ' + note.slice(0, 120) : ''));
+      if (e.url) lines.push('   ' + e.url);
+    });
+    if (list.length > 20) lines.push('… و' + (list.length - 20) + ' كمان في الأرشيف');
+    return lines.join('\n');
+  }
+
+  /** دمج تاج في تاج: بيتنقل على الريلز، ولون الهدف بيتوارث لو مالوش لون */
+  function mergeTag(state, from, to) {
+    const src = String(from || '').trim();
+    const dst = String(to || '').trim();
+    if (!state || !src || !dst || tagKey(src) === tagKey(dst)) return { moved: 0, entries: 0 };
+    let moved = 0;
+    let touched = 0;
+    (state.entries || []).forEach((e) => {
+      const tags = Array.isArray(e && e.tags) ? e.tags : [];
+      let hit = false;
+      const next = [];
+      tags.forEach((t) => {
+        if (tagKey(t) === tagKey(src)) {
+          hit = true;
+          moved += 1;
+          if (next.every((x) => tagKey(x) !== tagKey(dst))) next.push(dst);
+        } else if (next.every((x) => tagKey(x) !== tagKey(t))) next.push(t);
+      });
+      if (hit) { e.tags = next; touched += 1; }
+    });
+    if (state.tagMeta && typeof state.tagMeta === 'object') {
+      const fromMeta = state.tagMeta[tagKey(src)];
+      const toMeta = state.tagMeta[tagKey(dst)];
+      if (fromMeta && !toMeta) state.tagMeta[tagKey(dst)] = Object.assign({}, fromMeta);
+      delete state.tagMeta[tagKey(src)];
+      Object.keys(state.tagMeta).forEach((k) => {
+        const m = state.tagMeta[k];
+        if (m && typeof m === 'object' && m.parent && tagKey(m.parent) === tagKey(src)) m.parent = dst;
+      });
+    }
+    return { moved: moved, entries: touched };
+  }
+
   return {
     normalizeUrl,
     formatBytes,
     storagePercent,
     pushErrorLog,
     shareTargetParams,
+    socialInfo,
+    sourceKeyOf,
+    dupeKey,
+    findDupe,
+    findSimilar,
+    archiveCutoff,
+    isAutoArchived,
+    archivedCount,
+    digestText,
+    mergeTag,
     deriveTitle,
     embedUrl,
     ytThumb,

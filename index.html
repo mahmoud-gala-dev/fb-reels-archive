@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="95">
+<meta name="app-version" content="96">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=95">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=95">
-<link rel="stylesheet" href="styles.css?v=95">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=96">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=96">
+<link rel="stylesheet" href="styles.css?v=96">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -258,6 +258,7 @@
               </select>
             </label>
             <button type="button" id="selToggle" class="btn ghost small" aria-pressed="false" title="تحديد متعدد">تحديد</button>
+            <button type="button" id="archiveChip" class="btn ghost small" hidden></button>
             <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
           </div>
         </section>
@@ -319,6 +320,7 @@
               <p class="muted small" id="reviewNote"></p>
             </div>
             <div class="trash-head-acts">
+              <button type="button" class="btn ghost small" id="reviewCopy">انسخ الملخص</button>
               <button type="button" class="btn ghost small" id="reviewBack">رجوع للأرشيف</button>
             </div>
           </header>
@@ -557,6 +559,7 @@
             <span class="watch-crumb" id="watchCrumb"></span>
             <div class="watch-actions">
               <button type="button" id="watchWatched" class="btn ghost small" aria-pressed="false">شوفته ✓</button>
+              <button type="button" id="watchApplied" class="btn ghost small" aria-pressed="false">طبّقته</button>
               <button type="button" id="watchFav" class="btn ghost small">مفضلة</button>
               <button type="button" id="watchEdit" class="btn ghost small">تعديل</button>
               <button type="button" id="watchDelete" class="btn ghost small danger">حذف</button>
@@ -961,6 +964,12 @@
     </header>
     <div class="modal-body">
       <section class="set-sec">
+        <h3>الأرشيف القديم</h3>
+        <p class="muted small">الريل اللي شوفته وعدّت عليه المدة بيتحوّل تلقائي لرف بعيد عن الشبكة، ويرجع بضغطة. صفر = مقفول.</p>
+        <label class="check"><input type="number" id="setArchiveDays" min="0" max="3650" step="15" style="width:6rem"> يوم</label>
+        <p class="set-hint" id="setArchiveOut"></p>
+      </section>
+      <section class="set-sec">
         <h3>المساحة</h3>
         <p class="muted small">المتصفح بيدي التطبيق مساحة محدودة. الرقم ده بيقولك هتفضل مساحة قد إيه قبل ما الحفظ يفشل.</p>
         <div class="space-bar" aria-hidden="true"><i id="setSpaceFill"></i></div>
@@ -1086,12 +1095,12 @@
   </div>
 </div>
 
-<script src="vendor/sweetalert2.all.min.js?v=95"></script>
-<script src="core.js?v=95"></script>
-<script src="vendor/flatpickr.min.js?v=95"></script>
-<script src="vendor/flatpickr.ar.js?v=95"></script>
-<script src="vendor/tom-select.min.js?v=95"></script>
-<script src="i18n.js?v=95"></script>
-<script src="app.js?v=95"></script>
+<script src="vendor/sweetalert2.all.min.js?v=96"></script>
+<script src="core.js?v=96"></script>
+<script src="vendor/flatpickr.min.js?v=96"></script>
+<script src="vendor/flatpickr.ar.js?v=96"></script>
+<script src="vendor/tom-select.min.js?v=96"></script>
+<script src="i18n.js?v=96"></script>
+<script src="app.js?v=96"></script>
 </body>
 </html>

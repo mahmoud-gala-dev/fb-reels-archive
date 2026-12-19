@@ -443,3 +443,72 @@ test('شريط التحديث: بيظهر ويبعت skip-waiting للـworker',
   doc.getElementById('updateGo').click();
   assert.deepEqual(sent, ['skip-waiting']);
 });
+
+/* ===== v96: طبّقته، الأرشيف القديم، الملخص، دمج التاجات، منصات تانية ===== */
+test('طبّقته: بيتسجل على الريل ويظهر على الكارت', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'ap1', title: 'ريل' })], prefs: {} } });
+  app.navigateTo('#/watch/ap1');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doc.getElementById('watchApplied').getAttribute('aria-pressed'), 'false');
+  doc.getElementById('watchApplied').click();
+  const e = app.state().entries.find((x) => x.id === 'ap1');
+  assert.equal(e.applied, true);
+  assert.ok(e.appliedAt);
+  assert.equal(doc.getElementById('watchApplied').getAttribute('aria-pressed'), 'true');
+  app.navigateTo('#/');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(doc.querySelector('.seen-badge.is-applied'));
+});
+
+test('الأرشيف القديم: الأيام بتخفي المشاهد القديم وتشيبه في شيب', async () => {
+  const old = entry({ id: 'old1', title: 'قديم', createdAt: '2020-01-01T00:00:00.000Z', watched: true });
+  const fresh = entry({ id: 'new1', title: 'جديد', createdAt: new Date().toISOString() });
+  const { app, doc } = await bootApp({ storage: { entries: [old, fresh], prefs: {} } });
+  app.setArchiveDays(90);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(app.archiveDays(), 90);
+  const ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.equal(ids.indexOf('old1'), -1, 'القديم اتخبّى');
+  assert.ok(ids.indexOf('new1') !== -1);
+  const chip = doc.getElementById('archiveChip');
+  assert.equal(chip.hidden, false);
+  assert.match(chip.textContent, /1/);
+  chip.click();
+  const shown = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.equal(JSON.stringify(shown), JSON.stringify(['old1']));
+});
+
+test('الملخص الأسبوعي: بيتنسخ كنص', async () => {
+  const { app, window: w } = await bootApp({ storage: { entries: [entry({ id: 'd1', title: 'ريل الأسبوع', createdAt: new Date().toISOString() })], prefs: {} } });
+  const copied = [];
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => copied.push(t), readText: async () => '' } });
+  const ok = await app.copyDigest();
+  assert.equal(ok, true);
+  assert.match(copied[0], /أرشيف ريلز/);
+  assert.match(copied[0], /ريل الأسبوع/);
+});
+
+test('دمج التاجات: بينقل الريلز ويشيل التاج القديم', async () => {
+  const { app } = await bootApp({
+    promptValue: 'ذكاء اصطناعي',
+    storage: { entries: [entry({ id: 'm1', tags: ['AI'] }), entry({ id: 'm2', tags: ['AI', 'تصميم'] })], prefs: {} }
+  });
+  const res = await app.mergeTagFlow('AI');
+  assert.equal(res.moved, 2);
+  const tags = app.state().entries.map((e) => e.tags);
+  assert.equal(JSON.stringify(tags[0]), JSON.stringify(['ذكاء اصطناعي']));
+  assert.equal(JSON.stringify(tags[1]), JSON.stringify(['ذكاء اصطناعي', 'تصميم']));
+});
+
+test('إضافة رابط إنستجرام: بيتحفظ بمصدره الصح', async () => {
+  const { app, doc } = await bootApp();
+  app.navigateTo('#/add');
+  await new Promise((r) => setTimeout(r, 40));
+  doc.getElementById('url').value = 'https://www.instagram.com/reel/CxAbC123/';
+  doc.getElementById('addForm').dispatchEvent(new doc.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 60));
+  const e = app.state().entries[0];
+  assert.ok(e, 'اتحفظ');
+  assert.equal(e.url, 'https://www.instagram.com/reel/CxAbC123/');
+  assert.equal(app.F.sourceOf(e), 'instagram');
+});

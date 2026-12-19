@@ -2453,3 +2453,15 @@ html.is-offline::after {
 .err-row { display: flex; gap: 8px; font-size: 12px; align-items: baseline; }
 .err-when { color: var(--muted); white-space: nowrap; }
 .err-msg { word-break: break-word; }
+
+/* ===== v96: علم «طبّقته» ===== */
+.seen-badge.is-applied {
+  inset-inline-start: auto;
+  inset-inline-end: 10px;
+  bottom: 10px;
+  top: auto;
+  background: var(--ok);
+  color: #04240f;
+  font-size: 11px;
+  letter-spacing: -1px;
+}

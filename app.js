@@ -85,7 +85,8 @@
       'readerModal', 'readerClose', 'readerTitle', 'readerText', 'readerMeta',
       'watchWatched',
       'updateBar', 'updateText', 'updateGo', 'updateLater', 'pasteUrl',
-      'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear'
+      'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear',
+      'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -104,7 +105,7 @@
   let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [], trash: [], meta: {}, tombstones: [] };
   const posters = new Map();
   const busy = new Set();
-  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '' };
+  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '' };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
@@ -483,6 +484,12 @@
       const isReel = kind === 'reel' || kind === 'share';
       return { key: 'facebook', label: isReel ? 'فيسبوك · ريلز' : 'فيسبوك', short: isReel ? 'ريلز' : 'فيسبوك' };
     }
+    if (src === 'instagram') {
+      const isReel = F.normalizeUrl(entry.url).kind === 'igreel';
+      return { key: 'instagram', label: isReel ? 'إنستجرام · ريلز' : 'إنستجرام', short: 'إنستجرام' };
+    }
+    if (src === 'tiktok') return { key: 'tiktok', label: 'تيك توك', short: 'تيك توك' };
+    if (src === 'x') return { key: 'x', label: 'إكس (تويتر)', short: 'إكس' };
     return { key: 'other', label: 'رابط خارجي', short: 'رابط' };
   }
 
@@ -865,6 +872,10 @@
       hasCode: sState.hasCode,
       noComment: sState.noComment,
       resourceDomain: sState.domain,
+      applied: parsed.applied,
+      archived: parsed.archived ? 'only' : '',
+      archiveDays: archiveDays(),
+      nowIso: new Date().toISOString(),
       tagMeta: state.tagMeta
     });
     if (sState.untagged) list = list.filter((e) => !(e.tags || []).length);
@@ -981,6 +992,12 @@
     return F.parseSearch(filter.query);
   }
 
+  /** عدد أيام الأرشيف التلقائي (0 = مقفول) */
+  function archiveDays() {
+    const d = Number((state.prefs && state.prefs.archiveAfterDays) || 0);
+    return Number.isFinite(d) && d > 0 ? Math.floor(d) : 0;
+  }
+
   function currentView() {
     const parsed = parsedQuery();
     const tags = filter.tags.concat(parsed.tags);
@@ -994,7 +1011,12 @@
       after: filter.after || parsed.after,
       before: filter.before || parsed.before,
       posterIds: new Set(thumbBlobs.keys()),
-      source: filter.source || parsed.source
+      source: filter.source || parsed.source,
+      applied: parsed.applied,
+      archived: filter.archived === 'only' || parsed.archived ? 'only' : '',
+      archiveDays: archiveDays(),
+      nowIso: new Date().toISOString(),
+      tagMeta: state.tagMeta
     });
     if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
     if (filter.folder) list = list.filter((e) => (e.folderId || '') === filter.folder);
@@ -1385,6 +1407,7 @@
       '<span class="kind-badge src-' + esc(sourceInfo(entry).key) + '">' + esc(sourceInfo(entry).short) + '</span>' +
       (entry.fav ? '<span class="fav-badge" aria-hidden="true">★</span>' : '') +
       (entry.watched ? '<span class="seen-badge" aria-hidden="true">✓</span>' : '') +
+      (entry.applied ? '<span class="seen-badge is-applied" aria-hidden="true">✓✓</span>' : '') +
       '<span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
     art.appendChild(thumb);
 
@@ -1636,6 +1659,7 @@
   }
 
   function renderGrid() {
+    renderArchiveChip();
     const all = currentView();
     const paged = F.paginate(all, filter.page, filter.size);
     filter.page = paged.page;
@@ -1795,10 +1819,12 @@
       els.url.focus();
       return;
     }
-    const dup = state.entries.find((e) => e.url === info.url);
+    const dup = F.findDupe(state.entries, info.url);
     if (dup) { toast('الرابط ده محفوظ بالفعل.', 'warn').action('افتحه', () => navigateTo('#/watch/' + dup.id)); return; }
+    const similar = F.findSimilar(state.entries, { title: els.title.value });
     const entry = addEntry(info, { title: els.title.value, comment: els.comment.value, tags: composerTags.get() });
     if (!entry) { toast('مقدرتش أحفظ الرابط ده.', 'bad'); return; }
+    if (similar) toast('اتحفظ، بس فيه ريل بنفس العنوان: «' + (similar.title || 'ريل') + '».', 'warn', 6000).action('افتحه', () => navigateTo('#/watch/' + similar.id));
     save();
     els.addForm.reset();
     composerTags.set([]);
@@ -2033,6 +2059,11 @@
       els.watchWatched.textContent = entry.watched ? L('اتشاف ✓', 'Watched ✓') : L('شوفته', 'Mark watched');
       els.watchWatched.setAttribute('aria-pressed', entry.watched ? 'true' : 'false');
       els.watchWatched.classList.toggle('is-on', !!entry.watched);
+    }
+    if (els.watchApplied) {
+      els.watchApplied.textContent = entry.applied ? L('اتطبّق ✓', 'Applied ✓') : L('طبّقته', 'Mark applied');
+      els.watchApplied.setAttribute('aria-pressed', entry.applied ? 'true' : 'false');
+      els.watchApplied.classList.toggle('is-on', !!entry.applied);
     }
     if (els.stHint) {
       const hint = capsNow.kind === 'youtube'
@@ -3192,8 +3223,14 @@
       del.className = 'btn ghost small danger';
       del.dataset.del = '1';
       del.textContent = 'حذف';
+      const merge = document.createElement('button');
+      merge.type = 'button';
+      merge.className = 'btn ghost small';
+      merge.dataset.merge = '1';
+      merge.textContent = L('دمج في…', 'Merge into…');
       actions.appendChild(pin);
       actions.appendChild(hide);
+      actions.appendChild(merge);
       actions.appendChild(del);
       row.appendChild(actions);
       els.tagManagerList.appendChild(row);
@@ -4640,6 +4677,11 @@
     if (els.setInvidious) els.setInvidious.value = trc.invidious || '';
     setHint(els.setTrStatus, trc.piped || trc.invidious ? L('مسارات بديلة متسجلة.', 'Fallback providers configured.') : L('من غير عنوان بديل، «جيب النص» بيجرب يوتيوب وjina بس.', 'Without a fallback URL, only YouTube and jina are tried.'), '');
     if (els.setAiLocal) els.setAiLocal.checked = (state.prefs && state.prefs.aiLocal) !== false;
+    if (els.setArchiveDays) {
+      const d = archiveDays();
+      els.setArchiveDays.value = String(d);
+      setHint(els.setArchiveOut, d ? L('مفعّل: ' + d + ' يوم', 'On: ' + d + ' days') : L('مقفول — مفيش ريل بيتخبّى.', 'Off — nothing is hidden.'), '');
+    }
     if (els.setAiKey) els.setAiKey.value = aiCfg().key || '';
     setHint(els.setAiStatus, aiCfg().key ? L('مفتاح محفوظ على الجهاز.', 'Key saved on this device.') : L('من غير مفتاح، الاقتراح محلي بس.', 'Without a key, suggestions are local only.'), '');
     if (els.setBackupInfo) {
@@ -5897,6 +5939,7 @@
   let swReg = null;
   let pendingWorker = null;
   let swReloading = false;
+  let swShouldReload = false;
 
   function showUpdate(worker) {
     pendingWorker = worker || null;
@@ -5909,6 +5952,7 @@
 
   function applyUpdate() {
     const w = pendingWorker || (swReg && swReg.waiting);
+    swShouldReload = true;
     if (w && w.postMessage) {
       try { w.postMessage('skip-waiting'); } catch (e) { logError('sw', 'skip-waiting failed'); }
     }
@@ -5993,6 +6037,102 @@
     });
   }
 
+  /* ===== v96: طبّقته، الأرشيف القديم، ملخص قابل للنسخ، دمج التاجات ===== */
+  function toggleApplied() {
+    const entry = findEntry(route.id);
+    if (!entry) return null;
+    entry.applied = !entry.applied;
+    entry.appliedAt = entry.applied ? new Date().toISOString() : '';
+    save();
+    renderWatch(entry);
+    toast(entry.applied ? L('اتسجل: طبّقته ✓', 'Marked: applied ✓') : L('اتشال علم «طبّقته».', 'Removed the applied mark.'), 'ok');
+    return entry;
+  }
+
+  function renderArchiveChip() {
+    if (!els.archiveChip) return;
+    const days = archiveDays();
+    const n = days ? F.archivedCount(state.entries, days, new Date().toISOString()) : 0;
+    const only = filter.archived === 'only';
+    if (!days) {
+      els.archiveChip.hidden = true;
+      els.archiveChip.textContent = '';
+      return;
+    }
+    els.archiveChip.hidden = false;
+    els.archiveChip.setAttribute('aria-pressed', only ? 'true' : 'false');
+    els.archiveChip.textContent = only
+      ? L('ارجع للشبكة', 'Back to grid')
+      : L('الأرشيف القديم (' + n + ')', 'Old archive (' + n + ')');
+  }
+
+  function toggleArchiveView() {
+    filter.archived = filter.archived === 'only' ? '' : 'only';
+    filter.page = 1;
+    renderGrid();
+  }
+
+  function setArchiveDays(value) {
+    const n = Math.max(0, Math.min(3650, Math.floor(Number(value) || 0)));
+    state.prefs = state.prefs || {};
+    state.prefs.archiveAfterDays = n;
+    save();
+    filter.archived = '';
+    renderGrid();
+    renderSidebar();
+    if (els.setArchiveOut) {
+      const count = n ? F.archivedCount(state.entries, n, new Date().toISOString()) : 0;
+      setHint(els.setArchiveOut, n ? L('مفعّل: ' + n + ' يوم · ' + count + ' ريل في الأرشيف القديم دلوقتي', 'On: ' + n + ' days · ' + count + ' reels in the old archive now') : L('مقفول — مفيش ريل بيتخبّى.', 'Off — nothing is hidden.'), '');
+    }
+    return n;
+  }
+
+  async function copyDigest() {
+    const txt = F.digestText(state.entries, { days: 7, nowIso: new Date().toISOString() });
+    const ok = await copyText(txt);
+    toast(ok ? L('اتنسخ ملخص الأسبوع — جاهز للصق في أي مكان.', 'Weekly digest copied — ready to paste anywhere.') : L('مقدرتش أنسخ.', 'Could not copy.'), ok ? 'ok' : 'bad');
+    return ok;
+  }
+
+  async function mergeTagFlow(from) {
+    const tags = F.tagList(state.entries, state.tagMeta).map((t) => t.tag).filter((t) => F.tagKey(t) !== F.tagKey(from));
+    if (!tags.length) {
+      toast(L('مفيش تاج تاني تدمج فيه.', 'No other tag to merge into.'), 'warn');
+      return null;
+    }
+    const to = await swPrompt(L('تدمج «' + from + '» في أي تاج؟', 'Merge “' + from + '” into which tag?'), tags.join('، '));
+    const target = String(to == null ? '' : to).trim();
+    if (!target) return null;
+    const res = F.mergeTag(state, from, target);
+    save();
+    renderTagManager();
+    renderSidebar();
+    renderGrid();
+    toast(L('اتدمج: ' + res.moved + ' ريل من «' + from + '» لـ«' + target + '».', 'Merged: ' + res.moved + ' reels from “' + from + '” into “' + target + '”.'), 'ok', 6000);
+    return res;
+  }
+
+  function bindV96() {
+    if (els.watchApplied) els.watchApplied.addEventListener('click', toggleApplied);
+    if (els.reviewCopy) els.reviewCopy.addEventListener('click', () => { void copyDigest(); });
+    if (els.archiveChip) els.archiveChip.addEventListener('click', toggleArchiveView);
+    if (els.setArchiveDays) {
+      els.setArchiveDays.addEventListener('change', () => setArchiveDays(els.setArchiveDays.value));
+    }
+    if (els.tagManagerList) {
+      els.tagManagerList.addEventListener('click', (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('[data-merge]') : null;
+        if (!btn) return;
+        const row = btn.closest('.tag-row');
+        const nameInput = row && row.querySelector('[data-rename]');
+        const from = nameInput ? nameInput.value : (row && row.dataset.tag) || '';
+        if (!from) return;
+        ev.preventDefault();
+        void mergeTagFlow(from);
+      });
+    }
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -6034,6 +6174,7 @@
     bind();
     bindV84();
     bindV95();
+    bindV96();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -6124,7 +6265,7 @@
       }).catch(() => { /* مش مشكلة لو مش متاح */ });
     });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (swReloading) return;
+      if (!swShouldReload || swReloading) return;
       swReloading = true;
       try { location.reload(); } catch (e) { /* تجاهل */ }
     });
@@ -6185,6 +6326,12 @@
     updateBackupBar: updateBackupBar,
     renderTrash: renderTrash,
     settings: { open: openSettings, close: closeSettings, sync: syncSettingsUI },
+    toggleApplied: toggleApplied,
+    setArchiveDays: setArchiveDays,
+    archiveDays: archiveDays,
+    copyDigest: copyDigest,
+    mergeTagFlow: mergeTagFlow,
+    toggleArchiveView: toggleArchiveView,
     logError: logError,
     errorLog: errorLog,
     errorsText: errorsText,
