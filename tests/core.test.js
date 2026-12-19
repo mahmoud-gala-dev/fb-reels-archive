@@ -731,3 +731,54 @@ test('encryptJson/decryptJson: بترجع النص، وكلمة السر الغ�
   const env2 = await F.encryptJson(text, 'كلمة سر قوية');
   assert.notEqual(env.data, env2.data);
 });
+
+/* ===== v88: الترانكسكريبت + فهرس البحث ===== */
+test('parseCaptionText: SRT وVTT وXML وjson3', () => {
+  assert.equal(F.parseCaptionText('1\n00:00:01,000 --> 00:00:02,000\nمرحبا\n').text, 'مرحبا');
+  assert.equal(F.parseCaptionText('WEBVTT\n\n00:01.000 --> 00:02.000\nhello world\n').text, 'hello world');
+  assert.equal(F.parseCaptionText('<transcript><text start="0">a &amp; b</text></transcript>').text, 'a & b');
+  assert.equal(F.parseCaptionText('{"events":[{"segs":[{"utf8":"hi there"}]}]}').text, 'hi there');
+  assert.equal(F.parseCaptionText('').text, '');
+});
+
+test('extractCaptionTracks + pickCaptionTrack: العربي الأول', () => {
+  const html = '{"captionTracks":[{"baseUrl":"https://x/a?x=1\\u0026y=2","languageCode":"en"},{"baseUrl":"https://x/b","languageCode":"ar","kind":"asr"}]}';
+  const tracks = F.extractCaptionTracks(html);
+  assert.equal(tracks.length, 2);
+  assert.equal(tracks[0].url, 'https://x/a?x=1&y=2');
+  assert.equal(F.pickCaptionTrack(tracks).lang, 'ar');
+  assert.equal(F.pickCaptionTrack([]), null);
+});
+
+test('tokenize: تطبيع عربي + شيل «ال» التعريف', () => {
+  assert.deepEqual(F.tokenize('الكيكة الشهية'), ['كيكه', 'شهيه']);
+  assert.deepEqual(F.tokenize('أحمد، إبراهيم'), ['احمد', 'ابراهيم']);
+  assert.deepEqual(F.tokenize('a'), []);
+});
+
+test('buildSearchIndex + searchIndex: ترتيب، عنوان، مقتطف، وتغطية المقالة والترانكسكريبت', () => {
+  const entries = [
+    { id: '1', url: 'https://x/1', title: 'شرح مركبات القمر', comments: [{ text: 'مفيد' }] },
+    { id: '2', url: 'https://x/2', title: 'وصفة كيكة', article: { markdown: 'عن القمر كلام كتير' } },
+    { id: '3', url: 'https://x/3', title: 'حاجة', transcriptText: 'في الترانكسكريبت كلام عن القمر' },
+    { id: '4', url: 'https://x/4', title: 'مفيش صلة' }
+  ];
+  const idx = F.buildSearchIndex(entries);
+  assert.equal(idx.count, 4);
+  const raw = {};
+  entries.forEach((e) => { raw[e.id] = F.entryIndexText(e); });
+  const hits = F.searchIndex(idx, 'القمر', { raw: raw });
+  assert.deepEqual(hits.map((h) => h.id).sort(), ['1', '2', '3']);
+  assert.equal(hits[0].id, '1', 'العنوان بيتقدّم');
+  assert.ok(hits[0].snippet.indexOf('القمر') !== -1);
+  assert.equal(F.searchIndex(idx, 'الكيكه', { raw: raw }).length, 1);
+  assert.equal(F.searchIndex(idx, 'زرقاء', { raw: raw }).length, 0);
+});
+
+test('indexStamp: بيتغير لما البيانات تتغير', () => {
+  const a = [{ id: '1', url: 'u', createdAt: '2026-01-01' }];
+  const b = [{ id: '1', url: 'u', createdAt: '2026-01-01', updatedAt: '2026-02-02' }];
+  assert.equal(F.indexStamp(a), F.indexStamp(a));
+  assert.notEqual(F.indexStamp(a), F.indexStamp(b));
+  assert.notEqual(F.indexStamp(a), F.indexStamp([].concat(a, [{ id: '2', url: 'v' }])));
+});

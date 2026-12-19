@@ -315,3 +315,30 @@ test('الإضافة أوفلاين: الريل بيتحفظ ومعلّم إن �
   const after = app.state().entries.find((e) => e.id === made.id);
   assert.equal(!!after.enrichPending, false);
 });
+
+test('فهرس البحث: بيتبني، بيلاقي كلمة في المقالة والترانكسكريبت، وبيترتب بالعنوان', async () => {
+  const { app } = await bootApp({ storage: { entries: [
+    entry({ id: 'i1', title: 'شرح مركبات القمر' }),
+    entry({ id: 'i2', title: 'وصفة كيكة', article: { markdown: 'الكلام عن القمر هنا', updatedAt: 1 } }),
+    entry({ id: 'i3', title: 'حاجة تانية', transcriptText: 'في الترانكسكريبت كلام عن القمر' })
+  ], prefs: {} } });
+  const built = await app.rebuildIndex(true);
+  assert.equal(built.count, 3);
+  const hits = app.indexedHits('القمر');
+  assert.equal(hits.length, 3);
+  assert.equal(hits[0].id, 'i1');
+  app.filter().query = 'القمر';
+  const list = app.currentView().map((e) => e.id);
+  assert.deepEqual(Array.from(list), ['i1', 'i2', 'i3']);
+});
+
+test('الترانكسكريبت: بيتحفظ، بيتقرا من الذاكرة، ويدخل البحث', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 't1', url: 'https://www.youtube.com/watch?v=abc123XYZ', title: 'درس' })], prefs: {} } });
+  const e = app.state().entries[0];
+  const ok = await app.saveTranscript(e, '1\n00:00:01,000 --> 00:00:02,000\nكلام عن البرمجة\n', 'manual', 'ar');
+  assert.equal(ok, true);
+  assert.match(e.transcriptText, /البرمجة/);
+  assert.equal(e.transcript.chars > 0, true);
+  await app.rebuildIndex(true);
+  assert.equal(app.indexedHits('البرمجة').length, 1);
+});

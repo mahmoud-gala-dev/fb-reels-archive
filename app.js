@@ -6,13 +6,15 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_VERSION = 5;
+  const IDB_VERSION = 6;
   const IDB_STORE = 'thumbs';
   const IDB_LEGACY = 'posters';
   const ART_STORE = 'articles';
   const SNAP_STORE = 'snaps';
   const BAK_STORE = 'autobak';
   const VER_STORE = 'artvers';
+  const TR_STORE = 'transcripts';
+  const IDX_STORE = 'idx';
   const MAX_THUMBS = 300;
   const MAX_BYTES = 50 * 1024 * 1024;
   const MAX_POSTER_W = 480;
@@ -75,7 +77,7 @@
       'impFb', 'impBm', 'impOut',
       'viewReview', 'reviewList', 'reviewNote', 'reviewDigest', 'reviewBack',
       'viewArticles', 'articlesList', 'articlesNote', 'articlesBack', 'articlesBundle',
-      'bottomNav', 'setGistPass', 'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
+      'bottomNav', 'setGistPass', 'trBlock', 'trCount', 'trFetch', 'trPaste', 'trClear', 'trHint', 'trForm', 'trInput', 'trSave', 'trCancel', 'trPreview', 'setPiped', 'setInvidious', 'setTrStatus', 'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
       'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
@@ -126,6 +128,8 @@
             if (!db.objectStoreNames.contains(SNAP_STORE)) db.createObjectStore(SNAP_STORE);
             if (!db.objectStoreNames.contains(BAK_STORE)) db.createObjectStore(BAK_STORE);
             if (!db.objectStoreNames.contains(VER_STORE)) db.createObjectStore(VER_STORE);
+            if (!db.objectStoreNames.contains(TR_STORE)) db.createObjectStore(TR_STORE);
+            if (!db.objectStoreNames.contains(IDX_STORE)) db.createObjectStore(IDX_STORE);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -236,6 +240,7 @@
       state.meta = state.meta || {};
       state.meta.lastChangeAt = new Date().toISOString();
       localStorage.setItem(LS_KEY, JSON.stringify(storageState()));
+      scheduleIndexRebuild();
       return true;
     } catch (e) {
       toast('مقدرتش أحفظ في المتصفح — المساحة مليانة. صدّر نسخة احتياطية بسرعة.', 'bad', 8000);
@@ -829,8 +834,9 @@
     const parsed = F.parseSearch(sState.q);
     const tags = sState.tags.slice();
     (parsed.tags || []).forEach((t) => { if (!tags.some((x) => F.tagKey(x) === F.tagKey(t))) tags.push(t); });
+    const useIdxS = !!(searchIdx && parsed.text);
     let list = F.filterAdvanced(state.entries, {
-      text: parsed.text,
+      text: useIdxS ? '' : parsed.text,
       tags: tags,
       tagMode: sState.mode,
       source: sState.source || parsed.source || '',
@@ -847,6 +853,10 @@
       tagMeta: state.tagMeta
     });
     if (sState.untagged) list = list.filter((e) => !(e.tags || []).length);
+    if (useIdxS && !parsed.sort) {
+      const ranked = applyIndexToList(list, parsed.text);
+      if (ranked) return ranked;
+    }
     list = F.sortAdvanced(list, parsed.sort || sState.sort);
     return list;
   }
@@ -959,8 +969,9 @@
   function currentView() {
     const parsed = parsedQuery();
     const tags = filter.tags.concat(parsed.tags);
+    const useIdx = !!(searchIdx && parsed.text);
     let list = F.filterAdvanced(state.entries, {
-      text: parsed.text,
+      text: useIdx ? '' : parsed.text,
       tags,
       tagMode: filter.tagMode,
       onlyFav: state.prefs.onlyFav || parsed.fav,
@@ -973,6 +984,10 @@
     if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
     if (filter.folder) list = list.filter((e) => (e.folderId || '') === filter.folder);
     if (filter.section) list = list.filter((e) => (e.sectionId || '') === filter.section);
+    if (useIdx && !parsed.sort) {
+      const ranked = applyIndexToList(list, parsed.text);
+      if (ranked) return ranked;
+    }
     return F.sortAdvanced(list, parsed.sort || state.prefs.sort);
   }
 
@@ -1384,8 +1399,17 @@
     if (where) {
       const hit = document.createElement('span');
       hit.className = 'match-chip';
-      hit.textContent = where === 'article' ? L('النتيجة في المقالة', 'match in the article') : L('النتيجة في الموارد', 'match in the resources');
+      hit.textContent = where === 'article' ? L('النتيجة في المقالة', 'match in the article')
+        : where === 'transcript' ? L('النتيجة في الترانكسكريبت', 'match in the transcript')
+          : L('النتيجة في الموارد', 'match in the resources');
       body.appendChild(hit);
+    }
+    const snip = activeQuery ? lastSearchSnippets.get(entry.id) : '';
+    if (snip) {
+      const s2 = document.createElement('p');
+      s2.className = 'match-snippet';
+      s2.textContent = snip;
+      body.appendChild(s2);
     }
 
     const firstComment = (entry.comments || [])[0];
@@ -2052,6 +2076,7 @@
     }
     renderRelated(entry);
     renderResources(entry);
+    renderTranscript(entry);
     renderArticleCard(entry);
     // التاجات
     els.watchTags.innerHTML = '';
@@ -3593,6 +3618,219 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v88: فهرس البحث في IndexedDB (37) ===== */
+  let searchIdx = null;
+  let searchIdxRaw = null;
+  let searchIdxStamp = '';
+  let idxTimer = 0;
+
+  async function rebuildIndex(force) {
+    const stamp = F.indexStamp(state.entries);
+    if (!force && searchIdx && searchIdxStamp === stamp) return { built: false, count: searchIdx.count };
+    const index = F.buildSearchIndex(state.entries);
+    const raw = Object.create(null);
+    state.entries.forEach((e) => { raw[e.id] = F.entryIndexText(e); });
+    searchIdx = index;
+    searchIdxRaw = raw;
+    searchIdxStamp = stamp;
+    await idb.set(IDX_STORE, 'main', { stamp: stamp, index: index, raw: raw });
+    return { built: true, count: index.count };
+  }
+
+  function scheduleIndexRebuild() {
+    clearTimeout(idxTimer);
+    idxTimer = setTimeout(() => { void rebuildIndex(false); }, 1800);
+  }
+
+  async function loadIndex() {
+    const saved = await idb.get(IDX_STORE, 'main');
+    const stamp = F.indexStamp(state.entries);
+    if (saved && saved.stamp === stamp && saved.index && saved.index.v === 1) {
+      searchIdx = saved.index;
+      searchIdxRaw = saved.raw || Object.create(null);
+      searchIdxStamp = stamp;
+      return { fromCache: true, count: searchIdx.count };
+    }
+    return await rebuildIndex(true);
+  }
+
+  /** بترتب نتايج البحث بالفهرس؛ لو مش جاهز بترجّع null */
+  function indexedHits(text) {
+    if (!searchIdx || !text || !String(text).trim()) return null;
+    const hits = F.searchIndex(searchIdx, text, { raw: searchIdxRaw || {}, limit: 3000 });
+    return hits;
+  }
+
+  function applyIndexToList(list, text) {
+    const hits = indexedHits(text);
+    if (!hits) return null;
+    if (!hits.length) return [];
+    const order = new Map();
+    const snips = new Map();
+    hits.forEach((h, i) => { order.set(h.id, i); if (h.snippet) snips.set(h.id, h.snippet); });
+    lastSearchSnippets = snips;
+    return list.filter((e) => order.has(e.id)).sort((a, b) => order.get(a.id) - order.get(b.id));
+  }
+
+  let lastSearchSnippets = new Map();
+
+  /* ===== v88: ترانكسكريبت يوتيوب (39) ===== */
+  const transcripts = new Map(); // id -> {text, lang, source, at, chars}
+  const TR_CFG_KEY = 'fra.tr.v1';
+
+  function trCfg() { return readJsonLS(TR_CFG_KEY); }
+  function setTrCfg(next) { writeJsonLS(TR_CFG_KEY, next); }
+
+  async function loadTranscripts() {
+    const all = await idb.all(TR_STORE);
+    all.forEach((v, id) => {
+      if (!v || !v.text) return;
+      transcripts.set(id, v);
+      const e = findEntry(id);
+      if (e) e.transcriptText = v.text;
+    });
+    return all.size;
+  }
+
+  async function saveTranscript(entry, raw, source, lang) {
+    if (!entry) return false;
+    const parsed = F.parseCaptionText(raw);
+    if (!parsed.text) { toast(L('النص ده فاضي — مفيش كلام أتحفظ.', 'That text is empty.'), 'warn'); return false; }
+    const rec = { text: parsed.text, lang: lang || '', source: source || 'manual', at: Date.now(), chars: parsed.text.length, cues: parsed.cues };
+    const ok = await idb.set(TR_STORE, entry.id, rec);
+    transcripts.set(entry.id, rec);
+    entry.transcriptText = rec.text;
+    entry.transcript = { lang: rec.lang, source: rec.source, at: rec.at, chars: rec.chars };
+    entry.updatedAt = new Date().toISOString();
+    save();
+    if (!ok) toast(L('اتحفظ في الذاكرة بس — IndexedDB رفض.', 'Kept in memory only — IndexedDB refused.'), 'warn', 5000);
+    return true;
+  }
+
+  async function clearTranscript(entry) {
+    if (!entry) return;
+    transcripts.delete(entry.id);
+    delete entry.transcriptText;
+    delete entry.transcript;
+    await idb.del(TR_STORE, entry.id);
+    entry.updatedAt = new Date().toISOString();
+    save();
+  }
+
+  /** سلسلة جلب الترجمة — كل مسار معزول وبيقول سبب فشله */
+  async function fetchTranscript(entry) {
+    const info = F.normalizeUrl(entry.url);
+    if (!info.isYouTube) return { ok: false, reasons: [L('الترانكسكريبت متاح ليوتيوب بس.', 'Transcripts are YouTube only.')] };
+    const cfg = trCfg();
+    const reasons = [];
+
+    // 1) صفحة يوتيوب عبر jina → مسارات الترجمة
+    try {
+      const res = await fetchWithTimeout('https://r.jina.ai/' + info.url, { headers: { 'X-Return-Format': 'html' } }, 35000);
+      if (!res.ok) reasons.push('jina page HTTP ' + res.status);
+      else {
+        const html = await res.text();
+        const tracks = F.extractCaptionTracks(html);
+        const pick = F.pickCaptionTrack(tracks);
+        if (!pick) reasons.push(L('مفيش مسارات ترجمة في الصفحة.', 'No caption tracks in the page.'));
+        else {
+          let got = '';
+          try {
+            const direct = await fetchWithTimeout(pick.url, {}, 20000);
+            if (direct.ok) {
+              const txt = await direct.text();
+              if (F.parseCaptionText(txt).text) got = txt;
+            }
+          } catch (e) { reasons.push(L('تحميل الترجمة مباشرة اتمنع (CORS).', 'Direct caption fetch blocked (CORS).')); }
+          if (!got) {
+            try {
+              const viaJina = await fetchWithTimeout('https://r.jina.ai/' + pick.url, {}, 35000);
+              if (viaJina.ok) {
+                const txt = await viaJina.text();
+                if (F.parseCaptionText(txt).text.length > 40) got = txt;
+                else reasons.push(L('الترجمة عبر jina رجعت فاضية (توقيع يوتيوب مربوط بـIP تاني).', 'Caption via jina came back empty (signature is IP-bound).'));
+              } else reasons.push('jina captions HTTP ' + viaJina.status);
+            } catch (e) { reasons.push('jina captions: ' + ((e && e.message) || e)); }
+          }
+          if (got) return { ok: true, text: got, lang: pick.lang, source: 'youtube' };
+        }
+      }
+    } catch (e) { reasons.push('jina: ' + ((e && e.message) || e)); }
+
+    // 2) Piped (لو العنوان متسجل)
+    if (cfg.piped) {
+      try {
+        const base = String(cfg.piped).replace(/\/+$/, '');
+        const res = await fetchWithTimeout(base + '/streams/' + info.id, {}, 25000);
+        if (!res.ok) reasons.push('Piped HTTP ' + res.status);
+        else {
+          const j = await res.json();
+          const subs = (j && (j.subtitles || j.subtitlesList)) || [];
+          const pick = F.pickCaptionTrack(subs.map((x) => ({ url: x.url, languageCode: x.code || x.languageCode, name: x.name })));
+          if (!pick || !pick.url) reasons.push(L('Piped مفيهوش ترجمة للفيديو ده.', 'Piped has no captions for this video.'));
+          else {
+            const cap = await fetchWithTimeout(pick.url, {}, 25000);
+            if (cap.ok) {
+              const txt = await cap.text();
+              if (F.parseCaptionText(txt).text) return { ok: true, text: txt, lang: pick.lang, source: 'piped' };
+            }
+            reasons.push(L('Piped رجّع ترجمة فاضية.', 'Piped returned empty captions.'));
+          }
+        }
+      } catch (e) { reasons.push('Piped: ' + ((e && e.message) || e)); }
+    }
+
+    // 3) Invidious
+    if (cfg.invidious) {
+      try {
+        const base = String(cfg.invidious).replace(/\/+$/, '');
+        const listRes = await fetchWithTimeout(base + '/api/v1/captions/' + info.id, {}, 25000);
+        if (!listRes.ok) reasons.push('Invidious HTTP ' + listRes.status);
+        else {
+          const list = await listRes.json();
+          const pick = F.pickCaptionTrack((Array.isArray(list) ? list : []).map((x) => ({ languageCode: x.language_code || x.languageCode, name: x.label })));
+          if (!pick) reasons.push(L('Invidious مفيهوش ترجمة للفيديو ده.', 'Invidious has no captions for this video.'));
+          else {
+            const cap = await fetchWithTimeout(base + '/api/v1/captions/' + info.id + '?label=' + encodeURIComponent(pick.name || pick.lang || ''), {}, 25000);
+            if (cap.ok) {
+              const txt = await cap.text();
+              if (F.parseCaptionText(txt).text) return { ok: true, text: txt, lang: pick.lang, source: 'invidious' };
+            }
+            reasons.push(L('Invidious رجّع ترجمة فاضية.', 'Invidious returned empty captions.'));
+          }
+        }
+      } catch (e) { reasons.push('Invidious: ' + ((e && e.message) || e)); }
+    }
+
+    return { ok: false, reasons: reasons };
+  }
+
+  function renderTranscript(entry) {
+    if (!els.trBlock || !entry) return;
+    const rec = transcripts.get(entry.id) || (entry.transcriptText ? { text: entry.transcriptText, chars: entry.transcriptText.length } : null);
+    const info = F.normalizeUrl(entry.url);
+    els.trBlock.hidden = !info.isYouTube;
+    if (els.trBlock.hidden) return;
+    if (els.trCount) els.trCount.textContent = rec ? String(Math.round((rec.chars || 0) / 1000)) + 'k' : '';
+    if (els.trClear) els.trClear.hidden = !rec;
+    if (els.trPreview) {
+      if (rec) {
+        els.trPreview.hidden = false;
+        els.trPreview.textContent = String(rec.text || entry.transcriptText || '').slice(0, 400) + ((rec.chars || 0) > 400 ? '…' : '');
+      } else els.trPreview.hidden = true;
+    }
+    if (els.trHint) {
+      const meta = entry.transcript || null;
+      if (rec) {
+        els.trHint.textContent = L('محفوظ · ' + (rec.chars || 0).toLocaleString(I18.locale()) + ' حرف' + (meta && meta.lang ? ' · ' + meta.lang : '') + (meta && meta.source ? ' · ' + meta.source : ''), 'Saved · ' + (rec.chars || 0) + ' chars');
+        els.trHint.className = 'res-hint good';
+      } else {
+        els.trHint.textContent = L('مفيش نص محفوظ — «جيب النص» بيحاول يجيبه، أو الصقه بنفسك من يوتيوب (زرار «...» ← إظهار النص ← نسخ).', 'No transcript yet — try Fetch, or paste it from YouTube yourself.');
+        els.trHint.className = 'res-hint';
+      }
+    }
+  }
+
   /* ===== v87: المراجعة الأسبوعية (50) ===== */
   function renderReview() {
     if (!els.reviewList) return;
@@ -4144,6 +4382,10 @@
     if (els.setProvJina) els.setProvJina.checked = p.jina !== false;
     if (els.setProvMicrolink) els.setProvMicrolink.checked = p.microlink !== false;
     if (els.setProvNoembed) els.setProvNoembed.checked = p.noembed !== false;
+    const trc = trCfg();
+    if (els.setPiped) els.setPiped.value = trc.piped || '';
+    if (els.setInvidious) els.setInvidious.value = trc.invidious || '';
+    setHint(els.setTrStatus, trc.piped || trc.invidious ? L('مسارات بديلة متسجلة.', 'Fallback providers configured.') : L('من غير عنوان بديل، «جيب النص» بيجرب يوتيوب وjina بس.', 'Without a fallback URL, only YouTube and jina are tried.'), '');
     if (els.setAiLocal) els.setAiLocal.checked = (state.prefs && state.prefs.aiLocal) !== false;
     if (els.setAiKey) els.setAiKey.value = aiCfg().key || '';
     setHint(els.setAiStatus, aiCfg().key ? L('مفتاح محفوظ على الجهاز.', 'Key saved on this device.') : L('من غير مفتاح، الاقتراح محلي بس.', 'Without a key, suggestions are local only.'), '');
@@ -4230,6 +4472,61 @@
         navigateTo(map[b.dataset.bn] || '#/');
       });
     }
+    if (els.trPaste) els.trPaste.addEventListener('click', () => {
+      if (!els.trForm) return;
+      els.trForm.hidden = false;
+      if (els.trInput) { els.trInput.value = ''; els.trInput.focus(); }
+    });
+    if (els.trCancel) els.trCancel.addEventListener('click', () => { if (els.trForm) els.trForm.hidden = true; });
+    if (els.trSave) els.trSave.addEventListener('click', async () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      const ok = await saveTranscript(entry, els.trInput ? els.trInput.value : '', 'manual', '');
+      if (ok) {
+        els.trForm.hidden = true;
+        renderTranscript(entry);
+        renderWatch(entry);
+        toast(L('اتحفظ النص — بقى داخل البحث.', 'Transcript saved — it is searchable now.'), 'ok', 4000);
+      }
+    });
+    if (els.trFetch) els.trFetch.addEventListener('click', async () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      if (els.trFetch.disabled) return;
+      els.trFetch.disabled = true;
+      if (els.trHint) { els.trHint.textContent = L('بجرب أجيب الترجمة…', 'Trying to fetch captions…'); els.trHint.className = 'res-hint'; }
+      const res = await fetchTranscript(entry);
+      els.trFetch.disabled = false;
+      if (res.ok) {
+        await saveTranscript(entry, res.text, res.source, res.lang);
+        renderTranscript(entry);
+        renderWatch(entry);
+        toast(L('اتجاب النص (' + res.source + ').', 'Transcript fetched (' + res.source + ').'), 'ok', 4000);
+      } else {
+        if (els.trHint) {
+          els.trHint.textContent = L('مقدرتش أجيبه أوتوماتيك: ', 'Could not fetch automatically: ') + (res.reasons || []).join(' · ') + L(' — الصقه بنفسك من يوتيوب (زرار «...» ← إظهار النص ← نسخ).', ' — paste it yourself from YouTube.');
+          els.trHint.className = 'res-hint warn';
+        }
+      }
+    });
+    if (els.trClear) els.trClear.addEventListener('click', async () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      if (!(await swConfirm({ title: L('تمسح النص المحفوظ؟', 'Delete the saved transcript?'), text: L('النص نفسه في يوتيوب، بس المحفوظ عندك هيتشال من البحث.', 'It stays on YouTube; the copy here is removed from search.'), confirmText: L('امسح', 'Delete') }))) return;
+      await clearTranscript(entry);
+      renderTranscript(entry);
+      renderWatch(entry);
+    });
+    if (els.setPiped) els.setPiped.addEventListener('change', () => {
+      const cfg = trCfg();
+      setTrCfg(Object.assign({}, cfg, { piped: els.setPiped.value.trim() }));
+      setHint(els.setTrStatus, els.setPiped.value.trim() ? L('اتحفظ عنوان Piped.', 'Piped URL saved.') : L('اتشال عنوان Piped.', 'Piped URL cleared.'), '');
+    });
+    if (els.setInvidious) els.setInvidious.addEventListener('change', () => {
+      const cfg = trCfg();
+      setTrCfg(Object.assign({}, cfg, { invidious: els.setInvidious.value.trim() }));
+      setHint(els.setTrStatus, els.setInvidious.value.trim() ? L('اتحفظ عنوان Invidious.', 'Invidious URL saved.') : L('اتشال عنوان Invidious.', 'Invidious URL cleared.'), '');
+    });
     if (els.reviewBack) els.reviewBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBack) els.articlesBack.addEventListener('click', () => navigateTo('#/'));
     if (els.articlesBundle) els.articlesBundle.addEventListener('click', () => exportMarkdownBundle(articleEntries().map((x) => x.entry.id)));
@@ -5213,6 +5510,8 @@
     load();
     applyTheme();
     await migrateArticles();
+    await loadTranscripts();
+    await loadIndex();
     void maybeAutoSnapshot();
     els.onlyFav.checked = !!state.prefs.onlyFav;
     els.sort.value = state.prefs.sort || 'new';
@@ -5365,6 +5664,12 @@
     pushArticleVersion: pushArticleVersion,
     openVersions: openVersions,
     flushPendingEnrich: flushPendingEnrich,
+    fetchTranscript: fetchTranscript,
+    saveTranscript: saveTranscript,
+    transcripts: transcripts,
+    rebuildIndex: rebuildIndex,
+    indexedHits: indexedHits,
+    searchIdx: () => searchIdx,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),

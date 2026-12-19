@@ -361,8 +361,12 @@
     return normArabic([entry.title, commentTexts(entry), entry.comment, entry.desc, entry.url, (entry.tags || []).join(' ')].join(' '));
   }
 
+  function transcriptText(entry) {
+    return entry && typeof entry.transcriptText === 'string' ? entry.transcriptText : '';
+  }
+
   function entryHaystack(entry) {
-    return normArabic([entryBaseHaystack(entry), articleText(entry), resourcesText(entry)].join(' '));
+    return normArabic([entryBaseHaystack(entry), articleText(entry), resourcesText(entry), transcriptText(entry)].join(' '));
   }
 
   /** فين اتلاقت الكلمة: '' يعني في العنوان/التعليق، أو article / resource */
@@ -372,6 +376,7 @@
     if (entryBaseHaystack(entry).indexOf(q) !== -1) return '';
     if (normArabic(articleText(entry)).indexOf(q) !== -1) return 'article';
     if (normArabic(resourcesText(entry)).indexOf(q) !== -1) return 'resource';
+    if (normArabic(transcriptText(entry)).indexOf(q) !== -1) return 'transcript';
     return '';
   }
 
@@ -944,6 +949,7 @@
       } else if (!keepInline) {
         delete copy.article;
       }
+      delete copy.transcriptText;
       kept.push(copy);
     });
     return { state: Object.assign({}, s, { entries: kept }), articles: articles };
@@ -1259,6 +1265,188 @@
     const t = String(title || '').trim();
     if (t.length < 3) return false;
     return !/^(facebook|فيسبوك|watch|video|reel|reels|يوتيوب|youtube|home|الرئيسية|شاهد)$/i.test(t);
+  }
+
+  /* ===== v88: فهرس البحث الحقيقي (37) ===== */
+  const INDEX_VERSION = 1;
+
+  function tokenize(text) {
+    const norm = normArabic(String(text == null ? '' : text));
+    return norm.split(/[^\p{L}\p{N}]+/u)
+      .filter((t) => t.length >= 2 && t.length <= 40)
+      // «ال» التعريف بتتشال من الطرفين عشان البحث يلاقي «الكيكة» و«كيكة» (v88)
+      .map((t) => (t.length > 3 && t.slice(0, 2) === 'ال' ? t.slice(2) : t));
+  }
+
+  /** كل النص اللي بيدخل الفهرس لريل واحد */
+  function entryIndexText(entry) {
+    if (!entry) return '';
+    const parts = [
+      entry.title || '',
+      commentTexts(entry),
+      entry.desc || '',
+      articleText(entry),
+      resourcesText(entry),
+      transcriptText(entry),
+      (entry.tags || []).join(' ')
+    ];
+    return parts.filter(Boolean).join(' \n ');
+  }
+
+  /** فهرس مقلوب: token → {id: عدد مرات} + df + طول كل مستند */
+  function buildSearchIndex(entries) {
+    const inv = Object.create(null);
+    const df = Object.create(null);
+    const docs = Object.create(null);
+    const list = (entries || []).filter((e) => e && e.id);
+    list.forEach((e) => {
+      const text = entryIndexText(e);
+      const tokens = tokenize(text);
+      const tf = Object.create(null);
+      tokens.forEach((t) => { tf[t] = (tf[t] || 0) + 1; });
+      Object.keys(tf).forEach((t) => {
+        if (!inv[t]) inv[t] = Object.create(null);
+        inv[t][e.id] = tf[t];
+        df[t] = (df[t] || 0) + 1;
+      });
+      docs[e.id] = {
+        len: tokens.length,
+        title: normArabic(String(e.title || '')),
+        updatedAt: String(e.updatedAt || e.createdAt || '')
+      };
+    });
+    return { v: INDEX_VERSION, at: new Date().toISOString(), count: list.length, inv: inv, df: df, docs: docs, raw: Object.create(null) };
+  }
+
+  function indexStamp(entries) {
+    const list = entries || [];
+    let newest = '';
+    list.forEach((e) => {
+      const u = String((e && (e.updatedAt || e.createdAt)) || '');
+      if (u > newest) newest = u;
+    });
+    return list.length + '|' + newest;
+  }
+
+  function snippetFor(text, query, span) {
+    const src = String(text || '').replace(/\s+/g, ' ').trim();
+    const tokens = tokenize(query);
+    if (!src || !tokens.length) return '';
+    const words = src.split(' ');
+    const normWords = words.map((w) => normArabic(w));
+    let hit = -1;
+    for (let i = 0; i < normWords.length; i += 1) {
+      if (tokens.some((t) => normWords[i].indexOf(t) !== -1)) { hit = i; break; }
+    }
+    if (hit === -1) return '';
+    const width = span || 18;
+    const from = Math.max(0, hit - Math.floor(width / 3));
+    const to = Math.min(words.length, from + width);
+    return (from > 0 ? '…' : '') + words.slice(from, to).join(' ') + (to < words.length ? '…' : '');
+  }
+
+  /** بحث في الفهرس: ترتيب tf·idf + دفعة للعنوان + مقتطف */
+  function searchIndex(index, query, opts) {
+    const o = opts || {};
+    const tokens = tokenize(query);
+    if (!index || !tokens.length) return [];
+    const total = Math.max(1, index.count || 1);
+    const scores = new Map();
+    tokens.forEach((t) => {
+      const posting = index.inv[t];
+      if (!posting) return;
+      const idf = Math.log(1 + total / Math.max(1, index.df[t] || 1));
+      Object.keys(posting).forEach((id) => {
+        const tf = posting[id] || 1;
+        const doc = index.docs[id] || {};
+        const titleHit = doc.title && doc.title.indexOf(t) !== -1 ? 3 : 0;
+        const boost = 1 + (tf / (tf + 1.2)) + titleHit;
+        scores.set(id, (scores.get(id) || 0) + idf * boost);
+      });
+    });
+    const out = [];
+    scores.forEach((score, id) => out.push({ id: id, score: score }));
+    out.sort((a, b) => b.score - a.score);
+    if (o.raw) {
+      out.forEach((row) => { row.snippet = snippetFor(o.raw[row.id] || '', query, o.span); });
+    }
+    return out.slice(0, o.limit || 500);
+  }
+
+  /* ===== v88: الترانكسكريبت (39) ===== */
+  /** SRT / VTT / timedtext XML / json3 → نص عادي + إشارات وقت */
+  function parseCaptionText(raw) {
+    const text = String(raw == null ? '' : raw);
+    if (!text.trim()) return { text: '', cues: 0 };
+    const out = [];
+    let cues = 0;
+    // XML (timedtext)
+    if (/<transcript|<text\b/i.test(text)) {
+      const re = /<text\b[^>]*>([\s\S]*?)<\/text>/gi;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const line = decodeEntitiesLite(stripTags(m[1])).replace(/\s+/g, ' ').trim();
+        if (line) { out.push(line); cues += 1; }
+      }
+      return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+    }
+    // json3
+    if (/^\s*\{/.test(text)) {
+      try {
+        const j = JSON.parse(text);
+        (j.events || []).forEach((ev) => {
+          const line = (ev.segs || []).map((seg) => seg.utf8 || '').join('').replace(/\s+/g, ' ').trim();
+          if (line) { out.push(line); cues += 1; }
+        });
+        return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+      } catch (e) { /* نكمل كـSRT/VTT */ }
+    }
+    // SRT / VTT
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line) => {
+      const t = line.trim();
+      if (!t) return;
+      if (/^WEBVTT/i.test(t)) return;
+      if (/^\d+$/.test(t)) return;
+      if (/-->/.test(t)) return;
+      if (/^NOTE\b/.test(t)) return;
+      const clean = decodeEntitiesLite(stripTags(t)).replace(/\s+/g, ' ').trim();
+      if (clean) { out.push(clean); cues += 1; }
+    });
+    return { text: out.join(' ').replace(/\s+/g, ' ').trim(), cues: cues };
+  }
+
+  /** اختيار أفضل مسار ترجمة: عربي الأول، وبعده إنجليزي */
+  function pickCaptionTrack(tracks) {
+    const list = Array.isArray(tracks) ? tracks : [];
+    if (!list.length) return null;
+    const score = (t) => {
+      const lang = String((t && (t.languageCode || t.lang || t.code)) || '').toLowerCase();
+      let s = 0;
+      if (lang.indexOf('ar') === 0) s += 100;
+      else if (lang.indexOf('en') === 0) s += 50;
+      if (t && (t.kind === 'asr' || t.auto)) s -= 5;
+      return s;
+    };
+    return list.slice().sort((a, b) => score(b) - score(a))[0];
+  }
+
+  /** بيطلع مسارات الترجمة من HTML صفحة يوتيوب */
+  function extractCaptionTracks(html) {
+    const src = String(html == null ? '' : html);
+    const m = src.match(/"captionTracks":(\[[\s\S]*?\])\s*,\s*"/) || src.match(/"captionTracks":(\[[\s\S]*?\}\])/);
+    if (!m) return [];
+    try {
+      const list = JSON.parse(m[1].replace(/\\u0026/g, '&').replace(/\\"/g, '"'));
+      return Array.isArray(list) ? list.map((t) => ({
+        url: t.baseUrl || t.url || '',
+        lang: t.languageCode || t.lang || '',
+        name: (t.name && (t.name.simpleText || t.name.runs && t.name.runs[0] && t.name.runs[0].text)) || '',
+        auto: t.kind === 'asr'
+      })).filter((t) => t.url) : [];
+    } catch (e) {
+      return [];
+    }
   }
 
   /* ===== v87: حزمة Markdown لأدوات الملاحظات ===== */
@@ -1637,6 +1825,15 @@
     usefulImportTitle,
     slugify,
     toObsidianBundle,
+    tokenize,
+    entryIndexText,
+    buildSearchIndex,
+    indexStamp,
+    searchIndex,
+    snippetFor,
+    parseCaptionText,
+    pickCaptionTrack,
+    extractCaptionTracks,
     zipStore,
     crc32,
     stepId,
@@ -1649,6 +1846,7 @@
     articleText,
     resourcesText,
     matchSource,
+    transcriptText,
     countWords,
     articleRecord,
     splitArticles,
