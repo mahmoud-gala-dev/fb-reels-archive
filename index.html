@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="98">
+<meta name="app-version" content="99">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=98">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=98">
-<link rel="stylesheet" href="styles.css?v=98">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=99">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=99">
+<link rel="stylesheet" href="styles.css?v=99">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -553,6 +553,14 @@
             <button type="button" class="btn ghost small" id="sqReset">إلغاء كل الفلاتر</button>
           </div>
 
+          <section class="ask-box" id="askBox" aria-label="اسأل أرشيفك">
+            <div class="ask-row">
+              <input id="askQ" type="text" placeholder="اسأل أرشيفك… مثال: إيه اللي حفظته عن الفضاء؟" autocomplete="off">
+              <button type="button" id="askGo" class="btn primary small">اسأل</button>
+            </div>
+            <p class="set-hint" id="askOut"></p>
+            <div id="askAnswer" class="ask-answer" hidden></div>
+          </section>
           <section id="searchResults" class="grid" data-view="large" aria-label="نتايج البحث"></section>
           <div id="sqEmpty" class="empty card" hidden>
             <svg class="art art-search" aria-hidden="true"><use href="#art-search"/></svg>
@@ -829,6 +837,7 @@
               <button type="button" id="artFocus" class="btn ghost small" aria-pressed="false" title="وضع التركيز">تركيز</button>
               <button type="button" id="artSpeak" class="btn ghost small" aria-pressed="false" title="اقرا المقالة بصوت">اقرا بصوت</button>
               <button type="button" id="artMark" class="btn ghost small" title="ظلّل النص المحدد">ظلّل</button>
+              <button type="button" id="artAi" class="btn ghost small" title="ملخص بالـAI (بمفتاح Gemini)">ملخص AI</button>
               <button type="button" id="artVers" class="btn ghost small">النسخ</button>
               <button type="button" id="artEdit" class="btn ghost small">تعديل</button>
               <button type="button" id="artFull" class="btn ghost small" aria-pressed="false">ملء الشاشة</button>
@@ -1147,12 +1156,12 @@
   </div>
 </div>
 
-<script defer src="vendor/sweetalert2.all.min.js?v=98"></script>
-<script src="core.js?v=98"></script>
-<script defer src="vendor/flatpickr.min.js?v=98"></script>
-<script defer src="vendor/flatpickr.ar.js?v=98"></script>
-<script defer src="vendor/tom-select.min.js?v=98"></script>
-<script src="i18n.js?v=98"></script>
-<script src="app.js?v=98"></script>
+<script defer src="vendor/sweetalert2.all.min.js?v=99"></script>
+<script src="core.js?v=99"></script>
+<script defer src="vendor/flatpickr.min.js?v=99"></script>
+<script defer src="vendor/flatpickr.ar.js?v=99"></script>
+<script defer src="vendor/tom-select.min.js?v=99"></script>
+<script src="i18n.js?v=99"></script>
+<script src="app.js?v=99"></script>
 </body>
 </html>

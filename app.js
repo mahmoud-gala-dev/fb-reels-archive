@@ -90,7 +90,8 @@
       'artSmaller', 'artBigger', 'artWidth', 'artFocus', 'artSpeak', 'artMark', 'artToc',
       'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
       'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
-      'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory'
+      'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory',
+      'artAi', 'askQ', 'askGo', 'askOut', 'askAnswer', 'askBox'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -1842,6 +1843,7 @@
     if (route.view === 'add') { renderAddPage(); renderGrid(); } else renderGrid();
     toast('اتحفظ: ' + entry.title, 'ok').action('شغّله', () => navigateTo('#/watch/' + entry.id));
     enrich(entry.id);
+    void suggestTagsForSaved(entry);
     els.url.focus();
   }
 
@@ -6733,6 +6735,125 @@
     });
   }
 
+  /* ===== v99: AI اختياري — ملخص، اقتراح تاجات عند الحفظ، اسأل أرشيفك ===== */
+  function aiReady() {
+    return !!(aiCfg() && aiCfg().key);
+  }
+
+  function aiHonestHint(target) {
+    const msg = L('الفيتشر ده محتاج مفتاح Gemini — الإعدادات ← «تاجات مقترحة». من غير مفتاح مفيش حاجة بتتبعت لأي مكان.', 'This needs a Gemini key — Settings → suggested tags. Without a key nothing is sent anywhere.');
+    if (target) setHint(target, msg, 'warn');
+    else toast(msg, 'warn', 7000);
+  }
+
+  async function aiGenerate(prompt, timeout) {
+    const cfg = aiCfg();
+    if (!cfg.key) return { ok: false, reason: 'no-key' };
+    const model = cfg.model || 'gemini-2.0-flash';
+    try {
+      const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      }, timeout || 25000);
+      if (!res.ok) return { ok: false, reason: 'HTTP ' + res.status };
+      const j = await res.json();
+      const text = (((j.candidates || [])[0] || {}).content || {}).parts.map((p) => p.text || '').join(' ').trim();
+      return text ? { ok: true, text: text } : { ok: false, reason: 'empty' };
+    } catch (e) {
+      logError('ai', 'request failed');
+      return { ok: false, reason: 'network' };
+    }
+  }
+
+  function sourceTextFor(entry) {
+    const a = articleOf(entry);
+    const md = String((a && a.markdown) || '');
+    const tr = String(entry.transcriptText || '');
+    return (md || tr || '').replace(/\s+/g, ' ').trim().slice(0, 12000);
+  }
+
+  async function aiSummary() {
+    const entry = findEntry(route.id);
+    if (!entry) return null;
+    if (!aiReady()) { aiHonestHint(null); return null; }
+    const body = sourceTextFor(entry);
+    if (body.length < 40) { toast(L('مفيش نص كفاية في المقالة أو الترجمة عشان يتلخص.', 'Not enough text in the article or transcript to summarise.'), 'warn'); return null; }
+    toast(L('بلخص…', 'Summarising…'), 'ok', 4000);
+    const prompt = 'لخص النص ده في ٥ نقاط قصيرة بالعربي، وبعدهم سطر واحد «الخلاصة». متضيفش أي معلومة مش موجودة في النص.\n\n' + body;
+    const res = await aiGenerate(prompt);
+    if (!res.ok) { toast(L('الملخص فشل: ' + res.reason, 'Summary failed: ' + res.reason), 'bad', 6000); return null; }
+    const box = document.createElement('div');
+    box.className = 'ai-summary';
+    const h = document.createElement('strong');
+    h.textContent = L('ملخص AI (بمفتاحك)', 'AI summary (your key)');
+    const p = document.createElement('p');
+    p.textContent = res.text;
+    p.setAttribute('data-raw', '1');
+    box.appendChild(h);
+    box.appendChild(p);
+    if (els.artReadView && els.artReadView.parentNode) els.artReadView.parentNode.insertBefore(box, els.artReadView);
+    toast(L('الملخص ظهر فوق المقالة — مش متحفظ في الأرشيف.', 'Summary shown above the article — not saved into the archive.'), 'ok', 6000).action(L('انسخه', 'Copy it'), () => { void copyText(res.text); });
+    return res.text;
+  }
+
+  async function suggestTagsForSaved(entry) {
+    if (!entry) return [];
+    if ((state.prefs && state.prefs.aiLocal) === false) return [];
+    const local = F.suggestTags(entry, state.entries);
+    const tags = (local || []).slice(0, 4);
+    if (!tags.length) return [];
+    const fresh = tags.filter((t) => !(entry.tags || []).some((x) => F.tagKey(x) === F.tagKey(t)));
+    if (!fresh.length) return [];
+    toast(L('تاجات مقترحة: ' + fresh.join('، '), 'Suggested tags: ' + fresh.join(', ')), 'ok', 8000)
+      .action(L('ضيفهم', 'Add them'), () => {
+        entry.tags = (entry.tags || []).concat(fresh);
+        entry.updatedAt = new Date().toISOString();
+        save();
+        refreshCurrentView();
+        toast(L('اتضافت التاجات.', 'Tags added.'), 'ok');
+      });
+    return fresh;
+  }
+
+  function askContext(query) {
+    const parsed = F.parseSearch(query);
+    const pool = searchIdx ? (applyIndexToList(currentView(), parsed.text) || currentView()) : currentView();
+    const rows = (pool.length ? pool : state.entries).slice(0, 8);
+    return rows.map((e, i) => {
+      const note = (e.comments || []).map((c) => c.text).filter(Boolean).join(' / ').slice(0, 200);
+      const tags = (e.tags || []).join('، ');
+      return (i + 1) + ') ' + (e.title || 'ريل') + ' — ' + e.url + (tags ? ' [ ' + tags + ' ]' : '') + (note ? '\n   تعليقي: ' + note : '');
+    }).join('\n');
+  }
+
+  async function askArchive(question) {
+    const q = String(question == null ? (els.askQ ? els.askQ.value : '') : question).trim();
+    if (!q) { setHint(els.askOut, L('اكتب سؤال الأول.', 'Type a question first.'), 'warn'); return null; }
+    if (!aiReady()) {
+      aiHonestHint(els.askOut);
+      return null;
+    }
+    setHint(els.askOut, L('بدوّر في أرشيفك وبسأل…', 'Searching your archive and asking…'), '');
+    const ctx = askContext(q);
+    const prompt = 'عندي أرشيف شخصي لريلز محفوظة. تحت قائمة أقرب العناصر للسؤال. جاوب بالعربي في ٣-٦ سطور، واستخدم بس اللي في القائمة، ولو المعلومة مش موجودة قول كده بصراحة. اذكر أرقام العناصر اللي استندت عليها.\n\nالسؤال: ' + q + '\n\nالعناصر:\n' + ctx;
+    const res = await aiGenerate(prompt, 30000);
+    if (!res.ok) { setHint(els.askOut, L('الطلب فشل: ' + res.reason, 'Request failed: ' + res.reason), 'bad'); return null; }
+    setHint(els.askOut, L('الرد مبني على ' + Math.min(8, state.entries.length) + ' عنصر من أرشيفك — راجع المصادر تحت.', 'Answer based on ' + Math.min(8, state.entries.length) + ' items from your archive — check the sources below.'), 'good');
+    if (els.askAnswer) {
+      els.askAnswer.hidden = false;
+      els.askAnswer.textContent = res.text;
+      els.askAnswer.setAttribute('data-raw', '1');
+    }
+    return res.text;
+  }
+
+  function bindV99() {
+    if (els.artAi) els.artAi.addEventListener('click', () => { void aiSummary(); });
+    if (els.askGo) els.askGo.addEventListener('click', () => { void askArchive(); });
+    if (els.askQ) els.askQ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); void askArchive(); } });
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -6777,6 +6898,7 @@
     bindV96();
     bindV97();
     bindV98();
+    bindV99();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -6952,6 +7074,11 @@
     maybeAutoSync: maybeAutoSync,
     folderSupported: folderSupported,
     trapFocus: trapFocus,
+    aiSummary: aiSummary,
+    aiReady: aiReady,
+    askArchive: askArchive,
+    askContext: askContext,
+    suggestTagsForSaved: suggestTagsForSaved,
     setArchiveDays: setArchiveDays,
     archiveDays: archiveDays,
     copyDigest: copyDigest,

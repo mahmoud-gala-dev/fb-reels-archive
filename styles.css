@@ -2501,3 +2501,13 @@ body.is-focus main { padding-top: 12px; }
 #railMonths .rail-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 #railMonths .rail-row:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #railMonths .count { color: var(--muted); font-size: 12px; }
+
+/* ===== v99: صندوق «اسأل أرشيفك» + ملخص AI ===== */
+.ask-box { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.ask-row { display: flex; gap: 8px; align-items: center; }
+.ask-row input { flex: 1 1 auto; min-width: 0; }
+.ask-answer { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px solid var(--line); font-size: 14px; line-height: 1.9; white-space: pre-wrap; }
+.ask-answer[hidden] { display: none; }
+.ai-summary { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--card-2); }
+.ai-summary strong { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.ai-summary p { margin: 0; font-size: 14px; line-height: 1.9; white-space: pre-wrap; }

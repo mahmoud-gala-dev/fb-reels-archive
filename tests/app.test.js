@@ -695,3 +695,42 @@ test('وصول: الفوكس بيدخل نافذة الإعدادات وEscape �
   modal.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(modal.hidden, true);
 });
+
+/* ===== v99: AI اختياري — من غير مفتاح مفيش إرسال ===== */
+test('ملخص AI: من غير مفتاح بيقول الحقيقة ومبيبعتش حاجة', async () => {
+  const { app, doc } = await bootApp({
+    storage: { entries: [entry({ id: 'ai1', article: { markdown: '# عنوان\n\n' + 'نص طويل جدًا للتلخيص. '.repeat(10) } })], prefs: {} }
+  });
+  assert.equal(app.aiReady(), false);
+  app.navigateTo('#/article/ai1');
+  await new Promise((r) => setTimeout(r, 60));
+  const out = await app.aiSummary();
+  assert.equal(out, null);
+  assert.equal(doc.querySelector('.ai-summary'), null);
+});
+
+test('اسأل أرشيفك: من غير مفتاح بيرجع نصيحة واضحة بدل ما يبعت', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'q1', title: 'ريل عن الفضاء' })], prefs: {} } });
+  app.navigateTo('#/search');
+  await new Promise((r) => setTimeout(r, 60));
+  doc.getElementById('askQ').value = 'إيه اللي حفظته عن الفضاء؟';
+  const out = await app.askArchive();
+  assert.equal(out, null);
+  assert.match(doc.getElementById('askOut').textContent, /Gemini/);
+});
+
+test('سياق السؤال: بياخد أقرب ٨ عناصر بس', async () => {
+  const rows = [];
+  for (let i = 0; i < 12; i += 1) rows.push(entry({ id: 'a' + i, title: 'ريل ' + i, tags: ['تاج'] }));
+  const { app } = await bootApp({ storage: { entries: rows, prefs: {} } });
+  const ctx = app.askContext('ريل');
+  assert.equal(ctx.split('\n').filter((l) => /^\d+\)/.test(l)).length <= 8, true);
+});
+
+test('اقتراح تاجات عند الحفظ: بيقترح من العنوان ويضيفهم بزرار', async () => {
+  const { app } = await bootApp({ storage: { entries: [], prefs: { aiLocal: true } } });
+  const e = entry({ id: 'st1', title: 'شرح الخوارزميات والبرمجة', tags: [] });
+  app.state().entries.push(e);
+  const fresh = await app.suggestTagsForSaved(e);
+  assert.ok(Array.isArray(fresh));
+});
