@@ -220,11 +220,14 @@
     if (window.FRA_PWA) window.FRA_PWA.syncManifest();
   }
 
-  function setStatus(text) { if (els.statusLeft) els.statusLeft.textContent = text; }
+  function setStatus(text) { if (els.statusLeft) els.statusLeft.innerHTML = text; }
 
   /* ===== توست ===== */
   /* ===== SweetAlert2: كل الحوارات والتوستات من مكان واحد ===== */
   const L = (ar, en) => (I18.lang() === 'en' ? en : ar);
+  // الأرقام اللي فيها فاصل (: / –) لازم تتعزل LTR عشان مايتقلبوش في RTL
+  const bdi = (v) => '<bdi dir="ltr">' + esc(String(v)) + '</bdi>';
+  function setHTML(el, html) { if (el) el.innerHTML = html; }
   function swalOn() { return !!(window.Swal && typeof window.Swal.fire === 'function'); }
   function swalPalette() {
     // الألوان بتيجي من CSS vars بتاعة التطبيق عشان تتبع الثيم تلقائيًا
@@ -576,8 +579,8 @@
     const t = toast('بجيب المصغرات… 0/' + missing.length);
     let ok = 0;
     for (let i = 0; i < missing.length; i += 1) {
-      t.text('بجيب المصغرات… ' + (i + 1) + '/' + missing.length);
-      setStatus('بجيب المصغرة ' + (i + 1) + '/' + missing.length);
+      t.text(L('بجيب المصغرات… ', 'Fetching thumbnails… ') + (i + 1) + '/' + missing.length);
+      setStatus(L('بجيب المصغرة ', 'Fetching thumbnail ') + bdi((i + 1) + '/' + missing.length));
       await enrich(missing[i].id);
       if (posters.get(missing[i].id)) ok += 1;
     }
@@ -739,7 +742,7 @@
     }
     const hash = '#/search' + (sState.q ? '?q=' + encodeURIComponent(sState.q) : '');
     if (location.hash !== hash) history.replaceState(null, '', hash);
-    setStatus('بحث: ' + list.length + ' نتيجة');
+    setStatus(L('بحث: ', 'Search: ') + list.length + L(' نتيجة', ' results'));
   }
 
   /* ===== الشبكة ===== */
@@ -1350,7 +1353,7 @@
       if (filter.tags.length) bits.push('تاجات: ' + filter.tags.join('، '));
       if (state.prefs.onlyFav) bits.push('المفضلة بس');
       if (filter.source) bits.push('المصدر: ' + ({ youtube: 'يوتيوب', facebook: 'فيسبوك', reels: 'ريلز' }[filter.source] || filter.source));
-      els.filterNote.textContent = 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' (من ' + state.entries.length + ') — ' + bits.join(' · ');
+      els.filterNote.innerHTML = L('بتعرض ', 'Showing ') + bdi(paged.from + '–' + paged.to) + L(' من ', ' of ') + paged.total + L(' (من ' + state.entries.length + ')', ' (of ' + state.entries.length + ')') + ' — ' + esc(bits.join(' · '));
     } else {
       els.filterNote.hidden = true;
     }
@@ -1359,7 +1362,9 @@
     renderSidebar();
     renderTagBar();
     renderSuggest();
-    setStatus(hasEntries ? 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' ريل · صفحة ' + paged.page + '/' + paged.pages : 'الأرشيف فاضي');
+    setStatus(hasEntries
+      ? L('بتعرض ', 'Showing ') + bdi(paged.from + '–' + paged.to) + L(' من ', ' of ') + paged.total + L(' ريل · صفحة ', ' reels · page ') + bdi(paged.page + '/' + paged.pages)
+      : L('الأرشيف فاضي', 'The archive is empty'));
   }
 
   function renderPager(paged) {
@@ -1386,7 +1391,7 @@
     });
     if (els.rangeNote) {
       els.rangeNote.hidden = !paged.total;
-      els.rangeNote.textContent = 'بتعرض ' + paged.from + '–' + paged.to + ' من ' + paged.total + ' ريل';
+      els.rangeNote.innerHTML = L('بتعرض ', 'Showing ') + bdi(paged.from + '–' + paged.to) + L(' من ', ' of ') + paged.total + L(' ريل', ' reels');
     }
   }
 
@@ -1852,7 +1857,7 @@
       pendingEditId = '';
       openEdit(entry.id);
     }
-    setStatus((entry.title || 'ريل') + (i >= 0 ? ' · ' + (i + 1) + '/' + viewIds.length : ''));
+    setStatus(esc(entry.title || 'ريل') + (i >= 0 ? ' · ' + bdi((i + 1) + '/' + viewIds.length) : ''));
   }
 
   /** قدرات المشغل للرابط الحالي: سرعة/تكرار/كتم + مصدر التشغيل */
@@ -1998,7 +2003,9 @@
     const baseEl = doc.querySelector('base[href]');
     const base = baseUrl || (baseEl ? baseEl.getAttribute('href') : '');
     const abs = (u) => { try { return new URL(u, base || undefined).href; } catch (e) { return u; } };
-    const kill = 'script,style,noscript,nav,header,footer,aside,form,iframe,svg,button,input,select,textarea,[role="navigation"],[aria-hidden="true"],.cookie,.cookies,.ad,.ads,.advert,.newsletter,.subscribe,.share,.social,.comments,.related,.sidebar,.popup,.modal,.banner';
+    const kill = 'script,style,noscript,nav,header,footer,aside,form,iframe,svg,button,input,select,textarea,[role="navigation"],[role="banner"],[role="complementary"],[aria-hidden="true"],' +
+      '.cookie,.cookies,.ad,.ads,.advert,.newsletter,.subscribe,.share,.social,.comments,.related,.sidebar,.popup,.modal,.banner,' +
+      '[class*="cookie" i],[id*="cookie" i],[class*="consent" i],[class*="banner" i],[class*="advert" i],[class*="promo" i],[class*="newsletter" i],[class*="subscribe" i],[class*="share" i],[class*="social" i],[class*="related" i],[class*="sidebar" i],[class*="popup" i],[class*="modal" i]';
     try { doc.querySelectorAll(kill).forEach((n) => n.remove()); } catch (e) { /* ignore */ }
 
     const walk = (node, depth) => {
@@ -2054,8 +2061,11 @@
   let artImportMd = null;
   let artImportHtml = '';
 
-  function setArtSaved(text) { if (els.artSaved) els.artSaved.textContent = text || ''; }
-  function artStamp(ts) { return L('محفوظ · ', 'Saved · ') + new Date(ts).toLocaleTimeString(I18.locale(), { hour: '2-digit', minute: '2-digit' }); }
+  function setArtSaved(html) { if (els.artSaved) els.artSaved.innerHTML = html || ''; }
+  function artStamp(ts) {
+    const t = new Date(ts).toLocaleTimeString(I18.locale(), { hour: '2-digit', minute: '2-digit' });
+    return L('محفوظ · ', 'Saved · ') + bdi(t);
+  }
 
   function artTitleOf(a) {
     const md = a.markdown || '';
