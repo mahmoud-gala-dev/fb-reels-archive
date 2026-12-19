@@ -3932,8 +3932,12 @@
 
   async function saveTranscript(entry, raw, source, lang) {
     if (!entry) return false;
-    const parsed = F.parseCaptionText(raw);
+    const parsed = F.parseCaptionText(F.stripJinaWrapper(raw));
     if (!parsed.text) { toast(L('النص ده فاضي — مفيش كلام أتحفظ.', 'That text is empty.'), 'warn'); return false; }
+    if (/^URL Source:|^Title:\s*$/m.test(parsed.text) && parsed.text.length < 200) {
+      toast(L('ده مش ترانكسكريبت — ده غلاف صفحة.', 'That is a page wrapper, not a transcript.'), 'warn', 5000);
+      return false;
+    }
     const rec = { text: parsed.text, lang: lang || '', source: source || 'manual', at: Date.now(), chars: parsed.text.length, cues: parsed.cues };
     const ok = await idb.set(TR_STORE, entry.id, rec);
     transcripts.set(entry.id, rec);
@@ -3977,7 +3981,8 @@
             const direct = await fetchWithTimeout(pick.url, {}, 20000);
             if (direct.ok) {
               const txt = await direct.text();
-              if (F.parseCaptionText(txt).text) got = txt;
+              if (F.looksLikeCaptions(txt)) got = txt;
+              else if (F.parseCaptionText(txt).text) reasons.push(L('الرد المباشر مش ترجمة حقيقية.', 'The direct response was not real captions.'));
             }
           } catch (e) { reasons.push(L('تحميل الترجمة مباشرة اتمنع (CORS).', 'Direct caption fetch blocked (CORS).')); }
           if (!got) {
@@ -3985,8 +3990,8 @@
               const viaJina = await fetchWithTimeout('https://r.jina.ai/' + pick.url, {}, 35000);
               if (viaJina.ok) {
                 const txt = await viaJina.text();
-                if (F.parseCaptionText(txt).text.length > 40) got = txt;
-                else reasons.push(L('الترجمة عبر jina رجعت فاضية (توقيع يوتيوب مربوط بـIP تاني).', 'Caption via jina came back empty (signature is IP-bound).'));
+                if (F.looksLikeCaptions(txt)) got = F.stripJinaWrapper(txt);
+                else reasons.push(L('الترجمة عبر jina مش ترجمة حقيقية (غلاف فاضي أو توقيع مربوط بـIP تاني).', 'Caption via jina was not real captions (empty wrapper or IP-bound signature).'));
               } else reasons.push('jina captions HTTP ' + viaJina.status);
             } catch (e) { reasons.push('jina captions: ' + ((e && e.message) || e)); }
           }
@@ -4010,7 +4015,7 @@
             const cap = await fetchWithTimeout(pick.url, {}, 25000);
             if (cap.ok) {
               const txt = await cap.text();
-              if (F.parseCaptionText(txt).text) return { ok: true, text: txt, lang: pick.lang, source: 'piped' };
+              if (F.looksLikeCaptions(txt)) return { ok: true, text: F.stripJinaWrapper(txt), lang: pick.lang, source: 'piped' };
             }
             reasons.push(L('Piped رجّع ترجمة فاضية.', 'Piped returned empty captions.'));
           }
@@ -4032,7 +4037,7 @@
             const cap = await fetchWithTimeout(base + '/api/v1/captions/' + info.id + '?label=' + encodeURIComponent(pick.name || pick.lang || ''), {}, 25000);
             if (cap.ok) {
               const txt = await cap.text();
-              if (F.parseCaptionText(txt).text) return { ok: true, text: txt, lang: pick.lang, source: 'invidious' };
+              if (F.looksLikeCaptions(txt)) return { ok: true, text: F.stripJinaWrapper(txt), lang: pick.lang, source: 'invidious' };
             }
             reasons.push(L('Invidious رجّع ترجمة فاضية.', 'Invidious returned empty captions.'));
           }

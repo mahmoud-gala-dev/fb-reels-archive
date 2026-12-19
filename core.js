@@ -1270,6 +1270,28 @@
     return !/^(facebook|فيسبوك|watch|video|reel|reels|يوتيوب|youtube|home|الرئيسية|شاهد)$/i.test(t);
   }
 
+  /** jina بيرجّع غلاف نصي حوالين المحتوى — بنشيله قبل قراءة الترجمة */
+  function stripJinaWrapper(text) {
+    const src = String(text == null ? '' : text);
+    const i = src.indexOf('Markdown Content:');
+    if (i !== -1) return src.slice(i + 'Markdown Content:'.length).trim();
+    if (/^\s*Title:/.test(src) && /URL Source:/.test(src)) {
+      const j = src.indexOf('\n\n');
+      return j === -1 ? '' : src.slice(j).trim();
+    }
+    return src;
+  }
+
+  /** النص ده ترجمة حقيقية ولا غلاف فاضي؟ */
+  function looksLikeCaptions(raw) {
+    const text = stripJinaWrapper(raw);
+    if (!text) return false;
+    const parsed = parseCaptionText(text);
+    if (!parsed.text) return false;
+    if (/^URL Source:|^Title:\s*$/m.test(parsed.text)) return false;
+    return parsed.text.length >= 60 && parsed.cues >= 2;
+  }
+
   /* ===== v88: تجميع الأرشيف في موضوعات (40) ===== */
   const CLUSTER_STOP = ('the and for with that this from have your you are was were will would could should about into over under ' +
     'فيديو ريل ريلز شرح كلام حاجة تانية ازاي إزاي عن في من على مع هذا هذه').split(/\s+/);
@@ -1930,6 +1952,8 @@
     slugify,
     toObsidianBundle,
     tokenize,
+    stripJinaWrapper,
+    looksLikeCaptions,
     clusterEntries,
     mergeSync,
     SYNC_VERSION,

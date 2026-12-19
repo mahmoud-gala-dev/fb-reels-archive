@@ -825,3 +825,14 @@ test('mergeSync: بدون تغيير بيرجع changed = 0', () => {
   const same = { entries: [{ id: 'a', url: 'u', updatedAt: '2026-12-01' }], tombstones: [] };
   assert.equal(F.mergeSync(same, JSON.parse(JSON.stringify(same))).changed, 0);
 });
+
+/* ===== v88: رفض غلاف jina ===== */
+test('stripJinaWrapper + looksLikeCaptions: بيفرق بين ترجمة حقيقية وغلاف فاضي', () => {
+  const wrapper = 'Title: \n\nURL Source: https://www.youtube.com/api/timedtext?v=x&lang=en\n\nMarkdown Content:\n';
+  assert.equal(F.looksLikeCaptions(wrapper), false);
+  assert.equal(F.stripJinaWrapper(wrapper), '');
+  const real = 'Title: x\n\nURL Source: y\n\nMarkdown Content:\n1\n00:00:01,000 --> 00:00:03,000\nhello there friend, this is the first caption line of the video\n\n2\n00:00:03,000 --> 00:00:05,000\nand this is the second caption line that keeps going\n';
+  assert.equal(F.looksLikeCaptions(real), true);
+  assert.match(F.stripJinaWrapper(real), /^1\n00:00:01/);
+  assert.equal(F.looksLikeCaptions('<transcript><text start="0">hi</text></transcript>'), false, 'قصير جدًا');
+});
