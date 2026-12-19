@@ -2213,3 +2213,8 @@ html[data-theme="light"] { --sb-thumb: color-mix(in srgb, #0f172a 20%, transpare
 html[dir="ltr"] .rail-sec.is-collapsed .chev { transform: rotate(-90deg); }
 .rail-panel .rail-sec + .rail-sec { margin-top: 2px; }
 .rail-sec-body { min-width: 0; }
+
+/* محاذاة سهم القفل مع أزرار ＋ في الأقسام اللي فيها زرار إضافة */
+.rail-panel .rail-sec > .rail-sec-head.rail-grp-head { padding-inline-end: 26px; }
+.rail-sec-row { gap: 4px; }
+.rail-mini { min-width: 22px; }
