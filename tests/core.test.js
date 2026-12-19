@@ -564,3 +564,10 @@ test('selectionBundle: ملف واحد بالمقالات والموارد وا�
   // وبينفع يتستورد زي أي نسخة
   assert.equal(F.readBackup(bundle).ok, true);
 });
+
+test('keepInline: لو IndexedDB مش متاح، المقالة تفضل في التخزين الأساسي', () => {
+  const st = { entries: [{ id: '1', url: 'https://x/1', article: { markdown: 'نص', keepInline: true, updatedAt: 1 } }] };
+  const split = F.splitArticles(st);
+  assert.equal(split.articles.length, 0);
+  assert.equal(split.state.entries[0].article.markdown, 'نص');
+});

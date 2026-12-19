@@ -863,12 +863,13 @@
     const articles = [];
     entries.forEach((e) => {
       if (!e || typeof e !== 'object') return;
-      const rec = articleRecord(e);
+      const keepInline = !!(e.article && e.article.keepInline);
+      const rec = keepInline ? null : articleRecord(e);
       const copy = Object.assign({}, e);
       if (rec) {
         articles.push({ id: e.id, article: rec });
         copy.article = { stored: true, updatedAt: rec.updatedAt, title: rec.title, words: countWords(rec.markdown) };
-      } else {
+      } else if (!keepInline) {
         delete copy.article;
       }
       kept.push(copy);

@@ -160,3 +160,22 @@ test('الإعدادات: بتفتح وتقفل وبتعرض حالة النسخ
   app.settings.close();
   assert.equal(doc.getElementById('settingsModal').hidden, true);
 });
+
+test('شريط النسخة الاحتياطية بيظهر بعد إضافة ريل (من غير ما تعمل نسخة)', async () => {
+  const { app, doc } = await bootApp();
+  assert.equal(doc.getElementById('backupBar').hidden, true, 'الأرشيف فاضي: مفيش شريط');
+  app.addEntry('https://www.facebook.com/reel/777001', { comment: 'تعليق', tags: ['طبخ'] });
+  app.renderGrid();
+  assert.equal(doc.getElementById('backupBar').hidden, false);
+  assert.match(doc.getElementById('backupBarText').textContent, /نسخة احتياطية/);
+});
+
+test('صفحة المشغل: تلميح أدوات المشغل بيتكتب (مش markup ميت)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'w1', url: 'https://www.facebook.com/reel/123' })], prefs: {} } });
+  app.navigateTo('#/watch/w1');
+  await new Promise((r) => setTimeout(r, 80));
+  const hint = doc.getElementById('stHint');
+  assert.equal(hint.hidden, false);
+  assert.ok(hint.textContent.trim().length > 10);
+  assert.equal(doc.getElementById('watchWatched').getAttribute('aria-pressed'), 'false');
+});

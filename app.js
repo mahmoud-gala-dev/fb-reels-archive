@@ -56,7 +56,7 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
+      'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'stHint', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
@@ -233,11 +233,20 @@
   }
 
   /* ===== المقالات: IndexedDB (v84) ===== */
-  function persistArticle(entry) {
-    if (!entry || !entry.id) return;
+  async function persistArticle(entry) {
+    if (!entry || !entry.id) return false;
     const rec = F.articleRecord(entry);
-    if (rec) void idb.set(ART_STORE, entry.id, rec);
-    else void idb.del(ART_STORE, entry.id);
+    if (!rec) { void idb.del(ART_STORE, entry.id); return true; }
+    const ok = await idb.set(ART_STORE, entry.id, rec);
+    if (!ok && entry.article) {
+      // IDB مش متاح (وضع خاص مثلًا): بنسيب النص في localStorage بدل ما يضيع
+      entry.article.keepInline = true;
+      save();
+      toast(L('مقدرتش أخزن المقالة في قاعدة البيانات — هتفضل في تخزين المتصفح الأساسي.', 'Could not store the article in the database — it stays in basic browser storage.'), 'warn', 6000);
+    } else if (ok && entry.article) {
+      delete entry.article.keepInline;
+    }
+    return ok;
   }
 
   /** ترحيل مقالات النسخة القديمة من localStorage لـIndexedDB + تحميل الباقي */
@@ -251,11 +260,17 @@
     for (const row of legacy) {
       if (await idb.set(ART_STORE, row.id, row.article)) moved += 1;
     }
-    if (moved) {
+    if (moved && moved === legacy.length) {
       // بنحفظ تاني بعد الفصل، فالنصوص بتطلع من localStorage وبتفضل في IDB
-      save();
       state.meta = state.meta || {};
       state.meta.articlesMigratedAt = new Date().toISOString();
+      save();
+    } else if (moved) {
+      // جزء فشل: بنسيب الباقي inline عشان مايضيعش
+      legacy.forEach((row) => {
+        const e = findEntry(row.id);
+        if (e && e.article) e.article.keepInline = true;
+      });
       save();
     }
     const stored = await idb.all(ART_STORE);
@@ -1511,6 +1526,7 @@
     renderSidebar();
     renderTagBar();
     renderSuggest();
+    updateBackupBar();
     setStatus(hasEntries
       ? L('بتعرض ', 'Showing ') + bdi(paged.from + '–' + paged.to) + L(' من ', ' of ') + paged.total + L(' ريل · صفحة ', ' reels · page ') + bdi(paged.page + '/' + paged.pages)
       : L('الأرشيف فاضي', 'The archive is empty'));
