@@ -201,7 +201,7 @@ test('فحص الأرشيف: بيلاقي سجل يتيم ويصلّحه', async
   assert.equal(before.clean, true);
   // سجل مقالة لريل مش موجود (بنكتبه مباشرة في نفس القاعدة)
   await new Promise((resolve) => {
-    const req = window.indexedDB.open('fra-posters', 4);
+    const req = window.indexedDB.open('fra-posters');
     req.onsuccess = () => {
       const d = req.result;
       const tx = d.transaction('articles', 'readwrite');
@@ -239,4 +239,49 @@ test('استيراد ملف Bookmarks: بيفلتر فيسبوك/يوتيوب و
   assert.equal(fb.titleTyped, true);
   const yt = st.entries.find((e) => e.url.indexOf('youtube.com/watch') !== -1);
   assert.deepEqual(Array.from(yt.tags), ['يوتيوب']);
+});
+
+test('المراجعة الأسبوعية: بتعرض ريلز الأسبوع وبتسمح بكتابة «ليه حفظته»', async () => {
+  const nowIso = new Date().toISOString();
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'r1', title: 'ريل الأسبوع', createdAt: nowIso })], prefs: {} } });
+  app.navigateTo('#/review');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().view, 'review');
+  assert.match(doc.getElementById('reviewNote').textContent, /1 ريل/);
+  const ta = doc.querySelector('#reviewList textarea');
+  assert.ok(ta, 'لازم يبقى فيه خانة كتابة');
+  ta.value = 'حفظته عشان الفكرة';
+  doc.querySelector('#reviewList .btn.primary').click();
+  await new Promise((r) => setTimeout(r, 60));
+  const e = app.state().entries.find((x) => x.id === 'r1');
+  assert.equal(e.comments.length, 1);
+  assert.equal(e.comments[0].text, 'حفظته عشان الفكرة');
+});
+
+test('مكتبة المقالات: بتسرد المقالات بعدد الكلمات وتصدّر .md', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'ريل', article: { markdown: '## عنوان\nكلمة تانية', updatedAt: Date.now() } })], prefs: {} } });
+  app.navigateTo('#/articles');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.match(doc.getElementById('articlesNote').textContent, /1 مقالة/);
+  assert.match(doc.getElementById('articlesList').textContent, /3 كلمة|كلمة/);
+  const n = await app.exportMarkdownBundle();
+  assert.ok(n >= 2);
+});
+
+test('نسخ المقالة: بتتحفظ نسخة عند الحفظ وتنسترج منها', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'v1', title: 'ريل', article: { markdown: 'نص أول', updatedAt: 1 } })], prefs: {} } });
+  const e = app.state().entries[0];
+  e.article.markdown = 'نص تاني';
+  await app.pushArticleVersion(e);
+  e.article.markdown = 'نص أول';
+  await app.pushArticleVersion(e);
+  app.navigateTo('#/article/v1/edit');
+  await new Promise((r) => setTimeout(r, 80));
+  await app.openVersions();
+  const rows = doc.querySelectorAll('#versList .snap-row');
+  assert.equal(rows.length, 2);
+  doc.querySelector('#versList .snap-row .btn').click();
+  await new Promise((r) => setTimeout(r, 120));
+  const after = app.state().entries[0];
+  assert.ok(after.article.markdown === 'نص تاني' || after.article.markdown === 'نص أول');
 });

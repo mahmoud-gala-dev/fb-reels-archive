@@ -666,3 +666,54 @@ test('tags أب وابن: الفلتر بالأب بيشمل الأبناء', ()
   assert.equal(F.filterAdvanced(entries, { tags: ['Figma'], tagMeta: meta }).length, 2);
   assert.equal(F.filterAdvanced(entries, { tags: ['تصميم'] }).length, 0);
 });
+
+/* ===== v87: المراجعة الأسبوعية + حزمة Markdown + ZIP ===== */
+test('reviewQueue: ريلز آخر ٧ أيام واللي من غير تعليق', () => {
+  const now = '2026-12-19T12:00:00.000Z';
+  const entries = [
+    { id: '1', url: 'https://x/1', createdAt: '2026-12-18T00:00:00.000Z', comments: [] },
+    { id: '2', url: 'https://x/2', createdAt: '2026-12-17T00:00:00.000Z', comments: [{ text: 'ليه حفظته' }] },
+    { id: '3', url: 'https://x/3', createdAt: '2026-11-01T00:00:00.000Z', comments: [] }
+  ];
+  const q = F.reviewQueue(entries, { days: 7, nowIso: now });
+  assert.equal(q.total, 2);
+  assert.equal(q.missingCount, 1);
+  assert.deepEqual(q.missing.map((e) => e.id), ['1']);
+});
+
+test('weekDigest: عدد الريلز والكلمات والتاجات', () => {
+  const now = '2026-12-19T12:00:00.000Z';
+  const entries = [
+    { id: '1', url: 'https://x/1', createdAt: '2026-12-18T00:00:00.000Z', tags: ['فضاء'], article: { markdown: 'كلمة تانية تالتة' } },
+    { id: '2', url: 'https://x/2', createdAt: '2026-12-18T00:00:00.000Z', tags: ['فضاء', 'علوم'], watched: true }
+  ];
+  const d = F.weekDigest(entries, now);
+  assert.equal(d.count, 2);
+  assert.equal(d.watched, 1);
+  assert.equal(d.words, 3);
+  assert.equal(d.topTags[0].count, 2);
+});
+
+test('toObsidianBundle: front-matter + مقالة + موارد', () => {
+  const files = F.toObsidianBundle([
+    { id: '1', url: 'https://www.facebook.com/reel/9', title: 'مركبات القمر', tags: ['فضاء'], createdAt: '2026-12-01T10:00:00.000Z', comments: [{ text: 'مفيد' }], article: { markdown: '## نص' }, resources: [{ kind: 'link', url: 'https://x/y', title: 'مصدر', domain: 'x' }] }
+  ]);
+  assert.equal(files.length, 1);
+  assert.match(files[0].name, /\.md$/);
+  const text = files[0].text;
+  assert.match(text, /^---/);
+  assert.match(text, /tags: \["فضاء"\]/);
+  assert.match(text, /url: "https:\/\/www\.facebook\.com\/reel\/9"/);
+  assert.match(text, /## نص/);
+  assert.match(text, /مصدر/);
+});
+
+test('zipStore: ملف ZIP صالح فيه كل الملفات', () => {
+  const bytes = F.zipStore([{ name: 'a.md', text: 'مرحبا' }, { name: 'b.md', text: 'hello' }]);
+  assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04]);
+  const end = bytes.slice(bytes.length - 22);
+  assert.deepEqual(Array.from(end.slice(0, 4)), [0x50, 0x4b, 0x05, 0x06]);
+  // عدد الملفات في الـEOCD = 2
+  assert.equal(end[10], 2);
+  assert.equal(end[8], 2);
+});

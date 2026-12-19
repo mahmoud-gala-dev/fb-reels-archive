@@ -431,6 +431,8 @@
       return { view: 'search', id: '', q: q };
     }
     if (/^\/trash(\?|$)/.test(raw)) return { view: 'trash', id: '' };
+    if (/^\/review(\?|$)/.test(raw)) return { view: 'review', id: '' };
+    if (/^\/articles(\?|$)/.test(raw)) return { view: 'articles', id: '' };
     return { view: 'grid', id: '' };
   }
 
@@ -1259,6 +1261,170 @@
     return !/^(facebook|فيسبوك|watch|video|reel|reels|يوتيوب|youtube|home|الرئيسية|شاهد)$/i.test(t);
   }
 
+  /* ===== v87: حزمة Markdown لأدوات الملاحظات ===== */
+  function slugify(str, fallback) {
+    const t = String(str == null ? '' : str)
+      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+      .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+      .replace(/\s+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+    return t || (fallback || 'note');
+  }
+
+  /** كل ريل → ملف Markdown بـfront-matter + مقالته + موارده */
+  function toObsidianBundle(entries, opts) {
+    const o = opts || {};
+    const used = new Set();
+    const files = [];
+    sortAdvanced(entries || [], 'new').forEach((e) => {
+      if (!e || !e.url) return;
+      const info = normalizeUrl(e.url);
+      const src = info.isYouTube ? 'youtube' : info.isFacebook ? 'facebook' : 'other';
+      const title = (e.title || deriveTitle(info)).replace(/\s+/g, ' ').trim();
+      let base = slugify(title, 'reel-' + String(e.id || ''));
+      let name = base;
+      let n = 2;
+      while (used.has(name)) { name = base + '-' + n; n += 1; }
+      used.add(name);
+      const tags = (e.tags || []).map((t) => String(t).replace(/[\\n,]/g, ' ').trim()).filter(Boolean);
+      const lines = ['---'];
+      lines.push('title: "' + title.replace(/"/g, '\\"') + '"');
+      lines.push('url: "' + String(e.url).replace(/"/g, '\\"') + '"');
+      lines.push('source: ' + src);
+      if (e.createdAt) lines.push('saved: ' + String(e.createdAt).slice(0, 10));
+      lines.push('tags: [' + tags.map((t) => '"' + t.replace(/"/g, '\\"') + '"').join(', ') + ']');
+      if (e.fav) lines.push('favourite: true');
+      if (e.watched) lines.push('watched: true');
+      lines.push('---', '');
+      (e.comments || []).forEach((c) => { if (c && c.text) lines.push('> ' + String(c.text).replace(/\\n/g, ' ') + ''); });
+      if ((e.comments || []).length) lines.push('');
+      const art = e.article && typeof e.article === 'object' ? e.article : null;
+      if (art && (art.markdown || '').trim()) {
+        lines.push(String(art.markdown).trim(), '');
+      }
+      const res = Array.isArray(e.resources) ? e.resources : [];
+      if (res.length) {
+        lines.push('## الموارد', '');
+        res.forEach((r) => {
+          if (!r) return;
+          if (r.kind === 'code') {
+            lines.push('### ' + (r.title || 'كود') + ' (' + (r.lang || 'code') + ')', '```' + (r.lang || ''), String(r.code || ''), '```', '');
+          } else {
+            lines.push('- [' + (r.title || r.domain || r.url) + '](' + r.url + ')');
+          }
+        });
+        lines.push('');
+      }
+      files.push({ name: name + '.md', text: lines.join('\n') });
+    });
+    return files;
+  }
+
+  /* ===== v87: ZIP بسيط (store بدون ضغط) ===== */
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i += 1) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function utf8(str) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(String(str));
+    const out = [];
+    const s = String(str);
+    for (let i = 0; i < s.length; i += 1) {
+      const c = s.charCodeAt(i);
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+      else out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return new Uint8Array(out);
+  }
+
+  /** يبني ملف ZIP (store) من [{name, text}] ويرجّع Uint8Array */
+  function zipStore(files) {
+    const list = (files || []).map((f) => ({ name: String(f.name || 'file.txt'), data: utf8(f.text || '') }));
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    const u16 = (n) => [n & 0xFF, (n >> 8) & 0xFF];
+    const u32 = (n) => [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF];
+    const push = (arr) => { chunks.push(new Uint8Array(arr)); offset += arr.length; };
+
+    list.forEach((f) => {
+      const nameBytes = utf8(f.name);
+      const crc = crc32(f.data);
+      const local = [].concat(
+        u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(0), u16(0),
+        u32(crc), u32(f.data.length), u32(f.data.length), u16(nameBytes.length), u16(0)
+      );
+      const headerOffset = offset;
+      push(local);
+      push(nameBytes);
+      push(f.data);
+      central.push({ nameBytes: nameBytes, crc: crc, size: f.data.length, headerOffset: headerOffset });
+    });
+
+    const centralStart = offset;
+    central.forEach((c) => {
+      const row = [].concat(
+        u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0),
+        u32(c.crc), u32(c.size), u32(c.size), u16(c.nameBytes.length), u16(0), u16(0),
+        u16(0), u16(0), u32(0), u32(c.headerOffset)
+      );
+      push(row);
+      push(c.nameBytes);
+    });
+    const centralSize = offset - centralStart;
+    push([].concat(u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length), u32(centralSize), u32(centralStart), u16(0)));
+
+    const total = chunks.reduce((n, c) => n + c.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    chunks.forEach((c) => { out.set(c, at); at += c.length; });
+    return out;
+  }
+
+  /* ===== v87: المراجعة الأسبوعية ===== */
+  function daysAgoIso(days, nowIso) {
+    const now = nowIso ? Date.parse(nowIso) : Date.now();
+    return new Date(now - (Number(days) || 7) * 86400000).toISOString();
+  }
+
+  /** ريلز آخر ٧ أيام، ومعاها اللي لسه من غير تعليق (يعني من غير «ليه حفظته») */
+  function reviewQueue(entries, opts) {
+    const o = opts || {};
+    const since = daysAgoIso(o.days || 7, o.nowIso);
+    const list = (entries || []).filter((e) => e && e.url && String(e.createdAt || '') >= since);
+    list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const missing = list.filter((e) => !(e.comments || []).some((c) => c && String(c.text || '').trim()));
+    return { all: list, missing: missing, total: list.length, missingCount: missing.length };
+  }
+
+  /** ملخص آخر ٧ أيام للأرشيف كله */
+  function weekDigest(entries, nowIso) {
+    const since = daysAgoIso(7, nowIso);
+    const list = (entries || []).filter((e) => e && String(e.createdAt || '') >= since);
+    const tags = new Map();
+    let words = 0;
+    list.forEach((e) => {
+      (e.tags || []).forEach((t) => tags.set(tagKey(t), (tags.get(tagKey(t)) || 0) + 1));
+      if (e.article && typeof e.article.markdown === 'string') words += countWords(e.article.markdown);
+    });
+    const top = Array.from(tags.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => ({ key: k, count: n }));
+    return { count: list.length, words: words, topTags: top, watched: list.filter((e) => e.watched).length };
+  }
+
   /* ===== v86: نسخ محلية دوّارة ===== */
   const AUTO_SNAPSHOT_KEEP = 5;
   const AUTO_SNAPSHOT_HOURS = 24;
@@ -1392,6 +1558,10 @@
     parseAnchorLinks,
     importCandidates,
     usefulImportTitle,
+    slugify,
+    toObsidianBundle,
+    zipStore,
+    crc32,
     stepId,
     formatDate,
     setLocale,
@@ -1427,6 +1597,9 @@
     AUTO_SNAPSHOT_HOURS,
     snapshotDue,
     trimSnapshots,
-    integrityReport
+    integrityReport,
+    daysAgoIso,
+    reviewQueue,
+    weekDigest
   };
 });

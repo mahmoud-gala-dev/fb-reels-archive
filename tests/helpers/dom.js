@@ -9,16 +9,12 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 const LS_KEY = 'fra.v3';
 const DB_NAME = 'fra-posters';
-const DB_STORES = ['thumbs', 'posters', 'articles', 'snaps', 'autobak'];
+const DB_STORES = ['thumbs', 'posters', 'articles', 'snaps', 'autobak', 'artvers'];
 
 /** بيفتح القاعدة ويفضّي المخازن قبل إقلاع التطبيق */
 function clearStores() {
   return new Promise((resolve) => {
-    const req = indexedDB.open(DB_NAME, 4);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      DB_STORES.forEach((name) => { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name); });
-    };
+    const req = indexedDB.open(DB_NAME);
     req.onsuccess = () => {
       const db = req.result;
       const names = Array.from(db.objectStoreNames);

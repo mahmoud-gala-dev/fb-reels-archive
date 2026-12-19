@@ -6,12 +6,13 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_VERSION = 4;
+  const IDB_VERSION = 5;
   const IDB_STORE = 'thumbs';
   const IDB_LEGACY = 'posters';
   const ART_STORE = 'articles';
   const SNAP_STORE = 'snaps';
   const BAK_STORE = 'autobak';
+  const VER_STORE = 'artvers';
   const MAX_THUMBS = 300;
   const MAX_BYTES = 50 * 1024 * 1024;
   const MAX_POSTER_W = 480;
@@ -72,6 +73,9 @@
       'selTag', 'selFav', 'selExport', 'railSettings',
       'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
       'impFb', 'impBm', 'impOut',
+      'viewReview', 'reviewList', 'reviewNote', 'reviewDigest', 'reviewBack',
+      'viewArticles', 'articlesList', 'articlesNote', 'articlesBack', 'articlesBundle',
+      'versModal', 'versClose', 'versList', 'versNote', 'artVers', 'setBundle',
       'setSnapNow', 'setSnaps', 'setCheck', 'setRepair', 'setCheckOut',
       'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
       'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
@@ -85,6 +89,8 @@
     els.artToolbar = document.querySelector('.art-toolbar');
     els.viewAdd = document.getElementById('view-add');
     els.viewTrash = document.getElementById('view-trash');
+    els.viewReview = document.getElementById('view-review');
+    els.viewArticles = document.getElementById('view-articles');
     els.stageTools = document.getElementById('stageTools');
   }
 
@@ -119,6 +125,7 @@
             if (!db.objectStoreNames.contains(ART_STORE)) db.createObjectStore(ART_STORE);
             if (!db.objectStoreNames.contains(SNAP_STORE)) db.createObjectStore(SNAP_STORE);
             if (!db.objectStoreNames.contains(BAK_STORE)) db.createObjectStore(BAK_STORE);
+            if (!db.objectStoreNames.contains(VER_STORE)) db.createObjectStore(VER_STORE);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -733,6 +740,8 @@
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
     if (els.viewTrash) els.viewTrash.hidden = route.view !== 'trash';
+    if (els.viewReview) els.viewReview.hidden = route.view !== 'review';
+    if (els.viewArticles) els.viewArticles.hidden = route.view !== 'articles';
     if (els.viewArticle) els.viewArticle.hidden = route.view !== 'article';
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
@@ -743,6 +752,8 @@
       else { artMode = route.edit ? 'edit' : 'read'; renderArticle(ae); }
     }
     else if (route.view === 'trash') renderTrash();
+    else if (route.view === 'review') renderReview();
+    else if (route.view === 'articles') renderArticles();
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -1093,6 +1104,27 @@
     }
 
     // السلة (v84)
+    // مراجعة الأسبوع + المقالات (v87)
+    const review = F.reviewQueue(state.entries, { days: 7, nowIso: new Date().toISOString() });
+    const revBtn = document.createElement('button');
+    revBtn.type = 'button';
+    revBtn.className = 'rail-item';
+    revBtn.dataset.rail = 'review';
+    revBtn.setAttribute('aria-pressed', route.view === 'review' ? 'true' : 'false');
+    revBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">✎</span><span class="rail-item-label">مراجعة الأسبوع</span><span class="count">' + (review.missingCount || '') + '</span>';
+    revBtn.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/review'); });
+    els.railViews.appendChild(revBtn);
+
+    const arts = articleEntries();
+    const artBtn = document.createElement('button');
+    artBtn.type = 'button';
+    artBtn.className = 'rail-item';
+    artBtn.dataset.rail = 'articles';
+    artBtn.setAttribute('aria-pressed', route.view === 'articles' ? 'true' : 'false');
+    artBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">✍</span><span class="rail-item-label">مكتبة المقالات</span><span class="count">' + (arts.length || '') + '</span>';
+    artBtn.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/articles'); });
+    els.railViews.appendChild(artBtn);
+
     const trashBtn = document.createElement('button');
     trashBtn.type = 'button';
     trashBtn.className = 'rail-item rail-trash';
@@ -2381,6 +2413,7 @@
     artSaveTimer = setTimeout(() => {
       a.updatedAt = Date.now();
       a.html = a.markdown.trim() ? mdToHtml(a.markdown) : '';
+      void pushArticleVersion(entry);
       persistArticle(entry);
       save();
       setArtSaved(artStamp(a.updatedAt));
@@ -3520,6 +3553,235 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v87: المراجعة الأسبوعية (50) ===== */
+  function renderReview() {
+    if (!els.reviewList) return;
+    const q = F.reviewQueue(state.entries, { days: 7, nowIso: new Date().toISOString() });
+    const digest = F.weekDigest(state.entries, new Date().toISOString());
+    if (els.reviewNote) {
+      els.reviewNote.textContent = L(
+        q.total + ' ريل في آخر ٧ أيام · ' + q.missingCount + ' لسه من غير «ليه حفظته»' + (digest.words ? ' · كتبت ' + digest.words + ' كلمة' : ''),
+        q.total + ' reels this week · ' + q.missingCount + ' without a "why I saved it" line'
+      );
+    }
+    if (els.reviewDigest) {
+      els.reviewDigest.innerHTML = '';
+      const bits = [
+        [L('ريلز الأسبوع', 'This week'), q.total],
+        [L('اتشافت', 'Watched'), digest.watched],
+        [L('كلمات مكتوبة', 'Words written'), digest.words]
+      ];
+      bits.forEach(([label, val]) => {
+        const box = document.createElement('div');
+        box.className = 'review-stat';
+        box.innerHTML = '<b>' + esc(String(val)) + '</b><span>' + esc(label) + '</span>';
+        els.reviewDigest.appendChild(box);
+      });
+    }
+    els.reviewList.innerHTML = '';
+    if (!q.all.length) {
+      const li = document.createElement('li');
+      li.className = 'trash-empty';
+      li.textContent = L('مفيش ريلز جديدة الأسبوع ده.', 'Nothing new this week.');
+      els.reviewList.appendChild(li);
+      return;
+    }
+    q.all.forEach((e) => {
+      const li = document.createElement('li');
+      li.className = 'review-row' + (q.missing.indexOf(e) === -1 ? ' is-done' : '');
+      const head = document.createElement('div');
+      head.className = 'review-head';
+      const title = document.createElement('button');
+      title.type = 'button';
+      title.className = 'review-title';
+      title.textContent = e.title || 'ريل';
+      title.addEventListener('click', () => navigateTo('#/watch/' + e.id));
+      const meta = document.createElement('span');
+      meta.className = 'muted small';
+      meta.textContent = F.formatDate(e.createdAt) + ((e.tags || []).length ? ' · ' + e.tags.join('، ') : '');
+      head.appendChild(title);
+      head.appendChild(meta);
+      li.appendChild(head);
+      const first = (e.comments || []).find((c) => c && String(c.text || '').trim());
+      const ta = document.createElement('textarea');
+      ta.className = 'review-input';
+      ta.rows = 2;
+      ta.placeholder = L('ليه حفظت الريل ده؟ سطر واحد يكفي.', 'Why did you save this? One line is enough.');
+      ta.value = first ? String(first.text) : '';
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'btn primary small';
+      save.textContent = L('حفظ', 'Save');
+      save.addEventListener('click', () => {
+        const text = ta.value.trim();
+        if (!text) { toast(L('اكتب سطر الأول.', 'Write a line first.'), 'warn'); return; }
+        if (first) {
+          first.text = text.slice(0, 1000);
+          first.createdAt = first.createdAt || new Date().toISOString();
+        } else {
+          F.addComment(e, text, new Date().toISOString(), me());
+        }
+        e.updatedAt = new Date().toISOString();
+        save();
+        renderReview();
+        toast(L('اتحفظ.', 'Saved.'), 'ok', 2500);
+      });
+      li.appendChild(ta);
+      li.appendChild(save);
+      els.reviewList.appendChild(li);
+    });
+  }
+
+  /* ===== v87: مكتبة المقالات (51) ===== */
+  function articleEntries() {
+    return state.entries
+      .filter((e) => e && e.article && typeof e.article === 'object' && (e.article.markdown || e.article.html || e.article.stored))
+      .map((e) => ({ entry: e, words: F.countWords((e.article && e.article.markdown) || ''), at: Number((e.article && e.article.updatedAt) || 0) }))
+      .sort((a, b) => b.at - a.at);
+  }
+
+  function renderArticles() {
+    if (!els.articlesList) return;
+    const list = articleEntries();
+    const words = list.reduce((n, x) => n + x.words, 0);
+    if (els.articlesNote) {
+      els.articlesNote.textContent = L(list.length + ' مقالة · ' + words + ' كلمة إجمالي', list.length + ' articles · ' + words + ' words');
+    }
+    els.articlesList.innerHTML = '';
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'trash-empty';
+      li.textContent = L('لسه مفيش مقالات — افتح أي ريل واكتب مقالته.', 'No articles yet — open a reel and write its article.');
+      els.articlesList.appendChild(li);
+      return;
+    }
+    list.forEach((row) => {
+      const e = row.entry;
+      const li = document.createElement('li');
+      li.className = 'review-row';
+      const head = document.createElement('div');
+      head.className = 'review-head';
+      const title = document.createElement('button');
+      title.type = 'button';
+      title.className = 'review-title';
+      title.textContent = artTitleOf(articleOf(e));
+      title.addEventListener('click', () => openArticle(e.id, false));
+      const meta = document.createElement('span');
+      meta.className = 'muted small';
+      meta.textContent = row.words + L(' كلمة', ' words') + (row.at ? ' · ' + F.formatDate(new Date(row.at).toISOString()) : '');
+      head.appendChild(title);
+      head.appendChild(meta);
+      const acts = document.createElement('div');
+      acts.className = 'trash-acts-row';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'btn ghost small';
+      edit.textContent = L('تعديل', 'Edit');
+      edit.addEventListener('click', () => openArticle(e.id, true));
+      const md = document.createElement('button');
+      md.type = 'button';
+      md.className = 'btn ghost small';
+      md.textContent = '.md';
+      md.addEventListener('click', () => {
+        const a = articleOf(e);
+        const name = F.slugify(artTitleOf(a), 'article-' + e.id) + '.md';
+        download(name, String(a.markdown || ''), 'text/markdown;charset=utf-8');
+      });
+      acts.appendChild(edit);
+      acts.appendChild(md);
+      head.appendChild(acts);
+      li.appendChild(head);
+      els.articlesList.appendChild(li);
+    });
+  }
+
+  /* ===== v87: حزمة Markdown (53) ===== */
+  async function exportMarkdownBundle(ids) {
+    const pool = Array.isArray(ids) && ids.length
+      ? state.entries.filter((e) => ids.indexOf(e.id) !== -1)
+      : state.entries;
+    if (!pool.length) { toast(L('مفيش حاجة تصدّرها.', 'Nothing to export.'), 'warn'); return 0; }
+    const files = F.toObsidianBundle(pool, {});
+    const readme = ['# أرشيف ريلز', '', 'اتصدّر ' + new Date().toISOString().slice(0, 10) + ' · ' + pool.length + ' ريل.', '',
+      'كل ملف فيه front-matter (tags / url / saved) — Obsidian وNotion بيقروا التاجات منه على طول.', ''].join('\n');
+    files.unshift({ name: 'README.md', text: readme });
+    const bytes = F.zipStore(files);
+    const blob = new Blob([bytes], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'reels-markdown-' + todayStamp() + '.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(L('اتصدّرت حزمة ' + files.length + ' ملف Markdown.', files.length + ' Markdown files exported.'), 'ok', 5000);
+    return files.length;
+  }
+
+  /* ===== v87: نسخ المقالة (52) ===== */
+  const VERS_KEEP = 10;
+
+  async function pushArticleVersion(entry) {
+    if (!entry || !entry.id) return 0;
+    const md = (entry.article && entry.article.markdown) || '';
+    if (!md.trim()) return 0;
+    const key = entry.id;
+    const list = (await idb.get(VER_STORE, key)) || [];
+    const arr = Array.isArray(list) ? list.slice() : [];
+    if (arr.length && arr[0].markdown === md) return 0;
+    arr.unshift({ at: new Date().toISOString(), markdown: md });
+    const keep = arr.slice(0, VERS_KEEP);
+    await idb.set(VER_STORE, key, keep);
+    return keep.length;
+  }
+
+  async function openVersions() {
+    const entry = findEntry(route.id);
+    if (!entry || !els.versModal) return;
+    const list = (await idb.get(VER_STORE, entry.id)) || [];
+    const arr = Array.isArray(list) ? list : [];
+    if (els.versNote) els.versNote.textContent = arr.length ? L('آخر ' + arr.length + ' نسخة محفوظة.', 'Last ' + arr.length + ' versions.') : L('لسه مفيش نسخ — النسخة بتتحفظ أول ما تعدّل.', 'No versions yet — one is kept as soon as you edit.');
+    els.versList.innerHTML = '';
+    arr.forEach((v, i) => {
+      const li = document.createElement('li');
+      li.className = 'snap-row';
+      const when = document.createElement('span');
+      when.className = 'snap-when';
+      when.textContent = F.formatDate(v.at) + ' · ' + new Date(v.at).toLocaleTimeString(I18.locale(), { hour: '2-digit', minute: '2-digit' }) + ' · ' + F.countWords(v.markdown) + L(' كلمة', ' words');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn ghost small';
+      btn.textContent = L('استرجع', 'Restore');
+      btn.addEventListener('click', async () => {
+        if (!(await swConfirm({ title: L('ترجّع النسخة دي؟', 'Restore this version?'), text: L('النص الحالي هيتحفظ كنسخة قبل الاسترجاع.', 'The current text is kept as a version first.'), confirmText: L('استرجع', 'Restore'), danger: false }))) return;
+        const a = articleOf(entry);
+        await pushArticleVersion(entry);
+        a.markdown = v.markdown;
+        a.html = mdToHtml(v.markdown);
+        a.updatedAt = Date.now();
+        await persistArticle(entry);
+        save();
+        if (els.artMd) els.artMd.value = v.markdown;
+        renderArticle(entry);
+        renderArticleCard(entry);
+        closeVersions();
+        toast(L('اترجعت نسخة ' + F.formatDate(v.at) + '.', 'Restored the version from ' + F.formatDate(v.at) + '.'), 'ok', 4000);
+      });
+      li.appendChild(when);
+      li.appendChild(btn);
+      els.versList.appendChild(li);
+    });
+    els.versModal.hidden = false;
+    document.body.classList.add('is-modal');
+  }
+
+  function closeVersions() {
+    if (!els.versModal) return;
+    els.versModal.hidden = true;
+    document.body.classList.remove('is-modal');
+  }
+
   /* ===== v87: استيراد من ملف فيسبوك أو Bookmarks ===== */
   function readTextFile(file) {
     return new Promise((resolve, reject) => {
@@ -3903,10 +4165,18 @@
     if (els.readerClose) els.readerClose.addEventListener('click', closeReader);
     document.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Escape') return;
-      if (els.readerModal && !els.readerModal.hidden) closeReader();
+      if (els.versModal && !els.versModal.hidden) closeVersions();
+      else if (els.readerModal && !els.readerModal.hidden) closeReader();
       else if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
     });
     if (els.setBackupNow) els.setBackupNow.addEventListener('click', () => exportJson());
+    if (els.reviewBack) els.reviewBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.articlesBack) els.articlesBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.articlesBundle) els.articlesBundle.addEventListener('click', () => exportMarkdownBundle(articleEntries().map((x) => x.entry.id)));
+    if (els.setBundle) els.setBundle.addEventListener('click', () => exportMarkdownBundle());
+    if (els.artVers) els.artVers.addEventListener('click', () => { void openVersions(); });
+    if (els.versClose) els.versClose.addEventListener('click', closeVersions);
+    if (els.versModal) els.versModal.addEventListener('click', (ev) => { if (ev.target === els.versModal) closeVersions(); });
     if (els.impFb) els.impFb.addEventListener('change', async () => {
       const f = els.impFb.files && els.impFb.files[0];
       await importFromFile(f, 'facebook');
@@ -5026,6 +5296,12 @@
     restoreSnapshot: restoreSnapshot,
     runIntegrity: runIntegrity,
     importFromFile: importFromFile,
+    renderReview: renderReview,
+    renderArticles: renderArticles,
+    articleEntries: articleEntries,
+    exportMarkdownBundle: exportMarkdownBundle,
+    pushArticleVersion: pushArticleVersion,
+    openVersions: openVersions,
     collectArticles: collectArticles,
     buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
     backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),
