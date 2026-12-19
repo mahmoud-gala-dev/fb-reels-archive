@@ -1,32 +1,34 @@
 /* أرشيف ريلز — Service Worker
+   الملف ده بيتولّد من scripts/build.mjs — متعدّلوش بإيدك.
    استراتيجية: الشبكة الأول للأصول والصفحات (عشان أي ديبلوي جديد يوصل فورًا ومفيش JS قديم)،
-   والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first. */
-const VERSION = 'v9';
+   والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first بسقف حجم. */
+const VERSION = 'v84';
 const SHELL = 'fra-shell-' + VERSION;
-const IMGS = 'fra-img-v1';
+const IMGS = 'fra-img-v2';
 const OFFLINE = './offline.html';
+const IMG_MAX_ENTRIES = 160;
 const ASSETS = [
-  './',
-  './index.html',
-  './offline.html',
-  './manifest-ar.webmanifest',
-  './manifest-en.webmanifest',
-  './styles.css?v=83',
-  './app.js?v=83',
-  './core.js?v=83',
-  './i18n.js?v=83',
-  './vendor/flatpickr.min.js',
-  './vendor/flatpickr.min.css',
-  './vendor/flatpickr.ar.js',
-  './vendor/tom-select.min.js',
-  './vendor/tom-select.min.css',
-  './vendor/sweetalert2.all.min.js',
-  './icon.svg',
-  './icon-96.png',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png',
-  './apple-touch-icon.png'
+  "./",
+  "./index.html?v=84",
+  "./offline.html?v=84",
+  "./manifest-ar.webmanifest?v=84",
+  "./manifest-en.webmanifest?v=84",
+  "./styles.css?v=84",
+  "./app.js?v=84",
+  "./core.js?v=84",
+  "./i18n.js?v=84",
+  "./vendor/flatpickr.min.js?v=84",
+  "./vendor/flatpickr.min.css?v=84",
+  "./vendor/flatpickr.ar.js?v=84",
+  "./vendor/tom-select.min.js?v=84",
+  "./vendor/tom-select.min.css?v=84",
+  "./vendor/sweetalert2.all.min.js?v=84",
+  "./icon.svg?v=84",
+  "./icon-96.png?v=84",
+  "./icon-192.png?v=84",
+  "./icon-512.png?v=84",
+  "./icon-maskable-512.png?v=84",
+  "./apple-touch-icon.png?v=84"
 ];
 
 self.addEventListener('install', (event) => {
@@ -51,6 +53,19 @@ self.addEventListener('activate', (event) => {
 function isImage(req, url) {
   return req.destination === 'image' || /\.(jpe?g|png|webp|gif|avif|svg)(\?|$)/i.test(url.pathname + url.search);
 }
+
+/** سقف لكاش الصور: الأقدم بيتشال الأول */
+async function trimImageCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= IMG_MAX_ENTRIES) return 0;
+    const extra = keys.length - IMG_MAX_ENTRIES;
+    for (let i = 0; i < extra; i += 1) await cache.delete(keys[i]);
+    return extra;
+  } catch (e) { return 0; }
+}
+
+let imgWrites = 0;
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -101,7 +116,11 @@ self.addEventListener('fetch', (event) => {
       if (hit) return hit;
       try {
         const res = await fetch(req);
-        if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()).catch(() => {});
+        if (res && (res.ok || res.type === 'opaque')) {
+          cache.put(req, res.clone()).catch(() => {});
+          imgWrites += 1;
+          if (imgWrites % 8 === 0) trimImageCache(cache);
+        }
         return res;
       } catch (e) {
         return new Response('', { status: 504, statusText: 'offline' });
@@ -112,4 +131,11 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
+  if (event.data === 'trim-images') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(IMGS);
+      const n = await trimImageCache(cache);
+      if (event.source) event.source.postMessage({ type: 'trimmed', removed: n });
+    })());
+  }
 });

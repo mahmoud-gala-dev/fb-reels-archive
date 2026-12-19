@@ -1,0 +1,162 @@
+/* اختبارات على app.js الحقيقي جوه DOM (routing / render / import-export / PWA / السلة / التحديد) */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { bootApp, entry, LS_KEY } = require('./helpers/dom.js');
+
+test('boot: التطبيق بيقوم، والتبويب النشط في القائمة لوحده ظاهر', async () => {
+  const { app, doc } = await bootApp();
+  assert.equal(app.booted(), true);
+  assert.equal(app.railTab(), 'views');
+  const active = Array.from(doc.querySelectorAll('.rail-panel[data-panel]')).filter((p) => p.classList.contains('is-active'));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].dataset.panel, 'views');
+  app.setRailTab('tags');
+  const active2 = Array.from(doc.querySelectorAll('.rail-panel[data-panel]')).filter((p) => p.classList.contains('is-active'));
+  assert.equal(active2.length, 1);
+  assert.equal(active2[0].dataset.panel, 'tags');
+  assert.equal(doc.querySelector('#railTabs [data-tab="tags"]').getAttribute('aria-selected'), 'true');
+});
+
+test('الراوتر: المسارات الحقيقية بتفتح الشاشات الصح', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'v1' })], prefs: {} } });
+  app.navigateTo('#/watch/v1');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().view, 'watch');
+  assert.equal(doc.getElementById('view-watch').hidden, false);
+  assert.equal(doc.getElementById('view-grid').hidden, true);
+  app.navigateTo('#/trash');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().view, 'trash');
+  assert.equal(doc.getElementById('view-trash').hidden, false);
+  app.navigateTo('#/');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().view, 'grid');
+});
+
+test('الحذف بيروح السلة والاسترجاع بيرجّع الريل', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'أول ريل' })], prefs: {} } });
+  app.deleteEntry('a1');
+  assert.equal(app.state().entries.length, 0);
+  assert.equal(app.state().trash.length, 1);
+  app.navigateTo('#/trash');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.match(doc.getElementById('trashList').textContent, /أول ريل/);
+  app.restoreEntry('a1');
+  assert.equal(app.state().entries.length, 1);
+  assert.equal(app.state().trash.length, 0);
+});
+
+test('البحث بيلاقي كلمة جوه المقالة وبيدي شارة النتيجة', async () => {
+  const storage = {
+    entries: [
+      entry({ id: 'a1', title: 'ريل فضاء', article: { markdown: 'شرح الهبوط على سطح القمر بالتفصيل', updatedAt: 1 } }),
+      entry({ id: 'a2', title: 'وصفة كيكة' })
+    ],
+    prefs: {}
+  };
+  const { app, doc } = await bootApp({ storage });
+  app.filter().query = 'الهبوط';
+  app.renderGrid();
+  const cards = Array.from(doc.querySelectorAll('#list .vcard'));
+  assert.equal(cards.length, 1);
+  assert.match(cards[0].textContent, /النتيجة في المقالة/);
+});
+
+test('تصدير كامل: الفولدرات والأقسام والإعدادات والمقالات', async () => {
+  const storage = {
+    entries: [entry({ id: 'a1', title: 'ريل محفوظ', folderId: 'f1', sectionId: 's1', article: { markdown: 'نص المقالة الأصلي', updatedAt: 2 } })],
+    folders: [{ id: 'f1', name: 'وصفات' }],
+    sections: [{ id: 's1', name: 'سريع' }],
+    prefs: { theme: 'light', sort: 'old', view: 'list' },
+    tagMeta: {}
+  };
+  const { app, window } = await bootApp({ storage });
+  const payload = await app.exportJson();
+  assert.equal(payload.format, 5);
+  assert.equal(payload.folders[0].name, 'وصفات');
+  assert.equal(payload.sections[0].name, 'سريع');
+  assert.equal(payload.prefs.sort, 'old');
+  assert.equal(payload.articles.a1.markdown, 'نص المقالة الأصلي');
+  assert.ok(window.__downloads && window.__downloads.length >= 1);
+  assert.ok(app.state().meta.lastBackupAt, 'لازم يتسجل تاريخ آخر نسخة');
+});
+
+test('استيراد ملف: بيرجّع المقالات والفولدرات ويحدّث الأرشيف', async () => {
+  const { app, window } = await bootApp();
+  const backup = {
+    app: 'fb-reels-archive',
+    format: 5,
+    entries: [entry({ id: 'imp1', title: 'ريل مستورد', folderId: 'f9' })],
+    folders: [{ id: 'f9', name: 'فولدر مستورد' }],
+    sections: [{ id: 's9', name: 'قسم مستورد' }],
+    prefs: { sort: 'title' },
+    articles: { imp1: { markdown: 'مقالة مستوردة', updatedAt: 3 } },
+    tagMeta: {}
+  };
+  const file = new window.File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' });
+  app.importJson(file);
+  await new Promise((r) => setTimeout(r, 150));
+  const st = app.state();
+  assert.equal(st.entries.length, 1);
+  assert.equal(st.entries[0].id, 'imp1');
+  assert.equal(st.entries[0].article.markdown, 'مقالة مستوردة');
+  assert.equal(st.folders.length, 1);
+  assert.equal(st.sections.length, 1);
+  assert.equal(st.prefs.sort, 'title');
+});
+
+test('الترحيل: مقالة قديمة في localStorage بتنتقل لـIndexedDB وبتطلع من الستوريج', async () => {
+  const long = 'نص طويل '.repeat(400);
+  const storage = { entries: [entry({ id: 'm1', title: 'قديم', article: { markdown: long, updatedAt: 7 } })], prefs: {} };
+  const { app, window } = await bootApp({ storage });
+  const stored = await app.collectArticles();
+  assert.ok(stored.m1, 'المقالة لازم تكون في IndexedDB');
+  assert.equal(stored.m1.markdown, long);
+  const raw = window.localStorage.getItem(LS_KEY);
+  assert.equal(raw.includes('نص طويل نص طويل'), false, 'نص المقالة لازم يطلع من localStorage');
+  assert.match(raw, /"stored":true/);
+  assert.equal(app.state().entries[0].article.markdown, long, 'المقالة تفضل متاحة للقراءة والبحث');
+});
+
+test('التذكير بالنسخة الاحتياطية: بيظهر لو مفيش نسخة، وبيختفي بعد النسخ', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  assert.equal(app.backupStatus().due, true);
+  app.updateBackupBar();
+  assert.equal(doc.getElementById('backupBar').hidden, false);
+  await app.exportJson();
+  app.updateBackupBar();
+  assert.equal(doc.getElementById('backupBar').hidden, true);
+});
+
+test('التحديد بالجملة: تاج ومفضلة على المحدد بس', async () => {
+  const storage = { entries: [entry({ id: 'a1' }), entry({ id: 'a2' }), entry({ id: 'a3' })], prefs: {} };
+  const { app } = await bootApp({ storage });
+  assert.equal(app.bulkTag(['a1', 'a2'], 'طبخ، جديد'), 2);
+  assert.deepEqual(Array.from(app.state().entries.find((e) => e.id === 'a1').tags), ['طبخ', 'جديد']);
+  assert.deepEqual(Array.from(app.state().entries.find((e) => e.id === 'a3').tags), []);
+  assert.equal(app.bulkFav(['a1'], true), 1);
+  assert.equal(app.state().entries.find((e) => e.id === 'a1').fav, true);
+});
+
+test('PWA: المانيفست بيتبع لغة الواجهة', async () => {
+  const { app, doc, window } = await bootApp();
+  app.PWA.syncManifest();
+  const link = doc.getElementById('manifestLink');
+  assert.match(link.getAttribute('href'), /manifest-(ar|en)\.webmanifest/);
+  window.FRA_I18N.setLang('en');
+  app.PWA.syncManifest();
+  assert.match(link.getAttribute('href'), /manifest-en\.webmanifest/);
+  window.FRA_I18N.setLang('ar');
+  app.PWA.syncManifest();
+  assert.match(link.getAttribute('href'), /manifest-ar\.webmanifest/);
+});
+
+test('الإعدادات: بتفتح وتقفل وبتعرض حالة النسخ', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  app.settings.open();
+  assert.equal(doc.getElementById('settingsModal').hidden, false);
+  app.settings.sync();
+  assert.match(doc.getElementById('setBackupInfo').textContent, /ريل/);
+  app.settings.close();
+  assert.equal(doc.getElementById('settingsModal').hidden, true);
+});

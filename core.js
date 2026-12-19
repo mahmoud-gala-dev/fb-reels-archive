@@ -217,13 +217,6 @@
     return 'other';
   }
 
-  function sourceLabel(entry) {
-    const info = normalizeUrl(entry && entry.url);
-    if (info.isYouTube) return info.kind === 'shorts' ? 'شورتس' : 'يوتيوب';
-    if (info.isFacebook) return info.kind === 'reel' || info.kind === 'share' ? 'ريلز' : 'فيسبوك';
-    return 'رابط';
-  }
-
   /** عنوان فيسبوك جاي طويل: "344K views · 3.2K reactions | نص البوست | اسم الصفحة" */
   function cleanFbTitle(raw) {
     let t = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
@@ -318,8 +311,35 @@
     return list.map((c) => (c && c.text) || '').join(' ');
   }
 
-  function entryHaystack(entry) {
+  /** نص المقالة (عنوان + Markdown) — بيدخل في البحث من v84 */
+  function articleText(entry) {
+    const a = entry && entry.article;
+    if (!a || typeof a !== 'object') return '';
+    return [a.title, a.markdown].filter((x) => typeof x === 'string' && x).join(' ');
+  }
+
+  /** نص الموارد: العنوان والرابط والكود والملاحظة + أي نسخة محفوظة للقراءة */
+  function resourcesText(entry) {
+    const list = entry && Array.isArray(entry.resources) ? entry.resources : [];
+    return list.map((r) => (r ? [r.title, r.url, r.domain, r.lang, r.code, r.note, r.snapshot && r.snapshot.text].filter((x) => typeof x === 'string' && x).join(' ') : '')).join(' ');
+  }
+
+  function entryBaseHaystack(entry) {
     return normArabic([entry.title, commentTexts(entry), entry.comment, entry.desc, entry.url, (entry.tags || []).join(' ')].join(' '));
+  }
+
+  function entryHaystack(entry) {
+    return normArabic([entryBaseHaystack(entry), articleText(entry), resourcesText(entry)].join(' '));
+  }
+
+  /** فين اتلاقت الكلمة: '' يعني في العنوان/التعليق، أو article / resource */
+  function matchSource(entry, query) {
+    const q = normArabic(query || '');
+    if (!q || !entry) return '';
+    if (entryBaseHaystack(entry).indexOf(q) !== -1) return '';
+    if (normArabic(articleText(entry)).indexOf(q) !== -1) return 'article';
+    if (normArabic(resourcesText(entry)).indexOf(q) !== -1) return 'resource';
+    return '';
   }
 
   /** ترحيل من الإصدار القديم (تعليق واحد) لتعليقات متعددة */
@@ -377,6 +397,7 @@
       const q = raw.split('?')[1] || '';
       return { view: 'search', id: '', q: q };
     }
+    if (/^\/trash(\?|$)/.test(raw)) return { view: 'trash', id: '' };
     return { view: 'grid', id: '' };
   }
 
@@ -472,6 +493,8 @@
       if (cover === 'no' && o.posterIds && o.posterIds.has(e.id)) return false;
       if (o.after && dateOf(e) < o.after) return false;
       if (o.before && dateOf(e) > o.before) return false;
+      if (o.watched === 'yes' && !e.watched) return false;
+      if (o.watched === 'no' && e.watched) return false;
       if (tags.length) {
         const keys = (e.tags || []).map(tagKey);
         const hit = mode === 'and' ? tags.every((t) => keys.indexOf(t) !== -1) : tags.some((t) => keys.indexOf(t) !== -1);
@@ -550,33 +573,6 @@
       escapeHtml(src.slice(endSrc));
   }
 
-  function filterEntries(entries, opts) {
-    const o = opts || {};
-    const q = normArabic(o.query || '');
-    const tags = (o.tags || []).map(tagKey);
-    const onlyFav = !!o.onlyFav;
-    return (entries || []).filter((e) => {
-      if (onlyFav && !e.fav) return false;
-      if (tags.length) {
-        const keys = (e.tags || []).map(tagKey);
-        if (!tags.some((t) => keys.indexOf(t) !== -1)) return false;
-      }
-      if (q && entryHaystack(e).indexOf(q) === -1) return false;
-      return true;
-    });
-  }
-
-  function sortEntries(entries, mode) {
-    const list = (entries || []).slice();
-    const byNew = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
-    if (mode === 'old') return list.sort((a, b) => byNew(b, a));
-    if (mode === 'title') {
-      return list.sort((a, b) => normArabic(a.title || '').localeCompare(normArabic(b.title || ''), 'ar'));
-    }
-    if (mode === 'tags') return list.sort((a, b) => (b.tags || []).length - (a.tags || []).length || byNew(a, b));
-    return list.sort(byNew);
-  }
-
   // لوحة ألوان ثابتة للتاجات (بتشتغل على الداكن والفاتح)
   const TAG_PALETTE = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#f59e0b', '#22c55e', '#14b8a6', '#06b6d4', '#ef4444', '#a855f7'];
 
@@ -621,10 +617,6 @@
       });
     });
     return out.sort((a, b) => (b.pinned - a.pinned) || (b.count - a.count) || normArabic(a.tag).localeCompare(normArabic(b.tag), 'ar'));
-  }
-
-  function untaggedCount(entries) {
-    return (entries || []).filter((e) => !(e.tags || []).length).length;
   }
 
   function withTagMeta(meta, tag, patch) {
@@ -686,7 +678,7 @@
       tags: tags.size,
       comments,
       fav,
-      untagged: untaggedCount(list),
+      untagged: list.filter((e) => !(e.tags || []).length).length,
       withPoster: postersCount || 0
     };
   }
@@ -825,7 +817,7 @@
 
   function toMarkdown(entries) {
     const lines = ['# أرشيف ريلز', ''];
-    sortEntries(entries, 'new').forEach((e) => {
+    sortAdvanced(entries, 'new').forEach((e) => {
       lines.push('## ' + (e.title || 'ريل'));
       lines.push('- الرابط: ' + e.url);
       (e.comments || []).forEach((cm) => lines.push('- تعليقي: ' + cm.text));
@@ -837,7 +829,341 @@
   }
 
   function toLinkList(entries) {
-    return sortEntries(entries, 'new').map((e) => e.url).join('\n');
+    return sortAdvanced(entries, 'new').map((e) => e.url).join('\n');
+  }
+
+  /* ===== v84: تخزين المقالات في IndexedDB ===== */
+  /** عدد كلمات نص Markdown (من غير الأكواد والعناوين) */
+  function countWords(md) {
+    const t = String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`\-\[\]()!]/g, ' ');
+    const words = t.split(/\s+/).filter((w) => w && /[\u0600-\u06FF\w]/.test(w));
+    return words.length;
+  }
+
+  /** المقالة بشكلها القابل للتخزين، أو null لو مفيهاش محتوى */
+  function articleRecord(entry) {
+    const a = entry && entry.article;
+    if (!a || typeof a !== 'object' || a.stored) return null;
+    const md = typeof a.markdown === 'string' ? a.markdown : '';
+    const html = typeof a.html === 'string' ? a.html : '';
+    if (!md.trim() && !html.trim()) return null;
+    return {
+      markdown: md,
+      html: html,
+      title: typeof a.title === 'string' ? a.title : '',
+      updatedAt: Number(a.updatedAt) || 0
+    };
+  }
+
+  /** يفصل المقالات عن حالة الـlocalStorage: بيرجع {state, articles} */
+  function splitArticles(src) {
+    const s = src && typeof src === 'object' ? src : {};
+    const entries = Array.isArray(s.entries) ? s.entries : [];
+    const kept = [];
+    const articles = [];
+    entries.forEach((e) => {
+      if (!e || typeof e !== 'object') return;
+      const rec = articleRecord(e);
+      const copy = Object.assign({}, e);
+      if (rec) {
+        articles.push({ id: e.id, article: rec });
+        copy.article = { stored: true, updatedAt: rec.updatedAt, title: rec.title, words: countWords(rec.markdown) };
+      } else {
+        delete copy.article;
+      }
+      kept.push(copy);
+    });
+    return { state: Object.assign({}, s, { entries: kept }), articles: articles };
+  }
+
+  /** يرجّع المقالات على الحالة من سجلات IDB */
+  function attachArticles(state, list) {
+    const byId = new Map();
+    (list || []).forEach((r) => { if (r && r.id) byId.set(r.id, r.article); });
+    ((state && state.entries) || []).forEach((e) => {
+      if (!e) return;
+      if (byId.has(e.id)) e.article = Object.assign({}, byId.get(e.id));
+      else if (e.article && e.article.stored) e.article = Object.assign({ stored: true, missing: true }, e.article);
+    });
+    return state;
+  }
+
+  /* ===== v84: نسخة احتياطية شاملة ===== */
+  const BACKUP_FORMAT = 5;
+
+  function collFilter(list) {
+    return (Array.isArray(list) ? list : []).filter((f) => f && f.id && f.name).map((f) => ({ id: String(f.id), name: String(f.name), createdAt: f.createdAt || '' }));
+  }
+
+  /** النسخة الكاملة: ريلز + تاجات + فولدرات + أقسام + إعدادات + سلة + مقالات */
+  function buildBackup(state, extras) {
+    const s = state || {};
+    const ex = extras || {};
+    const articles = {};
+    const entries = [];
+    (s.entries || []).forEach((e) => {
+      if (!e || typeof e !== 'object') return;
+      const copy = Object.assign({}, e);
+      const rec = articleRecord(e);
+      if (rec) {
+        articles[e.id] = rec;
+        copy.article = { stored: true, updatedAt: rec.updatedAt, title: rec.title, words: countWords(rec.markdown) };
+      } else if (copy.article) {
+        delete copy.article;
+      }
+      entries.push(copy);
+    });
+    Object.keys(ex.articles || {}).forEach((id) => {
+      const a = ex.articles[id];
+      if (a && (a.markdown || a.html)) articles[id] = a;
+    });
+    return {
+      app: 'fb-reels-archive',
+      format: BACKUP_FORMAT,
+      exportedAt: new Date().toISOString(),
+      entries: entries,
+      tagMeta: s.tagMeta || {},
+      folders: collFilter(s.folders),
+      sections: collFilter(s.sections),
+      prefs: s.prefs || {},
+      meta: s.meta || {},
+      trash: Array.isArray(s.trash) ? s.trash : [],
+      articles: articles,
+      posters: ex.posters || {}
+    };
+  }
+
+  /** يقرا أي نسخة (قديمة أو جديدة) ويرجّع أجزاءها من غير ما يلمس الحالة */
+  function readBackup(data) {
+    if (!data) return { ok: false, reason: 'empty' };
+    const src = Array.isArray(data) ? { entries: data } : data;
+    if (!src || typeof src !== 'object' || !Array.isArray(src.entries)) return { ok: false, reason: 'no-entries' };
+    const articles = {};
+    if (src.articles && typeof src.articles === 'object') {
+      Object.keys(src.articles).forEach((id) => {
+        const a = src.articles[id];
+        if (a && typeof a === 'object') articles[id] = { markdown: String(a.markdown || ''), html: String(a.html || ''), title: String(a.title || ''), updatedAt: Number(a.updatedAt) || 0 };
+      });
+    }
+    src.entries.forEach((e) => {
+      const rec = articleRecord(e);
+      if (rec && e.id && !articles[e.id]) articles[e.id] = rec;
+    });
+    return {
+      ok: true,
+      format: Number(src.format) || 1,
+      entries: src.entries.filter((e) => e && typeof e === 'object').map(migrateEntry),
+      tagMeta: src.tagMeta && typeof src.tagMeta === 'object' ? src.tagMeta : {},
+      folders: collFilter(src.folders),
+      sections: collFilter(src.sections),
+      prefs: src.prefs && typeof src.prefs === 'object' ? src.prefs : {},
+      meta: src.meta && typeof src.meta === 'object' ? src.meta : {},
+      trash: Array.isArray(src.trash) ? src.trash.filter((r) => r && r.entry && r.entry.id) : [],
+      articles: articles,
+      posters: src.posters && typeof src.posters === 'object' ? src.posters : {}
+    };
+  }
+
+  /* ===== v84: تذكير النسخة الاحتياطية ===== */
+  const BACKUP_DUE_DAYS = 7;
+
+  function backupStatus(meta, nowIso) {
+    const m = meta || {};
+    const now = nowIso ? Date.parse(nowIso) : Date.now();
+    const last = m.lastBackupAt ? Date.parse(m.lastBackupAt) : 0;
+    const days = last ? Math.floor((now - last) / 86400000) : null;
+    const snooze = m.backupSnoozeUntil ? Date.parse(m.backupSnoozeUntil) : 0;
+    return {
+      lastBackupAt: m.lastBackupAt || '',
+      days: days,
+      due: !(snooze > now) && (!last || (now - last) >= BACKUP_DUE_DAYS * 86400000),
+      snoozed: snooze > now,
+      limitDays: BACKUP_DUE_DAYS
+    };
+  }
+
+  /* ===== v84: سلة المحذوفات ===== */
+  const TRASH_LIMIT = 200;
+  const TRASH_DAYS = 30;
+
+  function moveToTrash(state, id, nowIso) {
+    if (!state || !Array.isArray(state.entries)) return null;
+    const idx = state.entries.findIndex((e) => e && e.id === id);
+    if (idx === -1) return null;
+    const entry = state.entries.splice(idx, 1)[0];
+    if (!Array.isArray(state.trash)) state.trash = [];
+    state.trash.unshift({ entry: entry, deletedAt: nowIso || new Date().toISOString(), index: idx });
+    state.trash = state.trash.slice(0, TRASH_LIMIT);
+    return entry;
+  }
+
+  function restoreFromTrash(state, id) {
+    if (!state) return null;
+    if (!Array.isArray(state.trash)) return null;
+    const i = state.trash.findIndex((r) => r && r.entry && r.entry.id === id);
+    if (i === -1) return null;
+    const rec = state.trash.splice(i, 1)[0];
+    if (!Array.isArray(state.entries)) state.entries = [];
+    if (state.entries.some((e) => e && e.id === rec.entry.id)) return null;
+    const at = Math.max(0, Math.min(Number(rec.index) || 0, state.entries.length));
+    state.entries.splice(at, 0, rec.entry);
+    return rec.entry;
+  }
+
+  /** يشيل من السلة كل اللي عدّى المدة (افتراضي 30 يوم) ويرجّع المحذوف */
+  function purgeTrash(state, days, nowIso) {
+    if (!state || !Array.isArray(state.trash)) return [];
+    const span = Number(days) > 0 ? Number(days) : TRASH_DAYS;
+    const now = nowIso ? Date.parse(nowIso) : Date.now();
+    const gone = [];
+    state.trash = state.trash.filter((r) => {
+      const at = r && r.deletedAt ? Date.parse(r.deletedAt) : now;
+      if (now - at >= span * 86400000) { gone.push(r); return false; }
+      return true;
+    });
+    return gone;
+  }
+
+  function trashCount(state) {
+    return Array.isArray(state && state.trash) ? state.trash.length : 0;
+  }
+
+  /* ===== v84: تعديل بالجملة ===== */
+  function bulkTag(entries, ids, tags, nowIso) {
+    const want = parseTags(tags || []);
+    if (!want.length) return 0;
+    const set = new Set(ids || []);
+    const at = nowIso || new Date().toISOString();
+    let changed = 0;
+    (entries || []).forEach((e) => {
+      if (!e || !set.has(e.id)) return;
+      const cur = Array.isArray(e.tags) ? e.tags.slice() : [];
+      let added = 0;
+      want.forEach((t) => {
+        if (!cur.some((x) => tagKey(x) === tagKey(t))) { cur.push(t); added += 1; }
+      });
+      if (added) {
+        e.tags = cur;
+        e.updatedAt = at;
+        changed += 1;
+      }
+    });
+    return changed;
+  }
+
+  function bulkFav(entries, ids, fav, nowIso) {
+    const set = new Set(ids || []);
+    const at = nowIso || new Date().toISOString();
+    let changed = 0;
+    (entries || []).forEach((e) => {
+      if (!e || !set.has(e.id)) return;
+      const want = !!fav;
+      if (!!e.fav !== want) {
+        e.fav = want;
+        e.updatedAt = at;
+        changed += 1;
+      }
+    });
+    return changed;
+  }
+
+  /* ===== v84: طابور المشاهدة ===== */
+  function watchStats(entries) {
+    const list = entries || [];
+    const watched = list.filter((e) => e && e.watched).length;
+    return { total: list.length, watched: watched, left: list.length - watched };
+  }
+
+  /** أول ريل لسه ما اتشافش (الأحدث الأول) */
+  function nextUnwatched(entries) {
+    const list = sortAdvanced((entries || []).filter((e) => e && !e.watched), 'new');
+    return list.length ? list[0] : null;
+  }
+
+  /* ===== v84: تاجات مقترحة (محليًا، من غير إنترنت) ===== */
+  const STOP_WORDS = ('the a an and or of to in on for with this that these those is are was were be been it its as at by from ' +
+    'you your we our they their he she his her not no but if then than so very just more most about into over under can will ' +
+    'would should could do does did have has had how what when where why who which also new video watch facebook reel reels shorts ' +
+    'www http https com').split(/\s+/);
+
+  const STOP_AR = ('في من على عن إلى الى مع هذا هذه ذلك التي الذي اللي كان كانت يكون ان أن إن لا ما هو هي انا أنت كل بعض حتى بين ' +
+    'قبل بعد عند لكن او أو ثم قد لقد جدا جدًا كمان برضو زي ازاي إزاي ليه ليش ايه إيه ده دي كده من غير عشان علشان دة دا فيديو ' +
+    'ريل ريلز شوف شاهد مشاهدة الرابط الفيديو صفحة').split(/\s+/);
+
+  function suggestTags(entry, opts) {
+    const o = opts || {};
+    const max = Number(o.max) > 0 ? Number(o.max) : 5;
+    const text = [entry && entry.title, entry && entry.desc, articleText(entry)].filter(Boolean).join(' ');
+    if (!text.trim()) return [];
+    const have = ((entry && entry.tags) || []).map(tagKey);
+    const known = Array.isArray(o.known) ? o.known : [];
+    const norm = normArabic(text);
+    const out = [];
+    const seen = new Set(have);
+    const push = (t) => {
+      const k = tagKey(t);
+      if (!k || seen.has(k) || out.length >= max) return;
+      seen.add(k);
+      out.push(t);
+    };
+    known.forEach((t) => {
+      const k = tagKey(t);
+      if (k && k.length > 1 && norm.indexOf(k) !== -1) push(t);
+    });
+    const counts = new Map();
+    const words = String(text).split(/[^\p{L}\p{N}_]+/u);
+    words.forEach((raw) => {
+      const w = raw.trim();
+      if (w.length < 3 || w.length > 24) return;
+      if (/^\d+$/.test(w)) return;
+      const low = w.toLowerCase();
+      if (STOP_WORDS.indexOf(low) !== -1) return;
+      if (STOP_AR.indexOf(low) !== -1) return;
+      const key = tagKey(w);
+      if (!key || seen.has(key)) return;
+      const cur = counts.get(key);
+      if (cur) cur.n += 1;
+      else counts.set(key, { w: w, n: 1 });
+    });
+    Array.from(counts.values())
+      .sort((a, b) => (b.n - a.n) || (b.w.length - a.w.length))
+      .forEach((row) => push(row.w));
+    return out;
+  }
+
+  /* ===== v84: تصدير مجموعة مختارة ===== */
+  function selectionBundle(state, ids, extras) {
+    const s = state || {};
+    const set = new Set(ids || []);
+    const picked = (s.entries || []).filter((e) => e && set.has(e.id));
+    const articles = {};
+    const entries = picked.map((e) => {
+      const copy = Object.assign({}, e);
+      const rec = articleRecord(e);
+      if (rec) {
+        articles[e.id] = rec;
+        copy.article = { stored: true, updatedAt: rec.updatedAt, title: rec.title, words: countWords(rec.markdown) };
+      } else if (copy.article) {
+        delete copy.article;
+      }
+      return copy;
+    });
+    const posters = {};
+    const src = (extras && extras.posters) || {};
+    Object.keys(src).forEach((id) => { if (set.has(id)) posters[id] = src[id]; });
+    return {
+      app: 'fb-reels-archive',
+      kind: 'selection',
+      format: BACKUP_FORMAT,
+      exportedAt: new Date().toISOString(),
+      count: entries.length,
+      entries: entries,
+      articles: articles,
+      posters: posters,
+      tagMeta: s.tagMeta || {},
+      folders: collFilter(s.folders).filter((f) => picked.some((e) => e.folderId === f.id)),
+      sections: collFilter(s.sections).filter((f) => picked.some((e) => e.sectionId === f.id))
+    };
   }
 
   return {
@@ -845,31 +1171,24 @@
     deriveTitle,
     embedUrl,
     ytThumb,
-    ytEmbed,
     sourceOf,
-    sourceLabel,
     isPortrait,
     cleanFbTitle,
     parseMetaTags,
-    decodeEntities,
     parseTags,
     tagKey,
-    filterEntries,
     parseSearch,
     filterAdvanced,
     sortAdvanced,
     paginate,
     pageRange,
     highlight,
-    escapeHtml,
-    sortEntries,
     tagCounts,
     TAG_PALETTE,
     autoTagColor,
     tagColor,
     tagMetaFor,
     tagList,
-    untaggedCount,
     withTagMeta,
     renameTag,
     deleteTag,
@@ -882,7 +1201,6 @@
     removeComment,
     avatarFor,
     relativeTime,
-    commentTexts,
     parseRoute,
     parseBulkLines,
     stepId,
@@ -891,6 +1209,30 @@
     toMarkdown,
     toLinkList,
     normArabic,
-    uid
+    uid,
+    articleText,
+    resourcesText,
+    matchSource,
+    countWords,
+    articleRecord,
+    splitArticles,
+    attachArticles,
+    BACKUP_FORMAT,
+    buildBackup,
+    readBackup,
+    BACKUP_DUE_DAYS,
+    backupStatus,
+    TRASH_LIMIT,
+    TRASH_DAYS,
+    moveToTrash,
+    restoreFromTrash,
+    purgeTrash,
+    trashCount,
+    bulkTag,
+    bulkFav,
+    watchStats,
+    nextUnwatched,
+    suggestTags,
+    selectionBundle
   };
 });

@@ -6,9 +6,11 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_VERSION = 2;
+  const IDB_VERSION = 3;
   const IDB_STORE = 'thumbs';
   const IDB_LEGACY = 'posters';
+  const ART_STORE = 'articles';
+  const SNAP_STORE = 'snaps';
   const MAX_THUMBS = 300;
   const MAX_BYTES = 50 * 1024 * 1024;
   const MAX_POSTER_W = 480;
@@ -54,7 +56,7 @@
       'toasts', 'fab', 'watchBack', 'watchCrumb', 'watchFav', 'watchEdit', 'watchDelete',
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
-      'commentList', 'commentCount', 'commentForm', 'commentInput', 'commentAuthor', 'commentMe', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
+      'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
@@ -63,7 +65,15 @@
       'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'watchFolderNew', 'watchSectionNew',
       'watchEditor', 'editForm', 'editUrl', 'editTitleInput', 'editTags', 'tagChipsEdit',
       'editPoster', 'editPosterFile', 'editPosterClear', 'editPosterFetch', 'editPosterPreview',
-      'editPosterHint', 'editCancel', 'editCancel2', 'importFile'
+      'editPosterHint', 'editCancel', 'editCancel2', 'importFile',
+      'trashList', 'trashEmpty', 'trashNote', 'trashBack',
+      'backupBar', 'backupBarText', 'backupNow', 'backupLater',
+      'selTag', 'selFav', 'selExport', 'railSettings',
+      'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
+      'setGistToken', 'setGistUp', 'setGistDown', 'setGistForget', 'setGistStatus',
+      'setProvJina', 'setProvMicrolink', 'setProvNoembed', 'setAiLocal', 'setAiKey', 'setAiStatus',
+      'readerModal', 'readerClose', 'readerTitle', 'readerText', 'readerMeta',
+      'watchWatched'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -71,11 +81,12 @@
     els.viewArticle = document.getElementById('view-article');
     els.artToolbar = document.querySelector('.art-toolbar');
     els.viewAdd = document.getElementById('view-add');
+    els.viewTrash = document.getElementById('view-trash');
     els.stageTools = document.getElementById('stageTools');
   }
 
   /* ===== الحالة ===== */
-  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [] };
+  let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [], trash: [], meta: {} };
   const posters = new Map();
   const busy = new Set();
   let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '' };
@@ -102,6 +113,8 @@
             const db = req.result;
             if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
             if (!db.objectStoreNames.contains(IDB_LEGACY)) db.createObjectStore(IDB_LEGACY);
+            if (!db.objectStoreNames.contains(ART_STORE)) db.createObjectStore(ART_STORE);
+            if (!db.objectStoreNames.contains(SNAP_STORE)) db.createObjectStore(SNAP_STORE);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -197,17 +210,59 @@
       state.tagMeta = parsed && parsed.tagMeta && typeof parsed.tagMeta === 'object' ? parsed.tagMeta : {};
       state.folders = Array.isArray(parsed && parsed.folders) ? parsed.folders.filter((f) => f && f.id && f.name) : [];
       state.sections = Array.isArray(parsed && parsed.sections) ? parsed.sections.filter((f) => f && f.id && f.name) : [];
+      state.trash = Array.isArray(parsed && parsed.trash) ? parsed.trash.filter((r) => r && r.entry && r.entry.id) : [];
+      state.meta = parsed && parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
     } catch (e) { console.warn('load failed', e); }
+  }
+
+  /** الحالة زي ما بتتخزن: من غير نصوص المقالات (بتتخزن في IndexedDB من v84) */
+  function storageState() {
+    return F.splitArticles(state).state;
   }
 
   function save() {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(state));
+      state.meta = state.meta || {};
+      state.meta.lastChangeAt = new Date().toISOString();
+      localStorage.setItem(LS_KEY, JSON.stringify(storageState()));
       return true;
     } catch (e) {
       toast('مقدرتش أحفظ في المتصفح — المساحة مليانة. صدّر نسخة احتياطية بسرعة.', 'bad', 8000);
       return false;
     }
+  }
+
+  /* ===== المقالات: IndexedDB (v84) ===== */
+  function persistArticle(entry) {
+    if (!entry || !entry.id) return;
+    const rec = F.articleRecord(entry);
+    if (rec) void idb.set(ART_STORE, entry.id, rec);
+    else void idb.del(ART_STORE, entry.id);
+  }
+
+  /** ترحيل مقالات النسخة القديمة من localStorage لـIndexedDB + تحميل الباقي */
+  async function migrateArticles() {
+    const legacy = [];
+    state.entries.forEach((e) => {
+      const rec = F.articleRecord(e);
+      if (rec) legacy.push({ id: e.id, article: rec });
+    });
+    let moved = 0;
+    for (const row of legacy) {
+      if (await idb.set(ART_STORE, row.id, row.article)) moved += 1;
+    }
+    if (moved) {
+      // بنحفظ تاني بعد الفصل، فالنصوص بتطلع من localStorage وبتفضل في IDB
+      save();
+      state.meta = state.meta || {};
+      state.meta.articlesMigratedAt = new Date().toISOString();
+      save();
+    }
+    const stored = await idb.all(ART_STORE);
+    const rows = [];
+    stored.forEach((a, id) => rows.push({ id: id, article: a }));
+    F.attachArticles(state, rows);
+    return { moved: moved, stored: rows.length };
   }
 
   function applyTheme() {
@@ -422,8 +477,25 @@
   }
 
   /* ===== جلب البيانات والمصغرات ===== */
+  const META_TIMEOUT = 9000;
+
+  function metaProviders() {
+    const p = (state.prefs && state.prefs.meta) || {};
+    return { jina: p.jina !== false, microlink: p.microlink !== false, noembed: p.noembed !== false };
+  }
+
+  async function fetchWithTimeout(url, opts, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctl) { try { ctl.abort(); } catch (e) {} } }, ms || META_TIMEOUT);
+    try {
+      return await fetch(url, Object.assign({}, opts || {}, ctl ? { signal: ctl.signal } : {}));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function fetchMetaJina(url) {
-    const res = await fetch('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html' } });
+    const res = await fetchWithTimeout('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html' } });
     if (!res.ok) throw new Error('jina HTTP ' + res.status);
     const html = await res.text();
     const og = F.parseMetaTags(html);
@@ -432,12 +504,27 @@
   }
 
   async function fetchMetaMicrolink(url) {
-    const res = await fetch('https://api.microlink.io/?meta=true&url=' + encodeURIComponent(url), { mode: 'cors' });
+    const res = await fetchWithTimeout('https://api.microlink.io/?meta=true&url=' + encodeURIComponent(url), { mode: 'cors' });
     if (!res.ok) throw new Error('microlink HTTP ' + res.status);
     const json = await res.json();
     if (!json || json.status !== 'success' || !json.data) throw new Error((json && json.message) || 'microlink فشل');
     const d = json.data;
     return { title: F.cleanFbTitle(d.title || ''), desc: String(d.description || '').replace(/\s+/g, ' ').trim().slice(0, 400), image: (d.image && d.image.url) || '' };
+  }
+
+  /** noembed: عنوان وكاتب وصورة لأغلب المواقع (يوتيوب ومواقع تانية) — من غير مفتاح */
+  async function fetchMetaNoembed(url) {
+    const res = await fetchWithTimeout('https://noembed.com/embed?url=' + encodeURIComponent(url), { mode: 'cors' });
+    if (!res.ok) throw new Error('noembed HTTP ' + res.status);
+    const j = await res.json();
+    if (!j || j.error) throw new Error((j && j.error) || 'noembed فشل');
+    const title = F.cleanFbTitle(j.title || '');
+    if (!title && !j.thumbnail_url) throw new Error('noembed: مفيش بيانات');
+    return {
+      title: title,
+      desc: String(j.author_name || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+      image: j.thumbnail_url || ''
+    };
   }
 
   async function fetchYouTubeMeta(url) {
@@ -470,15 +557,23 @@
     };
   }
 
+  /** سلسلة المصادر: يوتيوب oEmbed ← jina ← Microlink ← noembed ← عنوان من الرابط نفسه */
   async function fetchMeta(url) {
     const info = F.normalizeUrl(url);
     if (info.isYouTube) {
-      const yt = await fetchYouTubeMeta(url);
-      return yt;
+      try {
+        const yt = await fetchYouTubeMeta(url);
+        if (yt && (yt.title || yt.image)) return yt;
+      } catch (e) { /* نكمل بالسلسلة */ }
     }
+    const enabled = metaProviders();
+    const chain = [];
+    if (enabled.jina) chain.push(fetchMetaJina);
+    if (enabled.microlink) chain.push(fetchMetaMicrolink);
+    if (enabled.noembed) chain.push(fetchMetaNoembed);
     const errors = [];
     let best = null;
-    for (const source of [fetchMetaJina, fetchMetaMicrolink]) {
+    for (const source of chain) {
       try {
         const meta = await source(url);
         if (meta && (meta.title || meta.image)) {
@@ -493,7 +588,11 @@
       } catch (e) { errors.push(source.name + ': ' + (e && e.message ? e.message : 'خطأ')); }
     }
     if (best) return best;
-    throw new Error(errors.join(' · '));
+    if (info.ok) {
+      // مفيش إنترنت أو كل المصادر فشلت: بنكمل بعنوان من الرابط نفسه بدل ما الإضافة تفشل
+      return { title: F.deriveTitle(info), desc: '', image: '', fallback: true, errors: errors.join(' · ') };
+    }
+    throw new Error(errors.join(' · ') || 'مش قادر أجيب بيانات الرابط');
   }
 
   async function blobToPoster(blob) {
@@ -554,7 +653,8 @@
     refreshCurrentView();
     try {
       const meta = await fetchMeta(entry.url);
-      if (!entry.titleTyped && meta.title) entry.title = meta.title;
+      if (!entry.titleTyped && meta.title && !meta.fallback) entry.title = meta.title;
+      if (meta.fallback) entry.enrichFallback = true; else delete entry.enrichFallback;
       if (meta.desc) entry.desc = meta.desc;
       if (meta.image) {
         let poster = await fetchPoster(meta.image);
@@ -613,6 +713,7 @@
     }
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
+    if (els.viewTrash) els.viewTrash.hidden = route.view !== 'trash';
     if (els.viewArticle) els.viewArticle.hidden = route.view !== 'article';
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
@@ -622,6 +723,7 @@
       if (!ae) { route = { view: 'grid', id: '' }; toast('الفيديو ده مش موجود.', 'warn'); els.viewGrid.hidden = false; renderGrid(); }
       else { artMode = route.edit ? 'edit' : 'read'; renderArticle(ae); }
     }
+    else if (route.view === 'trash') renderTrash();
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -922,6 +1024,31 @@
     addBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">＋</span><span class="rail-item-label">ضيف ريل</span><span class="kbd-hint">N</span>';
     els.railViews.appendChild(addBtn);
 
+    // كمّل من حيث وقفت (v84)
+    const nextUp = F.nextUnwatched(state.entries);
+    if (nextUp) {
+      const cont = document.createElement('button');
+      cont.type = 'button';
+      cont.className = 'rail-item rail-continue';
+      cont.dataset.rail = 'continue';
+      const ws = F.watchStats(state.entries);
+      cont.innerHTML = '<span class="rail-ico" aria-hidden="true">▶</span><span class="rail-item-label">كمّل من حيث وقفت</span><span class="count">' + ws.left + '</span>';
+      cont.title = nextUp.title || '';
+      cont.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/watch/' + nextUp.id); });
+      els.railViews.appendChild(cont);
+    }
+
+    // السلة (v84)
+    const trashBtn = document.createElement('button');
+    trashBtn.type = 'button';
+    trashBtn.className = 'rail-item rail-trash';
+    trashBtn.dataset.rail = 'trash';
+    trashBtn.setAttribute('aria-pressed', route.view === 'trash' ? 'true' : 'false');
+    const tn = F.trashCount(state);
+    trashBtn.innerHTML = '<span class="rail-ico" aria-hidden="true">🗑</span><span class="rail-item-label">السلة</span><span class="count">' + (tn || '') + '</span>';
+    trashBtn.addEventListener('click', () => { closeRailDrawer(); navigateTo('#/trash'); });
+    els.railViews.appendChild(trashBtn);
+
     // المصادر (مش بنعرضها في صفحة العنصر عشان الصفحة تخص عنصر واحد بس)
     const hideSources = route.view === 'watch';
     if (els.railSourcesTitle) els.railSourcesTitle.hidden = hideSources;
@@ -1058,6 +1185,8 @@
 
   function cardEl(entry) {
     const poster = posters.get(entry.id);
+    const activeQuery = (route.view === 'search' ? sState.q : filter.query) || '';
+    const where = activeQuery ? F.matchSource(entry, activeQuery) : '';
     const loading = busy.has(entry.id);
     const art = document.createElement('article');
     art.className = 'vcard' + (entry.fav ? ' is-fav' : '') + (loading ? ' is-loading' : '');
@@ -1091,6 +1220,7 @@
       (loading ? '<span class="sk sk-block thumb-sk" aria-hidden="true"></span>' : '') +
       '<span class="kind-badge src-' + esc(sourceInfo(entry).key) + '">' + esc(sourceInfo(entry).short) + '</span>' +
       (entry.fav ? '<span class="fav-badge" aria-hidden="true">★</span>' : '') +
+      (entry.watched ? '<span class="seen-badge" aria-hidden="true">✓</span>' : '') +
       '<span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
     art.appendChild(thumb);
 
@@ -1126,6 +1256,13 @@
       body.appendChild(retry);
     }
 
+    if (where) {
+      const hit = document.createElement('span');
+      hit.className = 'match-chip';
+      hit.textContent = where === 'article' ? L('النتيجة في المقالة', 'match in the article') : L('النتيجة في الموارد', 'match in the resources');
+      body.appendChild(hit);
+    }
+
     const firstComment = (entry.comments || [])[0];
     if (firstComment) {
       const p = document.createElement('p');
@@ -1139,7 +1276,7 @@
     foot.className = 'vcard-foot';
     const date = document.createElement('span');
     date.className = 'vcard-date';
-    date.textContent = F.formatDate(entry.createdAt);
+    date.textContent = F.formatDate(entry.createdAt) + (entry.watched ? ' · ' + L('اتشاف', 'watched') : '');
     foot.appendChild(date);
 
     const actions = document.createElement('div');
@@ -1268,7 +1405,7 @@
     els.selBar.hidden = !selectMode;
     if (els.selToggle) els.selToggle.setAttribute('aria-pressed', selectMode ? 'true' : 'false');
     if (els.selCount) els.selCount.textContent = selection.size + ' محدد';
-    [els.selFolder, els.selSection, els.selDelete].forEach((b) => { if (b) b.disabled = selection.size === 0; });
+    [els.selFolder, els.selSection, els.selDelete, els.selTag, els.selFav, els.selExport].forEach((b) => { if (b) b.disabled = selection.size === 0; });
   }
 
   function toggleSelectMode(on) {
@@ -1621,6 +1758,23 @@
     if (els.watchTagSuggest) {
       els.watchTagSuggest.innerHTML = '';
       const have = new Set((entry.tags || []).map((t) => F.tagKey(t)));
+      // مقترحات من العنوان والمقالة (v84) قبل التاجات الموجودة
+      const known = F.tagList(state.entries, state.tagMeta).map((t) => t.tag);
+      F.suggestTags(entry, { known: known, max: 5 }).forEach((tag) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip tag-suggest';
+        b.style.setProperty('--tc', F.tagColor(state.tagMeta, tag));
+        b.textContent = '✨ ' + tag;
+        b.setAttribute('data-raw', '1');
+        b.title = L('تاج مقترح — اضغط تضيفه', 'Suggested tag — click to add');
+        b.addEventListener('click', () => {
+          entry.tags = (entry.tags || []).concat([tag]);
+          entry.updatedAt = new Date().toISOString();
+          save(); renderWatch(entry);
+        });
+        els.watchTagSuggest.appendChild(b);
+      });
       F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden && !have.has(F.tagKey(t.tag))).slice(0, 8).forEach((t) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -1700,6 +1854,22 @@
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
     els.watchFav.textContent = entry.fav ? '★ في المفضلة' : 'مفضلة';
     els.watchFav.setAttribute('aria-pressed', entry.fav ? 'true' : 'false');
+    if (els.watchWatched) {
+      els.watchWatched.textContent = entry.watched ? L('اتشاف ✓', 'Watched ✓') : L('شوفته', 'Mark watched');
+      els.watchWatched.setAttribute('aria-pressed', entry.watched ? 'true' : 'false');
+      els.watchWatched.classList.toggle('is-on', !!entry.watched);
+    }
+    if (els.stHint) {
+      const hint = capsNow.kind === 'youtube'
+        ? L('السرعة والتكرار بيتحكموا في مشغل يوتيوب نفسه — أزرار السرعة فوق بتشتغل عليه برضه.', 'Speed and loop live inside the YouTube player — the speed chips above drive it too.')
+        : capsNow.kind === 'file'
+          ? L('الملف ده بيتشغل بأدوات المتصفح — السرعة والتكرار شغالين.', 'This file plays natively — speed and loop work.')
+          : capsNow.kind === 'facebook'
+            ? L('مشغل فيسبوك مش بيسمح بتغيير السرعة من برّه — افتح على فيسبوك لو محتاج.', 'Facebook\'s player does not take speed changes from outside — open it on Facebook if you need that.')
+            : L('الرابط ده مش متاح جوه المشغل — استخدم «افتح على المصدر».', 'This link cannot play in the page — use "Open on the source".');
+      els.stHint.textContent = hint;
+      els.stHint.hidden = false;
+    }
 
     // البوستر والسكيلتون (بنحافظ على المشغل لو نفس الريل شغال)
     const isPlaying = playingId === entry.id && els.watchFrame.querySelector('iframe');
@@ -1731,6 +1901,28 @@
 
     fillCollectSelects(entry);
     renderWatchTags(entry);
+    if (aiCfg().key && (state.prefs && state.prefs.aiLocal) !== false) {
+      const wantId = entry.id;
+      void aiSuggestTags(entry).then((tags) => {
+        if (!tags.length || !els.watchTagSuggest || route.id !== wantId) return;
+        const have = new Set((entry.tags || []).map((t) => F.tagKey(t)));
+        tags.filter((t) => !have.has(F.tagKey(t))).forEach((tag) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'chip tag-suggest';
+          b.style.setProperty('--tc', F.tagColor(state.tagMeta, tag));
+          b.textContent = '🤖 ' + tag;
+          b.setAttribute('data-raw', '1');
+          b.addEventListener('click', () => {
+            entry.tags = (entry.tags || []).concat([tag]);
+            entry.updatedAt = new Date().toISOString();
+            save();
+            renderWatch(entry);
+          });
+          els.watchTagSuggest.appendChild(b);
+        });
+      });
+    }
     renderRelated(entry);
     renderResources(entry);
     renderArticleCard(entry);
@@ -1843,24 +2035,7 @@
       els.commentList.appendChild(li);
     });
 
-    // الأفاتار بتاع اللي بيكتب + اسمه المحفوظ
-    if (els.commentAuthor) {
-      if (!els.commentAuthor.value) els.commentAuthor.value = me();
-      if (!els.commentAuthor.dataset.bound) {
-        els.commentAuthor.dataset.bound = '1';
-        els.commentAuthor.addEventListener('change', () => {
-          const v = els.commentAuthor.value.trim();
-          if (v) { state.prefs.commentAuthor = v; save(); renderWatch(findEntry(route.id)); }
-        });
-      }
-    }
-    if (els.commentMe) {
-      const av = F.avatarFor(me());
-      els.commentMe.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><use href="#art-avatar"/></svg>';
-      els.commentMe.style.setProperty('--av', av.color);
-      if (av.variant) els.commentMe.classList.add('av-glasses-on');
-      els.commentMe.title = me();
-    }
+    // أفاتار صاحب التعليق (الشكل بس — الاسم بيتحفظ من تفضيلات التعليق)
 
     // الوصف
     if (entry.desc) { els.watchDescBlock.hidden = false; els.watchDesc.textContent = entry.desc; els.watchDesc.setAttribute('data-raw', '1'); }
@@ -2124,7 +2299,8 @@
       const wc = wordCount(md);
       els.artMeta.textContent = wc ? L(wc + ' كلمة', wc + ' words') + (a.updatedAt ? ' · ' + F.formatDate(a.updatedAt) : '') : L('مقالة فاضية', 'Empty article');
       const bodyMd = md.replace(/^\s*#\s+[^\n]*\n+/, '');
-      els.artProse.innerHTML = md ? mdToHtml(bodyMd || md) : '<p class="art-empty">' + L('لسه مفيش محتوى. اضغط «تعديل» وابدأ تكتب أو تلصق.', 'Nothing here yet. Press Edit and start writing or paste an article.') + '</p>';
+      const stored = a.stored && a.missing ? '' : (a.html || '');
+      els.artProse.innerHTML = md ? mdToHtml(bodyMd || md) : (stored || '<p class="art-empty">' + L('لسه مفيش محتوى. اضغط «تعديل» وابدأ تكتب أو تلصق.', 'Nothing here yet. Press Edit and start writing or paste an article.') + '</p>');
       const isAr = /[\u0600-\u06FF]/.test(md);
       els.artProse.setAttribute('dir', isAr ? 'rtl' : 'ltr');
       els.artProse.classList.toggle('is-ar', isAr);
@@ -2149,6 +2325,8 @@
     clearTimeout(artSaveTimer);
     artSaveTimer = setTimeout(() => {
       a.updatedAt = Date.now();
+      a.html = a.markdown.trim() ? mdToHtml(a.markdown) : '';
+      persistArticle(entry);
       save();
       setArtSaved(artStamp(a.updatedAt));
       renderArticleCard(entry);
@@ -2185,10 +2363,12 @@
   function applyImport(entry, a, before, md) {
     a.markdown = md;
     a.updatedAt = Date.now();
+    a.html = mdToHtml(md);
     if (!a.title) {
       const firstH = md.match(/^#{1,4}\s+(.+)$/m);
       if (firstH) a.title = firstH[1].trim().slice(0, 120);
     }
+    persistArticle(entry);
     save();
     if (els.artMd) els.artMd.value = md;
     renderArtPreview();
@@ -2200,6 +2380,8 @@
     toastUndo(L('اتستبدل النص بـ Markdown نضيف.', 'Text replaced with clean Markdown.'), () => {
       a.markdown = before;
       a.updatedAt = Date.now();
+      a.html = mdToHtml(before);
+      persistArticle(entry);
       save();
       if (els.artMd) els.artMd.value = before;
       renderArtPreview();
@@ -2452,6 +2634,8 @@
         '</div>' +
       '</div>' +
       '<div class="res-acts">' +
+        (r.snapshot ? '<button type="button" class="res-mini" data-res-read="1">' + L('اقرأ', 'Read') + '</button>' : '') +
+        '<button type="button" class="res-mini" data-res-snap="1" title="' + L('حفظ نسخة للقراءة أوفلاين', 'Save a copy for offline reading') + '">' + (r.snapshot ? '↻' : '⤓') + '</button>' +
         '<button type="button" class="res-mini" data-res-edit="1">' + L('تعديل', 'Edit') + '</button>' +
         '<button type="button" class="res-mini danger" data-res-del="1">' + L('حذف', 'Delete') + '</button>' +
       '</div>';
@@ -2637,11 +2821,42 @@
         }
         return;
       }
+      if (ev.target.closest('[data-res-snap]')) { void saveResourceSnapshot(entry, res); return; }
+      if (ev.target.closest('[data-res-read]')) { void readResourceSnapshot(entry, res); return; }
       if (ev.target.closest('[data-res-copy]')) {
         copyText(res.code || '').then((ok) => toast(ok ? L('اتنسخ الكود.', 'Snippet copied.') : L('المتصفح منع النسخ — حدد الكود وانسخه.', 'The browser blocked copying — select and copy manually.'), ok ? 'ok' : 'warn'));
         return;
       }
     });
+  }
+
+  /** نسخة نصية من صفحة المورد تتقرا أوفلاين (v84) */
+  async function saveResourceSnapshot(entry, r) {
+    if (!r || !r.url) return;
+    const t = toast(L('بحفظ نسخة…', 'Saving a copy…'), 'ok', 20000);
+    try {
+      const res = await fetchWithTimeout('https://r.jina.ai/' + r.url, {}, 30000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = (await res.text() || '').trim();
+      if (!text) throw new Error(L('الصفحة رجعت فاضية.', 'The page came back empty.'));
+      const cut = text.slice(0, 400000);
+      await idb.set(SNAP_STORE, entry.id + ':' + r.id, { text: cut, at: Date.now(), url: r.url, title: r.title || '' });
+      r.snapshot = { at: Date.now(), chars: cut.length };
+      entry.updatedAt = new Date().toISOString();
+      save();
+      renderResources(entry);
+      t.close();
+      toast(L('اتحفظت نسخة للقراءة أوفلاين (' + Math.round(cut.length / 1024) + ' ك.ب).', 'Offline copy saved (' + Math.round(cut.length / 1024) + ' KB).'), 'ok', 4500);
+    } catch (e) {
+      t.close();
+      toast(L('مقدرتش أحفظ نسخة: ', 'Could not save a copy: ') + ((e && e.message) || e), 'warn', 6000);
+    }
+  }
+
+  async function readResourceSnapshot(entry, r) {
+    const rec = await idb.get(SNAP_STORE, entry.id + ':' + r.id);
+    if (!rec || !rec.text) { toast(L('مفيش نسخة محفوظة للمورد ده.', 'No saved copy for this resource.'), 'warn'); return; }
+    openReader(r.title || r.domain || r.url, rec.text, L('نسخة محفوظة ' + F.formatDate(new Date(rec.at).toISOString()) + ' · ' + Math.round(rec.text.length / 1024) + ' ك.ب', 'Saved ' + F.formatDate(new Date(rec.at).toISOString()) + ' · ' + Math.round(rec.text.length / 1024) + ' KB'));
   }
 
   function watchPlay() {
@@ -2849,22 +3064,163 @@
   }
 
   function deleteEntry(id) {
-    const idx = state.entries.findIndex((e) => e.id === id);
-    if (idx === -1) return;
-    const entry = state.entries[idx];
-    const posterRec = thumbBlobs.get(id);
-    const posterBlob = posterRec ? posterRec.blob : null;
-    state.entries.splice(idx, 1);
-    void setPoster(id, '');
+    const entry = findEntry(id);
+    if (!entry) return;
+    F.moveToTrash(state, id, new Date().toISOString());
     save();
+    updateTrashBadge();
     if (route.view === 'watch' && route.id === id) navigateTo('#/');
+    else if (route.view === 'trash') renderTrash();
     else renderGrid();
-    toast('اتحذف: ' + (entry.title || 'ريل'), 'warn', 8000).action('تراجع', () => {
-      state.entries.splice(idx, 0, entry);
-      if (posterBlob) void setPoster(id, posterBlob);
+    toast(L('اتحذف: ' + (entry.title || 'ريل') + ' — في السلة', 'Deleted: ' + (entry.title || 'reel') + ' — in the trash'), 'warn', 8000).action(L('تراجع', 'Undo'), () => {
+      F.restoreFromTrash(state, id);
       save();
+      updateTrashBadge();
       refreshCurrentView();
     });
+  }
+
+  /* ===== سلة المحذوفات (v84) ===== */
+  function updateTrashBadge() {
+    const n = F.trashCount(state);
+    const count = document.querySelector('.rail-trash .count');
+    if (count) count.textContent = n ? String(n) : '';
+    const btn = document.querySelector('.rail-trash');
+    if (btn) btn.classList.toggle('has-items', n > 0);
+  }
+
+  function renderTrash() {
+    if (!els.trashList) return;
+    purgeOldTrash(false);
+    const rows = Array.isArray(state.trash) ? state.trash : [];
+    els.trashList.innerHTML = '';
+    if (!rows.length) {
+      els.trashEmpty.hidden = true;
+      const p = document.createElement('li');
+      p.className = 'trash-empty';
+      p.textContent = L('السلة فاضية. أي ريل تحذفه هييجي هنا ويقعد ٣٠ يوم قبل ما يتمسح نهائي.', 'The trash is empty. Deleted reels stay here for 30 days before they are gone for good.');
+      els.trashList.appendChild(p);
+    } else {
+      els.trashEmpty.hidden = false;
+      rows.forEach((row) => {
+        const e = row.entry;
+        const li = document.createElement('li');
+        li.className = 'trash-row';
+        li.dataset.id = e.id;
+        const poster = posters.get(e.id);
+        const thumb = document.createElement(poster ? 'img' : 'span');
+        thumb.className = 'trash-thumb';
+        if (poster) { thumb.src = poster; thumb.alt = ''; }
+        else thumb.innerHTML = ICON_FILM;
+        const body = document.createElement('div');
+        body.className = 'trash-body';
+        const title = document.createElement('span');
+        title.className = 'trash-title';
+        title.textContent = e.title || 'ريل';
+        const meta = document.createElement('span');
+        meta.className = 'trash-meta muted small';
+        const at = row.deletedAt ? F.formatDate(row.deletedAt) : '';
+        meta.textContent = (e.tags || []).join('، ') ? (e.tags || []).join('، ') + ' · ' + at : at;
+        body.appendChild(title);
+        body.appendChild(meta);
+        const acts = document.createElement('div');
+        acts.className = 'trash-acts-row';
+        const restore = document.createElement('button');
+        restore.type = 'button';
+        restore.className = 'btn ghost small';
+        restore.textContent = L('رجّعه', 'Restore');
+        restore.addEventListener('click', () => {
+          const back = F.restoreFromTrash(state, e.id);
+          if (!back) { toast(L('الريل ده رجع بالفعل.', 'That reel is already back.'), 'warn'); return; }
+          save();
+          updateTrashBadge();
+          renderTrash();
+          toast(L('رجع الأرشيف: ' + (back.title || 'ريل'), 'Restored: ' + (back.title || 'reel')), 'ok', 4000);
+        });
+        const kill = document.createElement('button');
+        kill.type = 'button';
+        kill.className = 'btn ghost small danger';
+        kill.textContent = L('امسح نهائي', 'Delete forever');
+        kill.addEventListener('click', async () => {
+          if (!(await swConfirm({ title: L('تمسحه نهائي؟', 'Delete forever?'), text: L('مش هينفع ترجّعه بعد كده.', 'This cannot be undone.'), confirmText: L('امسح نهائي', 'Delete forever') }))) return;
+          state.trash = (state.trash || []).filter((r) => !(r.entry && r.entry.id === e.id));
+          void setPoster(e.id, '');
+          void idb.del(ART_STORE, e.id);
+          void idb.del(SNAP_STORE, e.id);
+          save();
+          updateTrashBadge();
+          renderTrash();
+          toast(L('اتمسح نهائي.', 'Deleted for good.'), 'warn', 4000);
+        });
+        acts.appendChild(restore);
+        acts.appendChild(kill);
+        li.appendChild(thumb);
+        li.appendChild(body);
+        li.appendChild(acts);
+        els.trashList.appendChild(li);
+      });
+    }
+    const st = F.backupStatus(state.meta, new Date().toISOString());
+    if (els.trashNote) {
+      els.trashNote.textContent = L('بيتمسح تلقائي بعد ' + F.TRASH_DAYS + ' يوم.' + (st.lastBackupAt ? ' آخر نسخة احتياطية: ' + F.formatDate(st.lastBackupAt) : ''), 'Rows are removed automatically after ' + F.TRASH_DAYS + ' days.');
+    }
+  }
+
+  function purgeOldTrash(announce) {
+    const gone = F.purgeTrash(state, F.TRASH_DAYS, new Date().toISOString());
+    if (!gone.length) return 0;
+    gone.forEach((row) => {
+      const id = row.entry && row.entry.id;
+      if (!id) return;
+      void setPoster(id, '');
+      void idb.del(ART_STORE, id);
+      void idb.del(SNAP_STORE, id);
+    });
+    save();
+    updateTrashBadge();
+    if (announce) toast(L('اتمسح ' + gone.length + ' من السلة (عدّى عليهم ٣٠ يوم).', gone.length + ' old trash rows were removed.'), 'warn', 5000);
+    return gone.length;
+  }
+
+  async function emptyTrash() {
+    const n = F.trashCount(state);
+    if (!n) { toast(L('السلة فاضية.', 'The trash is empty.'), 'warn'); return; }
+    if (!(await swConfirm({ title: L('تفريغ السلة؟', 'Empty the trash?'), text: L('هيتمسح ' + n + ' ريل نهائي مع مصغراتهم.', n + ' reels and their thumbnails are deleted for good.'), confirmText: L('فرّغ السلة', 'Empty trash') }))) return;
+    const rows = (state.trash || []).slice();
+    rows.forEach((row) => {
+      const id = row.entry && row.entry.id;
+      if (!id) return;
+      void setPoster(id, '');
+      void idb.del(ART_STORE, id);
+      void idb.del(SNAP_STORE, id);
+    });
+    state.trash = [];
+    save();
+    updateTrashBadge();
+    renderTrash();
+    toast(L('اتفرّغت السلة.', 'Trash emptied.'), 'warn', 5000);
+  }
+
+  /* ===== تذكير النسخة الاحتياطية (v84) ===== */
+  function updateBackupBar() {
+    if (!els.backupBar) return;
+    const st = F.backupStatus(state.meta, new Date().toISOString());
+    const show = state.entries.length > 0 && st.due;
+    els.backupBar.hidden = !show;
+    if (!show || !els.backupBarText) return;
+    let line;
+    if (!st.lastBackupAt) line = L('ماخدتش نسخة احتياطية لسه — كل حاجة على المتصفح ده بس.', 'No backup yet — everything lives in this browser only.');
+    else if (st.days <= 0) line = L('آخر نسخة احتياطية النهاردة.', 'Last backup was today.');
+    else line = L('آخر نسخة احتياطية من ' + st.days + ' يوم.', 'Last backup was ' + st.days + ' days ago.');
+    els.backupBarText.textContent = line;
+  }
+
+  function snoozeBackup(days) {
+    state.meta = state.meta || {};
+    state.meta.backupSnoozeUntil = new Date(Date.now() + (Number(days) || 7) * 86400000).toISOString();
+    save();
+    updateBackupBar();
+    toast(L('هفتكرك تاني بعد ' + (Number(days) || 7) + ' يوم.', 'I will remind you again in ' + (Number(days) || 7) + ' days.'), 'ok', 3500);
   }
 
   function toggleFav(id) {
@@ -2877,21 +3233,68 @@
   }
 
   /* ===== استيراد/تصدير ===== */
-  async function exportJson() {
+  async function collectPosters() {
     const postersOut = {};
     for (const [id, rec] of thumbBlobs.entries()) {
       if (rec && rec.blob) postersOut[id] = await blobToDataUrl(rec.blob);
     }
-    const payload = {
-      app: 'fb-reels-archive',
-      version: 4,
-      exportedAt: new Date().toISOString(),
-      entries: state.entries,
-      tagMeta: state.tagMeta,
-      posters: postersOut
-    };
+    return postersOut;
+  }
+
+  async function collectArticles() {
+    const out = {};
+    const stored = await idb.all(ART_STORE);
+    stored.forEach((a, id) => { out[id] = a; });
+    state.entries.forEach((e) => {
+      const rec = F.articleRecord(e);
+      if (rec) out[e.id] = rec;
+    });
+    return out;
+  }
+
+  async function exportJson() {
+    const payload = F.buildBackup(state, { posters: await collectPosters(), articles: await collectArticles() });
     download('fb-reels-' + todayStamp() + '.json', JSON.stringify(payload, null, 2));
-    toast('اتنزّلت نسخة احتياطية فيها ' + state.entries.length + ' ريل والمصغرات.', 'ok');
+    state.meta = state.meta || {};
+    state.meta.lastBackupAt = new Date().toISOString();
+    state.meta.lastBackupCount = state.entries.length;
+    state.meta.backupSnoozeUntil = '';
+    save();
+    updateBackupBar();
+    toast(L('اتنزّلت نسخة كاملة: ' + payload.entries.length + ' ريل + ' + payload.folders.length + ' فولدر + الإعدادات والمقالات.', 'Full backup saved: ' + payload.entries.length + ' reels, ' + payload.folders.length + ' folders, settings and articles.'), 'ok', 6500);
+    return payload;
+  }
+
+  function applyBackupParts(data, opts) {
+    const o = opts || {};
+    const res = F.mergeEntries(state.entries, data.entries);
+    state.entries = res.entries.map(F.migrateEntry);
+    if (Object.keys(data.tagMeta || {}).length) state.tagMeta = Object.assign({}, state.tagMeta, data.tagMeta);
+    if (o.settings !== false) {
+      if (data.folders.length) state.folders = mergeColl(state.folders, data.folders);
+      if (data.sections.length) state.sections = mergeColl(state.sections, data.sections);
+      if (data.prefs && typeof data.prefs === 'object') {
+        const keep = {};
+        ['theme', 'sort', 'view', 'sidebar', 'resClosed', 'tagMode'].forEach((k) => { if (k in data.prefs) keep[k] = data.prefs[k]; });
+        state.prefs = Object.assign({}, state.prefs, keep);
+      }
+      if (data.meta && data.meta.lastBackupAt) {
+        state.meta = state.meta || {};
+        if (!state.meta.lastBackupAt || String(data.meta.lastBackupAt) > String(state.meta.lastBackupAt)) state.meta.lastBackupAt = data.meta.lastBackupAt;
+      }
+      if (data.trash && data.trash.length) {
+        const have = new Set((state.trash || []).map((r) => r.entry && r.entry.id));
+        const add = data.trash.filter((r) => r && r.entry && !have.has(r.entry.id));
+        state.trash = add.concat(state.trash || []).slice(0, F.TRASH_LIMIT);
+      }
+    }
+    return res;
+  }
+
+  function mergeColl(current, incoming) {
+    const out = (current || []).slice();
+    (incoming || []).forEach((c) => { if (c && c.id && c.name && !out.some((x) => x.id === c.id)) out.push(c); });
+    return out;
   }
 
   function importJson(file) {
@@ -2899,23 +3302,35 @@
     reader.onload = async () => {
       let data;
       try { data = JSON.parse(String(reader.result)); } catch (e) { toast('الملف ده مش JSON صالح.', 'bad'); return; }
-      const incoming = Array.isArray(data) ? data : data && data.entries;
-      if (!Array.isArray(incoming)) { toast('الملف مفيهوش ريلز.', 'bad'); return; }
-      const res = F.mergeEntries(state.entries, incoming);
-      state.entries = res.entries.map(F.migrateEntry);
-      if (data && data.tagMeta && typeof data.tagMeta === 'object') {
-        state.tagMeta = Object.assign({}, state.tagMeta, data.tagMeta);
-      }
+      const parsed = F.readBackup(data);
+      if (!parsed.ok) { toast(L('الملف مفيهوش ريلز.', 'That file has no reels.'), 'bad'); return; }
+      const res = applyBackupParts(parsed);
       save();
-      if (data && data.posters && typeof data.posters === 'object') {
-        for (const [id, dataUrl] of Object.entries(data.posters)) {
-          if (findEntry(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
-            try { await setPoster(id, await dataUrlToBlob(dataUrl)); } catch (e) { /* تجاهل */ }
-          }
+      // المقالات
+      let arts = 0;
+      for (const [id, a] of Object.entries(parsed.articles || {})) {
+        const entry = findEntry(id);
+        if (!entry) continue;
+        entry.article = Object.assign({}, a);
+        persistArticle(entry);
+        arts += 1;
+      }
+      // المصغرات
+      let postersN = 0;
+      for (const [id, dataUrl] of Object.entries(parsed.posters || {})) {
+        if (findEntry(id) && typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
+          try { await setPoster(id, await dataUrlToBlob(dataUrl)); postersN += 1; } catch (e) { /* تجاهل */ }
         }
       }
       refreshCurrentView();
-      toast('اتضاف ' + res.added + ' ريل' + (res.skipped ? ' · اتخطى ' + res.skipped : ''), res.added ? 'ok' : 'warn', 6000);
+      updateTrashBadge();
+      updateBackupBar();
+      const bits = [L('اتضاف ' + res.added + ' ريل', res.added + ' reels added')];
+      if (res.skipped) bits.push(L('اتخطى ' + res.skipped, res.skipped + ' skipped'));
+      if (arts) bits.push(L(arts + ' مقالة', arts + ' articles'));
+      if (postersN) bits.push(L(postersN + ' مصغرة', postersN + ' thumbnails'));
+      if (parsed.folders.length || parsed.sections.length) bits.push(L('فولدرات وأقسام', 'folders and sections'));
+      toast(bits.join(' · '), res.added || arts ? 'ok' : 'warn', 7000);
     };
     reader.readAsText(file);
   }
@@ -2936,10 +3351,14 @@
     if (!(await swConfirm({ title: L('هتمسح كل الأرشيف؟', 'Delete the whole archive?'), text: L('هيتحذف ' + state.entries.length + ' ريل والمصغرات.', state.entries.length + ' reels and their thumbnails will be deleted.'), confirmText: L('امسح كل حاجة', 'Delete everything') }))) return;
     const backup = state.entries.slice();
     state.entries = [];
+    state.trash = [];
     thumbBlobs.forEach((rec, k) => { if (rec.url) URL.revokeObjectURL(rec.url); void idb.del(IDB_STORE, k); });
     thumbBlobs.clear();
     posters.clear();
+    void idb.all(ART_STORE).then((m) => m.forEach((v, k) => idb.del(ART_STORE, k)));
+    void idb.all(SNAP_STORE).then((m) => m.forEach((v, k) => idb.del(SNAP_STORE, k)));
     save();
+    updateTrashBadge();
     navigateTo('#/');
     toast('اتمسح كله.', 'warn', 8000).action('تراجع', () => {
       state.entries = backup;
@@ -3009,6 +3428,304 @@
   }
 
   /* ===== ربط الأحداث ===== */
+  /* ===== v84: إعدادات + نسخة سحابية (Gist) + قارئ أوفلاين ===== */
+  const CLOUD_KEY = 'fra.cloud.v1';
+  const AI_KEY_STORE = 'fra.ai.v1';
+
+  function readJsonLS(key) {
+    try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeJsonLS(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val || {})); } catch (e) { /* تجاهل */ }
+  }
+  function cloudCfg() { return readJsonLS(CLOUD_KEY); }
+  function setCloudCfg(next) { writeJsonLS(CLOUD_KEY, next); }
+  function aiCfg() { return readJsonLS(AI_KEY_STORE); }
+  function setAiCfg(next) { writeJsonLS(AI_KEY_STORE, next); }
+
+  function setHint(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'set-hint' + (kind ? ' ' + kind : '');
+  }
+
+  function ghHeaders(token) {
+    return {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json'
+    };
+  }
+
+  function cloudToken() {
+    const typed = els.setGistToken ? els.setGistToken.value.trim() : '';
+    return typed || cloudCfg().token || '';
+  }
+
+  async function cloudUpload() {
+    const token = cloudToken();
+    if (!token) { setHint(els.setGistStatus, L('الصق توكن GitHub بصلاحية gist الأول.', 'Paste a GitHub token with the gist scope first.'), 'bad'); return; }
+    setHint(els.setGistStatus, L('برفع…', 'Uploading…'));
+    const cfg = cloudCfg();
+    try {
+      const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
+      const content = JSON.stringify(payload);
+      const body = JSON.stringify({
+        description: 'أرشيف ريلز — ' + todayStamp(),
+        public: false,
+        files: { 'fra-backup.json': { content: content } }
+      });
+      const res = cfg.gistId
+        ? await fetchWithTimeout('https://api.github.com/gists/' + cfg.gistId, { method: 'PATCH', headers: ghHeaders(token), body: body }, 30000)
+        : await fetchWithTimeout('https://api.github.com/gists', { method: 'POST', headers: ghHeaders(token), body: body }, 30000);
+      if (!res.ok) throw new Error('HTTP ' + res.status + (res.status === 401 ? ' — التوكن مش صح' : res.status === 403 ? ' — التوكن مش معاه صلاحية gist' : ''));
+      const j = await res.json();
+      setCloudCfg({ token: token, gistId: j.id, lastUploadAt: new Date().toISOString() });
+      state.meta = state.meta || {};
+      state.meta.lastBackupAt = new Date().toISOString();
+      state.meta.lastBackupCount = state.entries.length;
+      save();
+      updateBackupBar();
+      setHint(els.setGistStatus, L('اترفعت للسحابة ✓ · ' + Math.round(content.length / 1024) + ' ك.ب · ' + (j.html_url || ''), 'Uploaded ✓ · ' + Math.round(content.length / 1024) + ' KB'), 'good');
+      toast(L('النسخة اترفعت على السحابة.', 'Cloud copy uploaded.'), 'ok', 4500);
+    } catch (e) {
+      setHint(els.setGistStatus, L('الرفع فشل: ', 'Upload failed: ') + ((e && e.message) || e), 'bad');
+    }
+  }
+
+  async function cloudDownload() {
+    const token = cloudToken();
+    const cfg = cloudCfg();
+    if (!token) { setHint(els.setGistStatus, L('الصق التوكن الأول (أو ارفع نسخة قبل كده).', 'Paste the token first (or upload once).'), 'bad'); return; }
+    setHint(els.setGistStatus, L('بنزّل…', 'Downloading…'));
+    try {
+      let gistId = cfg.gistId;
+      if (!gistId) {
+        const listRes = await fetchWithTimeout('https://api.github.com/gists?per_page=100', { headers: ghHeaders(token) }, 30000);
+        if (!listRes.ok) throw new Error('HTTP ' + listRes.status);
+        const list = await listRes.json();
+        const hit = (Array.isArray(list) ? list : []).find((g) => g && g.files && g.files['fra-backup.json']);
+        if (!hit) throw new Error(L('مفيش نسخة على الحساب ده.', 'No backup found on this account.'));
+        gistId = hit.id;
+      }
+      const res = await fetchWithTimeout('https://api.github.com/gists/' + gistId, { headers: ghHeaders(token) }, 30000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const file = j && j.files && j.files['fra-backup.json'];
+      if (!file) throw new Error(L('الـGist مفيهوش ملف النسخة.', 'That gist has no backup file.'));
+      let content = file.content;
+      if (file.truncated && file.raw_url) {
+        content = await (await fetchWithTimeout(file.raw_url, { headers: ghHeaders(token) }, 30000)).text();
+      }
+      const parsed = F.readBackup(JSON.parse(content));
+      if (!parsed.ok) throw new Error(L('الملف مش نسخة صالحة.', 'Not a valid backup.'));
+      const merged = applyBackupParts(parsed);
+      for (const [id, a] of Object.entries(parsed.articles || {})) {
+        const entry = findEntry(id);
+        if (!entry) continue;
+        entry.article = Object.assign({}, a);
+        persistArticle(entry);
+      }
+      save();
+      setCloudCfg(Object.assign({}, cfg, { token: token, gistId: gistId }));
+      refreshCurrentView();
+      updateTrashBadge();
+      setHint(els.setGistStatus, L('اتنزّلت: ' + merged.added + ' ريل جديد.', 'Downloaded: ' + merged.added + ' new reels.'), 'good');
+      toast(L('اتنزّلت نسخة السحابة (اتضاف ' + merged.added + ' ريل).', 'Cloud backup downloaded (' + merged.added + ' new reels).'), 'ok', 5000);
+    } catch (e) {
+      setHint(els.setGistStatus, L('التنزيل فشل: ', 'Download failed: ') + ((e && e.message) || e), 'bad');
+    }
+  }
+
+  function openReader(title, text, meta) {
+    if (!els.readerModal) return;
+    els.readerTitle.textContent = title || L('قراءة', 'Reader');
+    els.readerText.textContent = text || '';
+    setHint(els.readerMeta, meta || '', '');
+    els.readerModal.hidden = false;
+    document.body.classList.add('is-modal');
+  }
+
+  function closeReader() {
+    if (!els.readerModal) return;
+    els.readerModal.hidden = true;
+    els.readerText.textContent = '';
+    document.body.classList.remove('is-modal');
+  }
+
+  function syncSettingsUI() {
+    const cfg = cloudCfg();
+    if (els.setGistToken) els.setGistToken.value = cfg.token || '';
+    setHint(els.setGistStatus, cfg.lastUploadAt ? L('آخر رفع: ' + F.formatDate(cfg.lastUploadAt), 'Last upload: ' + F.formatDate(cfg.lastUploadAt)) : L('لسه مرفعتش نسخة.', 'No cloud copy yet.'), '');
+    const p = (state.prefs && state.prefs.meta) || {};
+    if (els.setProvJina) els.setProvJina.checked = p.jina !== false;
+    if (els.setProvMicrolink) els.setProvMicrolink.checked = p.microlink !== false;
+    if (els.setProvNoembed) els.setProvNoembed.checked = p.noembed !== false;
+    if (els.setAiLocal) els.setAiLocal.checked = (state.prefs && state.prefs.aiLocal) !== false;
+    if (els.setAiKey) els.setAiKey.value = aiCfg().key || '';
+    setHint(els.setAiStatus, aiCfg().key ? L('مفتاح محفوظ على الجهاز.', 'Key saved on this device.') : L('من غير مفتاح، الاقتراح محلي بس.', 'Without a key, suggestions are local only.'), '');
+    if (els.setBackupInfo) {
+      const st = F.backupStatus(state.meta, new Date().toISOString());
+      els.setBackupInfo.textContent = (st.lastBackupAt ? L('آخر نسخة: ' + F.formatDate(st.lastBackupAt) + ' (' + st.days + ' يوم)', 'Last backup: ' + F.formatDate(st.lastBackupAt) + ' (' + st.days + ' days)') : L('ماخدتش نسخة احتياطية لسه.', 'No backup yet.')) +
+        ' · ' + L(state.entries.length + ' ريل · ' + F.trashCount(state) + ' في السلة', state.entries.length + ' reels · ' + F.trashCount(state) + ' in trash');
+    }
+  }
+
+  function openSettings() {
+    if (!els.settingsModal) return;
+    syncSettingsUI();
+    els.settingsModal.hidden = false;
+    document.body.classList.add('is-modal');
+  }
+
+  function closeSettings() {
+    if (!els.settingsModal) return;
+    els.settingsModal.hidden = true;
+    document.body.classList.remove('is-modal');
+  }
+
+  function setMetaPref(key, on) {
+    state.prefs = state.prefs || {};
+    state.prefs.meta = Object.assign({}, state.prefs.meta || {});
+    state.prefs.meta[key] = !!on;
+    save();
+  }
+
+  /* ===== v84: اقتراح تاجات بالـAI (اختياري — محتاج مفتاح Gemini من الإعدادات) ===== */
+  const aiTagCache = new Map();
+
+  async function aiSuggestTags(entry) {
+    const cfg = aiCfg();
+    if (!cfg.key || !entry) return [];
+    const model = cfg.model || 'gemini-2.0-flash';
+    const key = entry.id + '|' + (entry.title || '').slice(0, 80);
+    if (aiTagCache.has(key)) return aiTagCache.get(key);
+    const prompt = 'اقترح 3 إلى 5 تاجات قصيرة بالعربي (كلمة أو كلمتين) لريل محفوظ بالعنوان ده: "' +
+      String(entry.title || '').slice(0, 300) + '". رد بس بالتاجات مفصولة بفواصل، من غير أي كلام تاني.';
+    try {
+      const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      }, 20000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const text = (((j.candidates || [])[0] || {}).content || {}).parts.map((p) => p.text || '').join(' ');
+      const tags = F.parseTags(String(text || '').replace(/[\n*]/g, '،')).slice(0, 5);
+      aiTagCache.set(key, tags);
+      return tags;
+    } catch (e) {
+      aiTagCache.set(key, []);
+      return [];
+    }
+  }
+
+  /* ===== v84: ربط عناصر النسخة الاحتياطية والتحديد بالجملة والإعدادات ===== */
+  function bindV84() {
+    if (els.backupNow) els.backupNow.addEventListener('click', () => exportJson());
+    if (els.backupLater) els.backupLater.addEventListener('click', () => snoozeBackup(7));
+    if (els.trashBack) els.trashBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.trashEmpty) els.trashEmpty.addEventListener('click', emptyTrash);
+    if (els.railSettings) els.railSettings.addEventListener('click', openSettings);
+    if (els.settingsClose) els.settingsClose.addEventListener('click', closeSettings);
+    if (els.settingsModal) els.settingsModal.addEventListener('click', (ev) => { if (ev.target === els.settingsModal) closeSettings(); });
+    if (els.readerModal) els.readerModal.addEventListener('click', (ev) => { if (ev.target === els.readerModal) closeReader(); });
+    if (els.readerClose) els.readerClose.addEventListener('click', closeReader);
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (els.readerModal && !els.readerModal.hidden) closeReader();
+      else if (els.settingsModal && !els.settingsModal.hidden) closeSettings();
+    });
+    if (els.setBackupNow) els.setBackupNow.addEventListener('click', () => exportJson());
+    if (els.setRestore) els.setRestore.addEventListener('click', () => { if (els.importFile) els.importFile.click(); });
+    if (els.setGistUp) els.setGistUp.addEventListener('click', cloudUpload);
+    if (els.setGistDown) els.setGistDown.addEventListener('click', cloudDownload);
+    if (els.setGistForget) els.setGistForget.addEventListener('click', async () => {
+      if (!(await swConfirm({ title: L('تمسح التوكن من الجهاز؟', 'Forget the token?'), text: L('النسخة اللي على السحابة هتفضل موجودة، بس محتاج تلصق التوكن تاني عشان توصلها.', 'The cloud copy stays, but you will need the token again.'), confirmText: L('امسح', 'Forget') }))) return;
+      setCloudCfg({});
+      if (els.setGistToken) els.setGistToken.value = '';
+      setHint(els.setGistStatus, L('اتمسح التوكن.', 'Token forgotten.'), '');
+    });
+    if (els.setGistToken) els.setGistToken.addEventListener('change', () => {
+      const cfg = cloudCfg();
+      const v = els.setGistToken.value.trim();
+      if (v) setCloudCfg(Object.assign({}, cfg, { token: v }));
+    });
+    [['setProvJina', 'jina'], ['setProvMicrolink', 'microlink'], ['setProvNoembed', 'noembed']].forEach(([id, key]) => {
+      const el = els[id];
+      if (el) el.addEventListener('change', () => setMetaPref(key, el.checked));
+    });
+    if (els.setAiLocal) els.setAiLocal.addEventListener('change', () => {
+      state.prefs = state.prefs || {};
+      state.prefs.aiLocal = !!els.setAiLocal.checked;
+      save();
+    });
+    if (els.setAiKey) els.setAiKey.addEventListener('change', () => {
+      const v = els.setAiKey.value.trim();
+      setAiCfg(v ? { key: v } : {});
+      setHint(els.setAiStatus, v ? L('اتحفظ المفتاح على الجهاز.', 'Key saved on this device.') : L('اتمسح المفتاح.', 'Key cleared.'), '');
+    });
+
+    // التحديد بالجملة: تاج + مفضلة + تصدير
+    if (els.selTag) els.selTag.addEventListener('click', async () => {
+      const ids = Array.from(selection);
+      if (!ids.length) return;
+      const raw = await swPrompt({ title: L('تاج لكل المحدد (' + ids.length + ')', 'Tag all ' + ids.length + ' selected'), placeholder: L('تاجات بفاصلة: طبخ، تصميم', 'comma separated') });
+      if (!raw) return;
+      const before = new Map(ids.map((id) => { const e = findEntry(id); return [id, e ? (e.tags || []).slice() : []]; }));
+      const n = F.bulkTag(state.entries, ids, raw, new Date().toISOString());
+      save();
+      refreshCurrentView();
+      if (!n) { toast(L('التاج موجود على المحدد بالفعل.', 'That tag is already on them.'), 'warn'); return; }
+      toast(L('اتضاف تاج على ' + n + ' ريل.', 'Tagged ' + n + ' reels.'), 'ok', 6000).action(L('تراجع', 'Undo'), () => {
+        before.forEach((tags, id) => { const e = findEntry(id); if (e) e.tags = tags; });
+        save(); refreshCurrentView();
+      });
+    });
+    if (els.selFav) els.selFav.addEventListener('click', () => {
+      const ids = Array.from(selection);
+      if (!ids.length) return;
+      const before = new Map(ids.map((id) => { const e = findEntry(id); return [id, !!(e && e.fav)]; }));
+      const allFav = ids.every((id) => { const e = findEntry(id); return e && e.fav; });
+      const n = F.bulkFav(state.entries, ids, !allFav, new Date().toISOString());
+      save();
+      refreshCurrentView();
+      toast(!allFav ? L('اتضاف ' + n + ' للمفضلة.', n + ' added to favourites.') : L('اتشال ' + n + ' من المفضلة.', n + ' removed from favourites.'), 'ok', 6000).action(L('تراجع', 'Undo'), () => {
+        before.forEach((fav, id) => { const e = findEntry(id); if (e) e.fav = fav; });
+        save(); refreshCurrentView();
+      });
+    });
+    if (els.selExport) els.selExport.addEventListener('click', async () => {
+      const ids = Array.from(selection);
+      if (!ids.length) return;
+      const postersOut = {};
+      for (const id of ids) {
+        const rec = thumbBlobs.get(id);
+        if (rec && rec.blob) postersOut[id] = await blobToDataUrl(rec.blob);
+      }
+      const articles = await collectArticles();
+      const bundle = F.selectionBundle(state, ids, { posters: postersOut });
+      Object.keys(bundle.articles).forEach((id) => { if (articles[id]) bundle.articles[id] = articles[id]; });
+      download('reels-selection-' + todayStamp() + '.json', JSON.stringify(bundle, null, 2));
+      toast(L('اتصدّر ' + ids.length + ' ريل بمواردهم ومقالاتهم في ملف واحد.', ids.length + ' reels exported with their articles and resources in one file.'), 'ok', 6000);
+    });
+
+    // شوفته
+    if (els.watchWatched) els.watchWatched.addEventListener('click', () => {
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      entry.watched = !entry.watched;
+      entry.watchedAt = entry.watched ? new Date().toISOString() : '';
+      save();
+      renderWatch(entry);
+      renderSidebar();
+      if (entry.watched) {
+        const nxt = F.nextUnwatched(state.entries);
+        toast(L('اتعلّم كمشاهد ✓', 'Marked watched ✓'), 'ok', 6000).action(nxt ? L('اللي بعده', 'Next one') : L('خلصوا كلهم', 'All done'), () => { if (nxt) navigateTo('#/watch/' + nxt.id); });
+      }
+    });
+  }
+
   function bind() {
     bindResources();
     bindArticle();
@@ -3149,10 +3866,11 @@
     if (els.selDelete) els.selDelete.addEventListener('click', async () => {
       const ids = Array.from(selection);
       if (!ids.length) return;
-      if (!(await swConfirm({ title: L('تحذف ' + ids.length + ' ريل؟', 'Delete ' + ids.length + ' reels?'), text: L('الحذف قابل للتراجع من التوست.', 'You can undo it from the toast.'), confirmText: L('احذف', 'Delete') }))) return;
+      if (!(await swConfirm({ title: L('تحذف ' + ids.length + ' ريل؟', 'Delete ' + ids.length + ' reels?'), text: L('هيروحوا السلة، وتقدر ترجّعهم من هناك في أي وقت خلال ٣٠ يوم.', 'They go to the trash and can be restored for 30 days.'), confirmText: L('احذف', 'Delete') }))) return;
       const backup = ids.map((id) => findEntry(id)).filter(Boolean);
-      ids.forEach((id) => { state.entries = state.entries.filter((e) => e.id !== id); });
+      ids.forEach((id) => F.moveToTrash(state, id, new Date().toISOString()));
       save();
+      updateTrashBadge();
       selection.clear(); renderSelBar(); refreshCurrentView();
       toastUndo('اتحذف ' + backup.length + ' ريل.', () => {
         state.entries = backup.concat(state.entries);
@@ -3444,20 +4162,6 @@
       });
     }
     if (els.commentAdd) els.commentAdd.addEventListener('click', () => openCommentModal());
-    if (els.commentForm) els.commentForm.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const entry = findEntry(route.id);
-      if (!entry) return;
-      const text = els.commentInput.value.trim();
-      if (!text) return;
-      const author = (els.commentAuthor ? els.commentAuthor.value : '').trim();
-      if (author && author !== me()) { state.prefs.commentAuthor = author; }
-      F.addComment(entry, text, undefined, author || me());
-      els.commentInput.value = '';
-      save();
-      renderWatch(entry);
-      els.commentInput.focus();
-    });
 
     els.editCancel.addEventListener('click', () => { els.watchEditor.hidden = true; });
     els.editCancel2.addEventListener('click', () => { els.watchEditor.hidden = true; });
@@ -3877,6 +4581,7 @@
     editTags = makeTagInput(els.tagChipsEdit, els.editTags);
     load();
     applyTheme();
+    await migrateArticles();
     els.onlyFav.checked = !!state.prefs.onlyFav;
     els.sort.value = state.prefs.sort || 'new';
     // 1) المصغرات المحفوظة كـBlob
@@ -3904,7 +4609,12 @@
     await pruneThumbs();
     saveThumbIndex();
     bind();
+    bindV84();
     initFilterLibs();
+    setRailTab(railTab || 'views');
+    purgeOldTrash(false);
+    updateTrashBadge();
+    updateBackupBar();
     if (window.FRA_PWA) window.FRA_PWA.init();
     routeNow();
   }
@@ -3980,12 +4690,57 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=57', { updateViaCache: 'none' }).then((reg) => {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => { /* مش مشكلة لو مش متاح */ });
     });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  /* واجهة للاختبارات الآلية بس (مش مستخدمة في الواجهة ولا بتظهر للمستخدم) */
+  window.FRA_APP = {
+    booted: () => !!bootedOnce,
+    state: () => state,
+    route: () => route,
+    filter: () => filter,
+    searchView: searchView,
+    currentView: currentView,
+    renderGrid: renderGrid,
+    routeNow: routeNow,
+    navigateTo: navigateTo,
+    save: save,
+    storageState: storageState,
+    addEntry: addEntry,
+    deleteEntry: deleteEntry,
+    restoreEntry: (id) => { const e = F.restoreFromTrash(state, id); save(); return e; },
+    emptyTrash: emptyTrash,
+    purgeOldTrash: purgeOldTrash,
+    exportJson: exportJson,
+    importJson: importJson,
+    applyBackupParts: applyBackupParts,
+    migrateArticles: migrateArticles,
+    collectArticles: collectArticles,
+    buildBackup: () => F.buildBackup(state, { posters: {}, articles: {} }),
+    backupStatus: () => F.backupStatus(state.meta, new Date().toISOString()),
+    bulkTag: (ids, tags) => F.bulkTag(state.entries, ids, tags, new Date().toISOString()),
+    bulkFav: (ids, on) => F.bulkFav(state.entries, ids, on, new Date().toISOString()),
+    setRailTab: setRailTab,
+    railTab: () => railTab,
+    updateBackupBar: updateBackupBar,
+    renderTrash: renderTrash,
+    settings: { open: openSettings, close: closeSettings, sync: syncSettingsUI },
+    cloud: { cfg: cloudCfg, set: setCloudCfg },
+    PWA: PWA,
+    els: els,
+    F: F
+  };
+
+  let bootedOnce = false;
+  const bootAndFlag = async () => {
+    await boot();
+    bootedOnce = true;
+    window.FRA_APP.ready = true;
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootAndFlag);
+  else bootAndFlag();
 })();

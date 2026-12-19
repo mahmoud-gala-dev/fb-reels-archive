@@ -58,34 +58,36 @@ test('parseTags: فاصلة عربي/إنجليزي، تكرار، وهاشتا�
   assert.deepEqual(F.parseTags(['a', 'A', 'b']), ['a', 'b']);
 });
 
-test('filterEntries: بحث عربي متسامح مع الهمزات والتاء المربوطة', () => {
+test('filterAdvanced: بحث عربي متسامح مع الهمزات والتاء المربوطة', () => {
   const entries = [
     { id: '1', url: 'https://x/1', title: 'أحمد بيسوق', comment: '', tags: ['قيادة'], createdAt: '2026-01-02' },
     { id: '2', url: 'https://x/2', title: 'وصفة كيكة', comment: 'سهلة', tags: ['طبخ'], createdAt: '2026-01-01' }
   ];
-  assert.equal(F.filterEntries(entries, { query: 'احمد' }).length, 1);
-  assert.equal(F.filterEntries(entries, { query: 'كيكه' }).length, 1);
-  assert.equal(F.filterEntries(entries, { tags: ['طبخ'] }).length, 1);
-  assert.equal(F.filterEntries(entries, { tags: ['قيادة', 'طبخ'] }).length, 2);
-  assert.equal(F.filterEntries(entries, { query: 'مفيش' }).length, 0);
+  assert.equal(F.filterAdvanced(entries, { text: 'احمد' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { text: 'كيكه' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { tags: ['طبخ'] }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { tags: ['قيادة', 'طبخ'] }).length, 2);
+  assert.equal(F.filterAdvanced(entries, { text: 'مفيش' }).length, 0);
 });
 
-test('filterEntries: المفضلة بس', () => {
+test('filterAdvanced: المفضلة بس + اللي اتشاف', () => {
   const entries = [
-    { id: '1', url: 'https://x/1', title: 'a', tags: [], fav: true, createdAt: '2026-01-02' },
+    { id: '1', url: 'https://x/1', title: 'a', tags: [], fav: true, watched: true, createdAt: '2026-01-02' },
     { id: '2', url: 'https://x/2', title: 'b', tags: [], fav: false, createdAt: '2026-01-01' }
   ];
-  assert.equal(F.filterEntries(entries, { onlyFav: true }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { onlyFav: true }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { watched: 'yes' }).length, 1);
+  assert.equal(F.filterAdvanced(entries, { watched: 'no' }).length, 1);
 });
 
-test('sortEntries: الأحدث/الأقدم/العنوان', () => {
+test('sortAdvanced: الأحدث/الأقدم/العنوان', () => {
   const entries = [
     { id: '1', url: 'https://x/1', title: 'ب', tags: [], createdAt: '2026-01-02T00:00:00Z' },
     { id: '2', url: 'https://x/2', title: 'أ', tags: [], createdAt: '2026-01-03T00:00:00Z' }
   ];
-  assert.equal(F.sortEntries(entries, 'new')[0].id, '2');
-  assert.equal(F.sortEntries(entries, 'old')[0].id, '1');
-  assert.equal(F.sortEntries(entries, 'title')[0].title, 'أ');
+  assert.equal(F.sortAdvanced(entries, 'new')[0].id, '2');
+  assert.equal(F.sortAdvanced(entries, 'old')[0].id, '1');
+  assert.equal(F.sortAdvanced(entries, 'title')[0].title, 'أ');
 });
 
 test('makeEntry + mergeEntries: منع التكرار بنفس الرابط', () => {
@@ -198,8 +200,8 @@ test('parseBulkLines: حالة كل سطر', () => {
 
 test('البحث بيشمل كل التعليقات', () => {
   const entry = F.migrateEntry({ id: 'a', url: 'https://x/1', title: 't', comments: [{ id: 'c1', text: 'كلام مهم' }, { id: 'c2', text: 'حاجة تانية' }], tags: [], createdAt: '2026-01-01' });
-  assert.equal(F.filterEntries([entry], { query: 'تانيه' }).length, 1);
-  assert.equal(F.filterEntries([entry], { query: 'مهم' }).length, 1);
+  assert.equal(F.filterAdvanced([entry], { text: 'تانيه' }).length, 1);
+  assert.equal(F.filterAdvanced([entry], { text: 'مهم' }).length, 1);
 });
 
 test('ألوان التاجات: ثابتة تلقائيًا وقابلة للتخصيص', () => {
@@ -239,7 +241,7 @@ test('deleteTag + untaggedCount + statsFor', () => {
   const res = F.deleteTag(entries, F.withTagMeta({}, 'أ', { color: '#111' }), 'أ');
   assert.deepEqual(res.entries[0].tags, []);
   assert.equal(res.meta[F.tagKey('أ')], undefined);
-  assert.equal(F.untaggedCount(res.entries), 2);
+  assert.equal(res.entries.filter((e) => !(e.tags || []).length).length, 2);
   const s = F.statsFor(entries, 1);
   assert.equal(s.entries, 2);
   assert.equal(s.tags, 1);
@@ -312,13 +314,12 @@ test('يوتيوب: تطبيع كل أشكال الروابط', () => {
 test('يوتيوب: مصغرة + مشغل + مصدر', () => {
   assert.equal(F.ytThumb('abc'), 'https://i.ytimg.com/vi/abc/maxresdefault.jpg');
   assert.equal(F.ytThumb('abc', 'hqdefault'), 'https://i.ytimg.com/vi/abc/hqdefault.jpg');
-  assert.match(F.ytEmbed('abc'), /^https:\/\/www\.youtube-nocookie\.com\/embed\/abc\?/);
   const entry = { url: 'https://youtu.be/abc123XYZ' };
   assert.match(F.embedUrl(entry), /youtube-nocookie\.com\/embed\/abc123XYZ/);
+  assert.match(F.embedUrl(entry), /enablejsapi=1/);
   assert.equal(F.sourceOf(entry), 'youtube');
-  assert.equal(F.sourceLabel(entry), 'يوتيوب');
   assert.equal(F.sourceOf({ url: 'https://www.facebook.com/reel/123/' }), 'facebook');
-  assert.equal(F.sourceLabel({ url: 'https://www.facebook.com/reel/123/' }), 'ريلز');
+  assert.equal(F.sourceOf({ url: 'https://example.com/x' }), 'other');
   assert.equal(F.isPortrait({ url: 'https://www.youtube.com/shorts/abc123XYZ' }), true);
   assert.equal(F.isPortrait({ url: 'https://www.youtube.com/watch?v=abc123XYZ' }), false);
 });
@@ -366,4 +367,200 @@ test('addComment: بيحفظ اسم صاحب التعليق', () => {
   assert.equal(d.author, '');
   assert.equal(F.removeComment(entry, c.id), true);
   assert.equal(entry.comments.length, 1);
+});
+
+/* ===== v84: البحث داخل المقالات والموارد ===== */
+test('entryHaystack: بيشمل نص المقالة والموارد', () => {
+  const entry = {
+    id: 'a', url: 'https://www.facebook.com/reel/1', title: 'ريل فضاء', tags: [], comments: [],
+    article: { markdown: '## مركبات القمر\nشرح طويل عن الهبوط على سطح القمر' },
+    resources: [{ id: 'r1', kind: 'code', title: 'كود الحساب', code: 'function rocketSpeed() {}' }]
+  };
+  assert.equal(F.filterAdvanced([entry], { text: 'الهبوط' }).length, 1);
+  assert.equal(F.filterAdvanced([entry], { text: 'rocketSpeed' }).length, 1);
+  assert.equal(F.matchSource(entry, 'الهبوط'), 'article');
+  assert.equal(F.matchSource(entry, 'rocketSpeed'), 'resource');
+  assert.equal(F.matchSource(entry, 'فضاء'), '');
+  assert.equal(F.matchSource(entry, 'كلمة مش موجودة'), '');
+});
+
+test('countWords: بيعدي الأكواد والعناوين', () => {
+  assert.equal(F.countWords('## عنوان\n\nكلمة تانية'), 3);
+  assert.equal(F.countWords(''), 0);
+});
+
+/* ===== v84: فصل المقالات عن localStorage ===== */
+test('splitArticles + attachArticles: مفيش ضياع للمقالات وقت الترحيل', () => {
+  const legacy = {
+    entries: [
+      { id: '1', url: 'https://x/1', title: 'a', tags: [], comments: [], article: { markdown: '# عنوان\n' + 'نص طويل بيتكرر. '.repeat(300), updatedAt: 5 } },
+      { id: '2', url: 'https://x/2', title: 'b', tags: [], comments: [] }
+    ],
+    prefs: { theme: 'dark' }
+  };
+  const split = F.splitArticles(legacy);
+  // نصوص المقالات طلعت من الحالة اللي بتتحفظ
+  assert.equal(split.state.entries[0].article.markdown, undefined);
+  assert.equal(split.state.entries[0].article.stored, true);
+  assert.equal(split.state.entries[1].article, undefined);
+  assert.equal(split.articles.length, 1);
+  assert.equal(split.articles[0].id, '1');
+  assert.match(split.articles[0].article.markdown, /^# عنوان\nنص طويل/);
+  // الحجم قل
+  assert.ok(JSON.stringify(split.state).length < JSON.stringify(legacy).length);
+  // وبعد التحميل من IDB رجع زي ما كان
+  F.attachArticles(split.state, split.articles);
+  assert.equal(split.state.entries[0].article.markdown, split.articles[0].article.markdown);
+  assert.match(split.state.entries[0].article.markdown, /^# عنوان/);
+  assert.equal(split.state.prefs.theme, 'dark');
+});
+
+test('attachArticles: بيعلم المقالة اللي سجلها مش موجود', () => {
+  const st = { entries: [{ id: '1', url: 'https://x/1', article: { stored: true } }] };
+  F.attachArticles(st, []);
+  assert.equal(st.entries[0].article.missing, true);
+});
+
+/* ===== v84: النسخة الاحتياطية الشاملة ===== */
+test('buildBackup + readBackup: الفولدرات والأقسام والإعدادات والمقالات بترجع كاملة', () => {
+  const state = {
+    entries: [
+      { id: '1', url: 'https://x/1', title: 'a', tags: ['طبخ'], comments: [], folderId: 'f1', sectionId: 's1', article: { markdown: 'نص المقالة', updatedAt: 9 } }
+    ],
+    tagMeta: { [F.tagKey('طبخ')]: { color: '#123456' } },
+    folders: [{ id: 'f1', name: 'وصفات' }],
+    sections: [{ id: 's1', name: 'سريع' }],
+    prefs: { theme: 'dark', sort: 'old', view: 'list', onlyFav: true },
+    meta: { lastBackupAt: '2026-12-01T00:00:00.000Z' },
+    trash: [{ entry: { id: 'z', url: 'https://x/z' }, deletedAt: '2026-12-02T00:00:00.000Z', index: 0 }]
+  };
+  const backup = F.buildBackup(state, { posters: { 1: 'data:image/png;base64,AA' } });
+  const json = JSON.stringify(backup);
+  assert.ok(!json.includes('نص المقالة') || backup.articles['1'].markdown === 'نص المقالة');
+  const back = F.readBackup(JSON.parse(json));
+  assert.equal(back.ok, true);
+  assert.equal(back.entries.length, 1);
+  assert.equal(back.entries[0].folderId, 'f1');
+  assert.equal(back.folders[0].name, 'وصفات');
+  assert.equal(back.sections[0].name, 'سريع');
+  assert.equal(back.prefs.theme, 'dark');
+  assert.equal(back.prefs.sort, 'old');
+  assert.equal(back.meta.lastBackupAt, '2026-12-01T00:00:00.000Z');
+  assert.equal(back.trash.length, 1);
+  assert.equal(back.articles['1'].markdown, 'نص المقالة');
+  assert.equal(back.posters['1'], 'data:image/png;base64,AA');
+  assert.equal(back.tagMeta[F.tagKey('طبخ')].color, '#123456');
+});
+
+test('readBackup: بيقبل نسخة قديمة (مصفوفة ريلز)', () => {
+  const old = [{ url: 'https://www.facebook.com/reel/1', title: 'x', tags: ['a'], createdAt: '2026-01-01' }];
+  const back = F.readBackup(old);
+  assert.equal(back.ok, true);
+  assert.equal(back.entries.length, 1);
+  assert.equal(back.folders.length, 0);
+  assert.equal(F.readBackup({}).ok, false);
+  assert.equal(F.readBackup(null).ok, false);
+});
+
+test('backupStatus: التذكير بعد ٧ أيام + التأجيل', () => {
+  const now = '2026-12-19T12:00:00.000Z';
+  assert.equal(F.backupStatus({}, now).due, true);
+  assert.equal(F.backupStatus({ lastBackupAt: '2026-12-18T12:00:00.000Z' }, now).due, false);
+  assert.equal(F.backupStatus({ lastBackupAt: '2026-12-01T12:00:00.000Z' }, now).days, 18);
+  assert.equal(F.backupStatus({ lastBackupAt: '2026-12-01T12:00:00.000Z' }, now).due, true);
+  assert.equal(F.backupStatus({ lastBackupAt: '2026-12-01T12:00:00.000Z', backupSnoozeUntil: '2026-12-25T00:00:00.000Z' }, now).due, false);
+});
+
+/* ===== v84: السلة ===== */
+test('السلة: حذف بيروح للسلة والاسترجاع بيرجّعه لمكانه', () => {
+  const state = {
+    entries: [
+      { id: '1', url: 'https://x/1', title: 'a' },
+      { id: '2', url: 'https://x/2', title: 'b' },
+      { id: '3', url: 'https://x/3', title: 'c' }
+    ]
+  };
+  const moved = F.moveToTrash(state, '2', '2026-12-19T00:00:00.000Z');
+  assert.equal(moved.id, '2');
+  assert.deepEqual(state.entries.map((e) => e.id), ['1', '3']);
+  assert.equal(F.trashCount(state), 1);
+  const back = F.restoreFromTrash(state, '2');
+  assert.equal(back.id, '2');
+  assert.deepEqual(state.entries.map((e) => e.id), ['1', '2', '3']);
+  assert.equal(F.trashCount(state), 0);
+  assert.equal(F.restoreFromTrash(state, '2'), null);
+});
+
+test('السلة: التمسح التلقائي بعد ٣٠ يوم', () => {
+  const state = {
+    entries: [],
+    trash: [
+      { entry: { id: 'old' }, deletedAt: '2026-11-01T00:00:00.000Z' },
+      { entry: { id: 'new' }, deletedAt: '2026-12-18T00:00:00.000Z' }
+    ]
+  };
+  const gone = F.purgeTrash(state, 30, '2026-12-19T00:00:00.000Z');
+  assert.equal(gone.length, 1);
+  assert.equal(state.trash.length, 1);
+  assert.equal(state.trash[0].entry.id, 'new');
+});
+
+/* ===== v84: تعديل بالجملة + طابور المشاهدة ===== */
+test('bulkTag + bulkFav: بيشتغلوا على المحدد بس ويرجّعوا عدد اللي اتغير', () => {
+  const entries = [
+    { id: '1', url: 'https://x/1', tags: ['قديم'] },
+    { id: '2', url: 'https://x/2', tags: [] },
+    { id: '3', url: 'https://x/3', tags: [] }
+  ];
+  assert.equal(F.bulkTag(entries, ['1', '2'], 'جديد، طبخ', '2026-12-19T00:00:00.000Z'), 2);
+  assert.deepEqual(entries[0].tags, ['قديم', 'جديد', 'طبخ']);
+  assert.deepEqual(entries[1].tags, ['جديد', 'طبخ']);
+  assert.deepEqual(entries[2].tags, []);
+  // نفس التاج تاني مش بيتكرر
+  assert.equal(F.bulkTag(entries, ['1'], 'جديد'), 0);
+  assert.equal(F.bulkFav(entries, ['2', '3'], true), 2);
+  assert.equal(entries[1].fav, true);
+  assert.equal(F.bulkFav(entries, ['2'], true), 0);
+});
+
+test('طابور المشاهدة: أول واحد لسه ما اتشافش', () => {
+  const entries = [
+    { id: '1', url: 'https://x/1', createdAt: '2026-01-01', watched: true },
+    { id: '2', url: 'https://x/2', createdAt: '2026-01-03' },
+    { id: '3', url: 'https://x/3', createdAt: '2026-01-02' }
+  ];
+  assert.equal(F.watchStats(entries).watched, 1);
+  assert.equal(F.watchStats(entries).left, 2);
+  assert.equal(F.nextUnwatched(entries).id, '2');
+  assert.equal(F.nextUnwatched([{ id: '9', url: 'https://x/9', watched: true }]), null);
+});
+
+/* ===== v84: تاجات مقترحة + تصدير مجموعة ===== */
+test('suggestTags: بيقترح من العنوان وبيفضّل تاجات الأرشيف', () => {
+  const known = ['فضاء', 'تكنولوجيا'];
+  const tags = F.suggestTags({ title: 'شرح مركبات القمر التابعة لناسا — فضاء وتكنولوجيا', tags: [] }, { known: known, max: 4 });
+  assert.ok(tags.includes('فضاء'));
+  assert.ok(tags.length <= 4);
+  assert.equal(F.suggestTags({ title: 'شرح مركبات القمر', tags: ['القمر'] }).includes('القمر'), false);
+  assert.deepEqual(F.suggestTags({ title: '', tags: [] }), []);
+});
+
+test('selectionBundle: ملف واحد بالمقالات والموارد والغلاف', () => {
+  const state = {
+    entries: [
+      { id: '1', url: 'https://x/1', title: 'a', tags: ['t'], comments: [], resources: [{ id: 'r1', url: 'https://r/1' }], folderId: 'f1', article: { markdown: 'م', updatedAt: 1 } },
+      { id: '2', url: 'https://x/2', title: 'b', tags: [] }
+    ],
+    folders: [{ id: 'f1', name: 'f' }],
+    tagMeta: {}
+  };
+  const bundle = F.selectionBundle(state, ['1'], { posters: { 1: 'data:image/png;base64,AA', 2: 'x' } });
+  assert.equal(bundle.count, 1);
+  assert.equal(bundle.entries.length, 1);
+  assert.equal(bundle.entries[0].resources.length, 1);
+  assert.equal(bundle.articles['1'].markdown, 'م');
+  assert.equal(bundle.posters['2'], undefined);
+  assert.equal(bundle.folders.length, 1);
+  // وبينفع يتستورد زي أي نسخة
+  assert.equal(F.readBackup(bundle).ok, true);
 });

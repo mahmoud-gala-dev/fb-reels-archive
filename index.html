@@ -18,9 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=83">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=83">
-<link rel="stylesheet" href="styles.css?v=83">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=84">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=84">
+<link rel="stylesheet" href="styles.css?v=84">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -141,6 +141,9 @@
       <div class="rail-grip" aria-hidden="true"><span></span></div>
       <div class="rail-head">
         <span class="rail-title">المكتبة</span>
+        <button type="button" id="railSettings" class="icon-btn tiny rail-settings" aria-label="الإعدادات والنسخ" title="الإعدادات والنسخ">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg>
+        </button>
         <button type="button" id="railClose" class="icon-btn tiny rail-close" aria-label="اقفل القائمة">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
@@ -261,6 +264,15 @@
         <p class="search-hint">أوامر البحث: <code>tag:طبخ</code> · <code>is:fav</code> · <code>has:cover</code> · <code>after:2026-12-01</code> · <code>before:2026-12-31</code> · <code>sort:comments</code></p>
         <p class="filter-note" id="filterNote" hidden></p>
 
+        <div class="backup-bar" id="backupBar" hidden>
+          <span class="backup-ico" aria-hidden="true">⤓</span>
+          <p class="backup-text" id="backupBarText"></p>
+          <div class="backup-acts">
+            <button type="button" class="btn primary small" id="backupNow">نزّل نسخة احتياطية</button>
+            <button type="button" class="btn ghost small" id="backupLater">بعد أسبوع</button>
+          </div>
+        </div>
+
         <section id="list" class="grid" aria-label="الريلز المحفوظة"></section>
 
         <nav class="pager" id="pager" aria-label="صفحات الأرشيف" hidden>
@@ -275,6 +287,24 @@
           <h2 id="emptyTitle">مفيش ريلز لسه</h2>
           <p id="emptyText">الصق أول رابط ريل فوق وابدأ تبني أرشيفك.</p>
           <button type="button" class="btn ghost" id="emptyDemo">جرّب بأمثلة</button>
+        </div>
+      </section>
+
+      <!-- ===== سلة المحذوفات ===== -->
+      <section id="view-trash" class="view" hidden>
+        <div class="trash-wrap">
+          <header class="trash-head">
+            <div>
+              <p class="eyebrow">السلة</p>
+              <h1>سلة المحذوفات</h1>
+              <p class="muted small" id="trashNote"></p>
+            </div>
+            <div class="trash-head-acts">
+              <button type="button" class="btn ghost small danger" id="trashEmpty">تفريغ السلة</button>
+              <button type="button" class="btn ghost small" id="trashBack">رجوع للأرشيف</button>
+            </div>
+          </header>
+          <ul id="trashList" class="trash-list"></ul>
         </div>
       </section>
 
@@ -457,6 +487,7 @@
             </button>
             <span class="watch-crumb" id="watchCrumb"></span>
             <div class="watch-actions">
+              <button type="button" id="watchWatched" class="btn ghost small" aria-pressed="false">شوفته ✓</button>
               <button type="button" id="watchFav" class="btn ghost small">مفضلة</button>
               <button type="button" id="watchEdit" class="btn ghost small">تعديل</button>
               <button type="button" id="watchDelete" class="btn ghost small danger">حذف</button>
@@ -801,6 +832,9 @@
   <span class="sel-count" id="selCount">0</span>
   <button type="button" class="btn ghost small" id="selFolder">ضيف لفولدر</button>
   <button type="button" class="btn ghost small" id="selSection">ضيف لقسم</button>
+  <button type="button" class="btn ghost small" id="selTag">ضيف تاج</button>
+  <button type="button" class="btn ghost small" id="selFav">★ مفضلة</button>
+  <button type="button" class="btn ghost small" id="selExport">صدّر المحدد</button>
   <button type="button" class="btn ghost small danger" id="selDelete">حذف</button>
   <button type="button" class="btn ghost small" id="selClear">إلغاء التحديد</button>
 </div>
@@ -812,12 +846,70 @@
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
 </button>
 
-<script src="vendor/sweetalert2.all.min.js?v=83"></script>
-<script src="core.js?v=83"></script>
-<script src="vendor/flatpickr.min.js?v=83"></script>
-<script src="vendor/flatpickr.ar.js?v=83"></script>
-<script src="vendor/tom-select.min.js?v=83"></script>
-<script src="i18n.js?v=83"></script>
-<script src="app.js?v=83"></script>
+<!-- ===== الإعدادات والنسخ ===== -->
+<div id="settingsModal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <header class="modal-head">
+      <h2 id="setTitle">الإعدادات والنسخ</h2>
+      <button type="button" id="settingsClose" class="icon-btn tiny" aria-label="اقفل">✕</button>
+    </header>
+    <div class="modal-body">
+      <section class="set-sec">
+        <h3>النسخة الاحتياطية</h3>
+        <p class="muted small" id="setBackupInfo"></p>
+        <div class="set-row">
+          <button type="button" class="btn primary small" id="setBackupNow">نزّل نسخة كاملة</button>
+          <button type="button" class="btn ghost small" id="setRestore">استورد نسخة</button>
+        </div>
+      </section>
+      <section class="set-sec">
+        <h3>نسخة سحابية (اختياري)</h3>
+        <p class="muted small">بترفع نسخة على GitHub Gist خاصة بحسابك. محتاج توكن GitHub بصلاحية <code>gist</code> بس — الصقه هنا، بيتخزن على جهازك لوحده ومش بيطلع في النسخة الاحتياطية.</p>
+        <input id="setGistToken" type="password" placeholder="ghp_…" autocomplete="off" spellcheck="false">
+        <div class="set-row">
+          <button type="button" class="btn ghost small" id="setGistUp">ارفع للسحابة</button>
+          <button type="button" class="btn ghost small" id="setGistDown">نزّل من السحابة</button>
+          <button type="button" class="btn ghost small danger" id="setGistForget">امسح التوكن</button>
+        </div>
+        <p class="set-hint" id="setGistStatus"></p>
+      </section>
+      <section class="set-sec">
+        <h3>جلب بيانات الريل</h3>
+        <p class="muted small">لو مصدر فشل، التاني بيشتغل لوحده. اقفل اللي مش عايزه.</p>
+        <label class="check"><input type="checkbox" id="setProvJina"> jina.ai (أساسي)</label>
+        <label class="check"><input type="checkbox" id="setProvMicrolink"> Microlink</label>
+        <label class="check"><input type="checkbox" id="setProvNoembed"> noembed (عنوان وكاتب)</label>
+      </section>
+      <section class="set-sec">
+        <h3>تاجات مقترحة</h3>
+        <label class="check"><input type="checkbox" id="setAiLocal"> اقترح تاجات من العنوان والمقالة (محلي، من غير إنترنت)</label>
+        <input id="setAiKey" type="password" placeholder="مفتاح Gemini (اختياري) لاقتراح أذكى" autocomplete="off" spellcheck="false">
+        <p class="set-hint" id="setAiStatus"></p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ===== قارئ أوفلاين ===== -->
+<div id="readerModal" class="modal" hidden>
+  <div class="modal-card reader-card" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+    <header class="modal-head">
+      <h2 id="readerTitle">قراءة</h2>
+      <button type="button" id="readerClose" class="icon-btn tiny" aria-label="اقفل">✕</button>
+    </header>
+    <div class="modal-body">
+      <p class="set-hint" id="readerMeta"></p>
+      <div class="reader-text" id="readerText"></div>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/sweetalert2.all.min.js?v=84"></script>
+<script src="core.js?v=84"></script>
+<script src="vendor/flatpickr.min.js?v=84"></script>
+<script src="vendor/flatpickr.ar.js?v=84"></script>
+<script src="vendor/tom-select.min.js?v=84"></script>
+<script src="i18n.js?v=84"></script>
+<script src="app.js?v=84"></script>
 </body>
 </html>
