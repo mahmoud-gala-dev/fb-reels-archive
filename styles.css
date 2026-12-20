@@ -2719,6 +2719,8 @@ html.fra-gate #bottomNav,
 html.fra-gate #fab,
 html.fra-gate .modal,
 html.fra-gate .toasts,
+html.fra-gate #updateBar,
+html.fra-gate .swal2-container,
 html.fra-gate #main > .view:not(#view-signin) { display: none !important; }
 html.fra-gate .os-body { display: block; }
 html.fra-gate #main {

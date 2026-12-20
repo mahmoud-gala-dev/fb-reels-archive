@@ -6177,6 +6177,7 @@
 
   function showUpdate(worker) {
     pendingWorker = worker || null;
+    if (gateMode) return; // على البوابة مفيش أي حاجة غير صفحة الدخول
     if (els.updateBar) els.updateBar.hidden = false;
   }
 
@@ -7036,6 +7037,7 @@
     exitGate();
     if (!appBooted) await bootApp();
     else { renderCloudSettings(); refreshCurrentView(); }
+    if (pendingWorker) showUpdate(pendingWorker);
     routeNow();
   }
 
