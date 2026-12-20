@@ -2575,3 +2575,36 @@ body.is-focus main { padding-top: 12px; }
 }
 .sp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--card-2) 55%, transparent); }
 .warn-note { border-inline-start: 3px solid var(--warn); padding-inline-start: 10px; margin: 8px 0; color: var(--text); }
+
+
+/* ===== v105: كل الشاشات بعرض الصفحة الكامل — مفيش عمود ضيق في النص ===== */
+.art-wrap, .trash-wrap, .review-wrap, .add-page, .search-page, .topics-page { max-width: none; margin-inline: 0; }
+
+/* المشاهدة: المسرح 9:16 بياخد أطول ارتفاع متاح، والزوج (مسرح + جانب) بيتوسّط
+   في عرض الصفحة كله — فمفيش شريط فاضي على جنب واحد بس، والميديا مش بتتمدّد. */
+@media (min-width: 1081px) {
+  .watch-grid {
+    grid-template-columns: auto minmax(320px, 400px);
+    justify-content: center;
+    align-items: start;
+    gap: 22px;
+  }
+  .watch-stage {
+    height: clamp(380px, calc(100dvh - 190px), 880px);
+    width: auto;
+    aspect-ratio: 9 / 16;
+    max-height: none;
+    justify-self: end;
+  }
+  .watch-stage[data-shape="landscape"] {
+    height: auto;
+    width: min(100%, 1100px);
+    aspect-ratio: 16 / 9;
+    justify-self: stretch;
+  }
+  .watch-side { align-self: stretch; }
+}
+@media (max-width: 1080px) {
+  .watch-stage { width: 100%; }
+  .watch-stage[data-shape="portrait"] { max-height: 74dvh; }
+}
