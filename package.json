@@ -1,7 +1,7 @@
 {
   "name": "fb-reels-archive",
   "private": true,
-  "version": "106.0.0",
+  "version": "107.0.0",
   "description": "أرشيف ريلز فيسبوك — أداة ساكنة (ملفات ثابتة، من غير سيرفر)",
   "scripts": {
     "test": "node --test tests/*.test.js",

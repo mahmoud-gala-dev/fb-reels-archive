@@ -2584,16 +2584,18 @@ body.is-focus main { padding-top: 12px; }
    بحواف سودا (زي أي مشغل محترم) بدل ما تتمدد أو تتقص. مفيش شريط فاضي على جنب. */
 @media (min-width: 1081px) {
   .watch-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    grid-template-columns: auto minmax(320px, 1fr);
     align-items: start;
     gap: 22px;
   }
   .watch-stage {
-    width: 100%;
+    width: auto;
     height: clamp(420px, calc(100dvh - 170px), 900px);
-    aspect-ratio: auto;
+    aspect-ratio: 9 / 16;
     max-height: none;
+    justify-self: end;
   }
+  .watch-stage[data-shape="landscape"] { width: min(100%, 1100px); height: auto; aspect-ratio: 16 / 9; justify-self: stretch; }
   .watch-stage .stage-poster,
   .watch-stage .stage-ph,
   .watch-stage .stage-frame {
