@@ -3908,22 +3908,16 @@
     refreshCurrentView();
     updateTrashBadge();
     await rebuildIndex(true);
-    // نرفع النسخة المدمجة
-    try {
+    // نرفع النسخة المدمجة (مشفّرة إجباريًا)
+    {
       const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
-      let content = JSON.stringify(payload);
-      const pass = els.setGistPass ? els.setGistPass.value : '';
-      if (pass) content = JSON.stringify(await F.encryptJson(content, pass));
-      const res = await fetchWithTimeout('https://api.github.com/gists/' + pendingSync.gistId, {
-        method: 'PATCH',
-        headers: ghHeaders(token),
-        body: JSON.stringify({ description: 'أرشيف ريلز — مزامنة ' + todayStamp(), files: { 'fra-backup.json': { content: content } } })
-      }, 30000);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      setHint(els.setSyncOut, L('اتزامن ✓ · نسخة محلية قبلها: ' + (snap ? 'أيوه' : 'لأ'), 'Synced ✓'), 'good');
-      toast(L('المزامنة خلصت: اتضاف ' + merged2.stats.addedLocal + ' واتحدّث ' + merged2.stats.updatedLocal + '.', 'Sync done: ' + merged2.stats.addedLocal + ' added, ' + merged2.stats.updatedLocal + ' updated.'), 'ok', 5000);
-    } catch (e) {
-      setHint(els.setSyncOut, L('اتطبّق محليًا بس الرفع فشل: ', 'Applied locally, upload failed: ') + ((e && e.message) || e), 'bad');
+      const up = await uploadBackup(payload, { gistId: pendingSync.gistId, description: 'أرشيف ريلز — مزامنة ' + todayStamp() });
+      if (up.ok) {
+        setHint(els.setSyncOut, L('اتزامن ✓ (مشفّر) · نسخة محلية قبلها: ' + (snap ? 'أيوه' : 'لأ'), 'Synced ✓ (encrypted)'), 'good');
+        toast(L('المزامنة خلصت: اتضاف ' + merged2.stats.addedLocal + ' واتحدّث ' + merged2.stats.updatedLocal + '.', 'Sync done: ' + merged2.stats.addedLocal + ' added, ' + merged2.stats.updatedLocal + ' updated.'), 'ok', 5000);
+      } else {
+        setHint(els.setSyncOut, L('اتطبّق محليًا بس الرفع اتوقف: ', 'Applied locally but the upload was stopped: ') + syncFailMessage(up.reason), 'bad');
+      }
     }
     pendingSync = null;
     return merged2.changed;
@@ -4626,40 +4620,127 @@
     return typed || cloudCfg().token || '';
   }
 
-  async function cloudUpload() {
-    const token = cloudToken();
-    if (!token) { setHint(els.setGistStatus, L('الصق توكن GitHub بصلاحية gist الأول.', 'Paste a GitHub token with the gist scope first.'), 'bad'); return; }
-    setHint(els.setGistStatus, L('برفع…', 'Uploading…'));
-    const cfg = cloudCfg();
+  /* ===== v102: رفع مشفّر إجباري — مسار واحد للرفع ===== */
+  function syncPassTyped() {
+    return els.setGistPass ? String(els.setGistPass.value || '').trim() : '';
+  }
+
+  /** يجيب النسخة البعيدة ويقول مشفرة ولا لأ (من غير ما يفكها) */
+  async function peekRemote(token, gistId) {
+    if (!token || !gistId) return null;
     try {
-      const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
-      const pass = els.setGistPass ? els.setGistPass.value : '';
-      let content = JSON.stringify(payload);
-      if (pass) {
-        const envelope = await F.encryptJson(content, pass);
-        content = JSON.stringify(envelope);
-      }
-      const body = JSON.stringify({
-        description: 'أرشيف ريلز — ' + todayStamp(),
-        public: false,
-        files: { 'fra-backup.json': { content: content } }
-      });
-      const res = cfg.gistId
-        ? await fetchWithTimeout('https://api.github.com/gists/' + cfg.gistId, { method: 'PATCH', headers: ghHeaders(token), body: body }, 30000)
-        : await fetchWithTimeout('https://api.github.com/gists', { method: 'POST', headers: ghHeaders(token), body: body }, 30000);
-      if (!res.ok) throw new Error('HTTP ' + res.status + (res.status === 401 ? ' — التوكن مش صح' : res.status === 403 ? ' — التوكن مش معاه صلاحية gist' : ''));
+      const res = await fetchWithTimeout('https://api.github.com/gists/' + gistId, { headers: ghHeaders(token) }, 20000);
+      if (!res.ok) return null;
       const j = await res.json();
-      setCloudCfg({ token: token, gistId: j.id, lastUploadAt: new Date().toISOString() });
-      state.meta = state.meta || {};
-      state.meta.lastBackupAt = new Date().toISOString();
-      state.meta.lastBackupCount = state.entries.length;
-      save();
-      updateBackupBar();
-      setHint(els.setGistStatus, L('اترفعت للسحابة ✓ · ' + Math.round(content.length / 1024) + ' ك.ب · ' + (j.html_url || ''), 'Uploaded ✓ · ' + Math.round(content.length / 1024) + ' KB'), 'good');
-      toast(L('النسخة اترفعت على السحابة.', 'Cloud copy uploaded.'), 'ok', 4500);
+      const file = j && j.files && j.files['fra-backup.json'];
+      if (!file) return { exists: false, encrypted: false, json: null };
+      let content = file.content;
+      if (file.truncated && file.raw_url) {
+        content = await (await fetchWithTimeout(file.raw_url, { headers: ghHeaders(token) }, 20000)).text();
+      }
+      let json = null;
+      try { json = JSON.parse(content); } catch (e) { json = null; }
+      return { exists: true, encrypted: F.isEncryptedEnvelope(json), json: json };
     } catch (e) {
-      setHint(els.setGistStatus, L('الرفع فشل: ', 'Upload failed: ') + ((e && e.message) || e), 'bad');
+      return null;
     }
+  }
+
+  /** المفتاح المشتق متخزن على الجهاز، وكلمة السر بتتحقق ببصمة — الاتنين مش بيدخلوا النسخة */
+  async function ensureSyncKey(remoteSalt) {
+    const cfg = cloudCfg();
+    const salt = remoteSalt || cfg.keySalt || '';
+    if (cfg.keyB64 && (!salt || !cfg.keySalt || cfg.keySalt === salt)) return { ok: true, keyB64: cfg.keyB64, salt: cfg.keySalt || '', from: 'cache' };
+    const typed = syncPassTyped();
+    if (!typed) return { ok: false, reason: 'need-pass' };
+    if (!F.hasCrypto()) return { ok: false, reason: 'no-crypto' };
+    try {
+      const derived = await F.deriveRawKeyB64(typed, salt);
+      const ver = await F.passVerifierB64(typed, cfg.verSalt || '');
+      setCloudCfg(Object.assign({}, cfg, {
+        keyB64: derived.keyB64,
+        keySalt: derived.salt,
+        verifier: ver.verifier,
+        verSalt: ver.salt
+      }));
+      return { ok: true, keyB64: derived.keyB64, salt: derived.salt, from: 'typed' };
+    } catch (e) {
+      return { ok: false, reason: (e && e.message) === 'no-crypto' ? 'no-crypto' : 'derive-failed' };
+    }
+  }
+
+  function syncFailMessage(reason) {
+    switch (reason) {
+      case 'no-token': return L('محتاج توكن GitHub بصلاحية gist الأول.', 'Needs a GitHub token with the gist scope first.');
+      case 'no-crypto': return L('المتصفح ده مش بيوفّر تشفير (WebCrypto) — الرفع مقفول عشان مايطلعش مكشوف. جرّب كروم أو فايرفوكس.', 'This browser has no WebCrypto — uploading is blocked so nothing goes out in the clear. Try Chrome or Firefox.');
+      case 'need-pass': return L('الرفع مشفّر إجباري — اكتب كلمة سر المزامنة الأول.', 'Uploads must be encrypted — type the sync password first.');
+      case 'derive-failed': return L('مقدرتش أشتق المفتاح من كلمة السر.', 'Could not derive the key from the password.');
+      case 'remote-encrypted': return L('النسخة على السحابة مشفرة، والتشفير مش متاح هنا — مش هكتب فوقها بنسخة مكشوفة.', 'The cloud copy is encrypted and encryption is unavailable here — refusing to overwrite it with a plaintext copy.');
+      case 'http-401': return L('التوكن مش صح (401).', 'The token is not valid (401).');
+      case 'http-403': return L('التوكن مش معاه صلاحية gist (403).', 'The token lacks the gist scope (403).');
+      default: return L('الرفع فشل.', 'Upload failed.');
+    }
+  }
+
+  /** المسار الوحيد للرفع: لازم تشفير، ومفيش تراجع صامت */
+  async function uploadBackup(payload, opts) {
+    const o = opts || {};
+    const token = cloudToken();
+    if (!token) return { ok: false, reason: 'no-token' };
+    const cfg = cloudCfg();
+    if (!F.hasCrypto()) {
+      const remote = await peekRemote(token, cfg.gistId);
+      return { ok: false, reason: remote && remote.encrypted ? 'remote-encrypted' : 'no-crypto' };
+    }
+    const remote = await peekRemote(token, cfg.gistId);
+    const remoteSalt = remote && remote.json && remote.json.v === 2 ? String(remote.json.salt || '') : '';
+    const key = await ensureSyncKey(remoteSalt);
+    if (!key.ok) {
+      if (remote && remote.encrypted) return { ok: false, reason: 'remote-encrypted' };
+      return { ok: false, reason: key.reason };
+    }
+    let content = '';
+    try {
+      content = JSON.stringify(await F.encryptWithKeyB64(JSON.stringify(payload), key.keyB64, key.salt || ''));
+    } catch (e) {
+      return { ok: false, reason: 'encrypt-failed' };
+    }
+    const body = JSON.stringify({
+      description: (o.description || 'أرشيف ريلز — ' + todayStamp()) + ' · مشفّر',
+      public: false,
+      files: { 'fra-backup.json': { content: content } }
+    });
+    try {
+      const res = o.gistId
+        ? await fetchWithTimeout('https://api.github.com/gists/' + o.gistId, { method: 'PATCH', headers: ghHeaders(token), body: body }, 30000)
+        : await fetchWithTimeout('https://api.github.com/gists', { method: 'POST', headers: ghHeaders(token), body: body }, 30000);
+      if (!res.ok) return { ok: false, reason: res.status === 401 ? 'http-401' : res.status === 403 ? 'http-403' : 'http-' + res.status };
+      const j = await res.json();
+      const next = Object.assign({}, cloudCfg(), { token: token, gistId: j.id, encrypted: true, lastUploadAt: new Date().toISOString() });
+      setCloudCfg(next);
+      return { ok: true, gistId: j.id, url: j.html_url || '', bytes: content.length };
+    } catch (e) {
+      return { ok: false, reason: 'network' };
+    }
+  }
+
+  async function cloudUpload() {
+    setHint(els.setGistStatus, L('برفع (مشفّر)…', 'Uploading (encrypted)…'));
+    const cfg = cloudCfg();
+    const payload = F.buildBackup(state, { posters: {}, articles: await collectArticles() });
+    const res = await uploadBackup(payload, { gistId: cfg.gistId });
+    if (!res.ok) {
+      setHint(els.setGistStatus, syncFailMessage(res.reason), 'bad');
+      return res;
+    }
+    state.meta = state.meta || {};
+    state.meta.lastBackupAt = new Date().toISOString();
+    state.meta.lastBackupCount = state.entries.length;
+    save();
+    updateBackupBar();
+    setHint(els.setGistStatus, L('اترفعت مشفرة ✓ · ' + Math.round(res.bytes / 1024) + ' ك.ب · ' + (res.url || ''), 'Uploaded encrypted ✓ · ' + Math.round(res.bytes / 1024) + ' KB'), 'good');
+    toast(L('النسخة اترفعت على السحابة — مشفرة.', 'Cloud copy uploaded — encrypted.'), 'ok', 4500);
+    return res;
   }
 
   async function cloudDownload() {
@@ -4686,11 +4767,31 @@
       if (file.truncated && file.raw_url) {
         content = await (await fetchWithTimeout(file.raw_url, { headers: ghHeaders(token) }, 30000)).text();
       }
-      let rawJson = JSON.parse(content);
-      if (rawJson && rawJson.encrypted) {
-        const pass = els.setGistPass ? els.setGistPass.value : '';
-        if (!pass) throw new Error(L('النسخة دي مشفرة — اكتب كلمة السر الأول.', 'This backup is encrypted — type the passphrase first.'));
-        rawJson = JSON.parse(await F.decryptJson(rawJson, pass));
+      let rawJson = null;
+      try { rawJson = JSON.parse(content); }
+      catch (e) { throw new Error(L('الملف على السحابة مش JSON صالح — ممكن يكون اتلف.', 'The cloud file is not valid JSON — it may be corrupted.')); }
+      if (F.isEncryptedEnvelope(rawJson)) {
+        const cfgNow = cloudCfg();
+        if (rawJson.v === 2) {
+          let keyB64 = cfgNow.keyB64 && cfgNow.keySalt === String(rawJson.salt || '') ? cfgNow.keyB64 : '';
+          if (!keyB64) {
+            const typed = syncPassTyped();
+            if (!typed) throw new Error(L('النسخة مشفرة — اكتب كلمة سر المزامنة الأول.', 'This backup is encrypted — type the sync password first.'));
+            const derived = await F.deriveRawKeyB64(typed, String(rawJson.salt || ''));
+            keyB64 = derived.keyB64;
+            setCloudCfg(Object.assign({}, cfgNow, { keyB64: keyB64, keySalt: derived.salt }));
+          }
+          try { rawJson = JSON.parse(await F.decryptWithKeyB64(rawJson, keyB64)); }
+          catch (e) {
+            const m = (e && e.message) || '';
+            throw new Error(m === 'wrong-key' ? L('كلمة السر غلط.', 'Wrong password.') : m === 'bad-envelope' ? L('الملف المشفر تلف.', 'The encrypted file is corrupted.') : L('فك التشفير فشل.', 'Decryption failed.'));
+          }
+        } else {
+          const typed = syncPassTyped();
+          if (!typed) throw new Error(L('النسخة مشفرة — اكتب كلمة السر الأول.', 'This backup is encrypted — type the passphrase first.'));
+          try { rawJson = JSON.parse(await F.decryptJson(rawJson, typed)); }
+          catch (e) { throw new Error(L('كلمة السر غلط.', 'Wrong password.')); }
+        }
       }
       const parsed = F.readBackup(rawJson);
       if (!parsed.ok) throw new Error(L('الملف مش نسخة صالحة.', 'Not a valid backup.'));
@@ -4764,7 +4865,9 @@
     const cfg = cloudCfg();
     if (els.setGistToken) els.setGistToken.value = cfg.token || '';
     if (els.setGistPass) els.setGistPass.value = '';
-    setHint(els.setGistStatus, cfg.lastUploadAt ? L('آخر رفع: ' + F.formatDate(cfg.lastUploadAt), 'Last upload: ' + F.formatDate(cfg.lastUploadAt)) : L('لسه مرفعتش نسخة.', 'No cloud copy yet.'), '');
+    const encState = cfg.encrypted ? L('مشفّرة ✓', 'encrypted ✓') : L('لسه مرفعتش مشفّرة', 'not uploaded encrypted yet');
+    const keyState = cfg.keyB64 ? L('مفتاح الجهاز متخزن', 'device key saved') : L('هتحتاج تكتب كلمة السر مرة واحدة على الجهاز ده', 'you will type the password once on this device');
+    setHint(els.setGistStatus, (cfg.lastUploadAt ? L('آخر رفع: ' + F.formatDate(cfg.lastUploadAt), 'Last upload: ' + F.formatDate(cfg.lastUploadAt)) : L('لسه مرفعتش نسخة.', 'No cloud copy yet.')) + ' · ' + encState + ' · ' + keyState, cfg.encrypted ? 'good' : '');
     const p = (state.prefs && state.prefs.meta) || {};
     if (els.setProvJina) els.setProvJina.checked = p.jina !== false;
     if (els.setProvMicrolink) els.setProvMicrolink.checked = p.microlink !== false;
@@ -7115,6 +7218,14 @@
     setSwReg: (reg) => { swReg = reg; },
     appVersion: appVersion,
     cloud: { cfg: cloudCfg, set: setCloudCfg },
+    uploadBackup: uploadBackup,
+    peekRemote: peekRemote,
+    ensureSyncKey: ensureSyncKey,
+    syncFailMessage: syncFailMessage,
+    cloudUpload: cloudUpload,
+    cloudDownload: cloudDownload,
+    syncApply: syncApply,
+    syncPreview: syncPreview,
     PWA: PWA,
     els: els,
     F: F

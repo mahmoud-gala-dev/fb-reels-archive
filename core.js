@@ -1943,6 +1943,62 @@
     return Buffer.from(new Uint8Array(plain)).toString('utf8');
   }
 
+  /* ===== v102: مفتاح مزامنة ثابت (بنخزّن المفتاح المشتق مش كلمة السر) ===== */
+  function hasCrypto() {
+    return !!cryptoApi();
+  }
+
+  /** يشتق مفتاح AES من كلمة سر + ملح ثابت، ويرجّع المفتاح الخام base64 */
+  async function deriveRawKeyB64(passphrase, saltB64) {
+    const c = cryptoApi();
+    if (!c) throw new Error('no-crypto');
+    if (!String(passphrase || '').length) throw new Error('no-pass');
+    const salt = saltB64 ? unb64(saltB64) : c.getRandomValues(new Uint8Array(16));
+    const base = await c.subtle.importKey('raw', utf8(String(passphrase)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await c.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: CRYPTO_ITER, hash: 'SHA-256' }, base, 256);
+    return { keyB64: b64(new Uint8Array(bits)), salt: b64(salt) };
+  }
+
+  /** بصمة كلمة السر للتحقق بس (مختلفة عن مفتاح التشفير، ومش بتدخل أي حمولة) */
+  async function passVerifierB64(passphrase, saltB64) {
+    const c = cryptoApi();
+    if (!c) throw new Error('no-crypto');
+    if (!String(passphrase || '').length) throw new Error('no-pass');
+    const salt = saltB64 ? unb64(saltB64) : c.getRandomValues(new Uint8Array(16));
+    const base = await c.subtle.importKey('raw', utf8('verify:' + String(passphrase)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await c.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: CRYPTO_ITER, hash: 'SHA-256' }, base, 256);
+    return { verifier: b64(new Uint8Array(bits)), salt: b64(salt) };
+  }
+
+  async function encryptWithKeyB64(text, keyB64, saltB64) {
+    const c = cryptoApi();
+    if (!c) throw new Error('no-crypto');
+    if (!keyB64) throw new Error('no-key');
+    const iv = c.getRandomValues(new Uint8Array(12));
+    const key = await c.subtle.importKey('raw', unb64(keyB64), { name: 'AES-GCM' }, false, ['encrypt']);
+    const data = await c.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, utf8(String(text)));
+    return { app: 'fb-reels-archive', encrypted: true, v: 2, alg: 'AES-GCM', iter: CRYPTO_ITER, salt: saltB64 || '', iv: b64(iv), data: b64(data) };
+  }
+
+  async function decryptWithKeyB64(envelope, keyB64) {
+    const c = cryptoApi();
+    if (!c) throw new Error('no-crypto');
+    if (!envelope || envelope.encrypted !== true || !envelope.data) throw new Error('bad-envelope');
+    if (!keyB64) throw new Error('no-key');
+    const key = await c.subtle.importKey('raw', unb64(keyB64), { name: 'AES-GCM' }, false, ['decrypt']);
+    let plain;
+    try {
+      plain = await c.subtle.decrypt({ name: 'AES-GCM', iv: unb64(envelope.iv) }, key, unb64(envelope.data));
+    } catch (e) {
+      throw new Error('wrong-key');
+    }
+    return typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(plain) : Buffer.from(new Uint8Array(plain)).toString('utf8');
+  }
+
+  function isEncryptedEnvelope(obj) {
+    return !!(obj && typeof obj === 'object' && obj.encrypted === true && typeof obj.data === 'string');
+  }
+
   /* ===== v86: نسخ محلية دوّارة ===== */
   const AUTO_SNAPSHOT_KEEP = 5;
   const AUTO_SNAPSHOT_HOURS = 24;
@@ -2382,6 +2438,12 @@
     reviewQueue,
     weekDigest,
     encryptJson,
-    decryptJson
+    decryptJson,
+    hasCrypto,
+    deriveRawKeyB64,
+    passVerifierB64,
+    encryptWithKeyB64,
+    decryptWithKeyB64,
+    isEncryptedEnvelope
   };
 });

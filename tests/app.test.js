@@ -754,3 +754,144 @@ test('بلوك البحث: أوامر سريعة بتتكتب في خانة ال
   const ids = Array.from(doc.querySelectorAll('#searchResults .vcard')).map((c) => c.dataset.id);
   assert.equal(JSON.stringify(ids), JSON.stringify(['s1']));
 });
+
+/* ===== v102: الرفع المشفّر الإجباري ومنع التراجع الصامت ===== */
+function fakeFetch(handler) {
+  const calls = [];
+  return {
+    calls,
+    fn: async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      return handler(String(url), opts || {}, calls.length);
+    }
+  };
+}
+
+test('الرفع: من غير توكن بيرفض ويقول السبب', async () => {
+  const { app } = await bootApp();
+  const res = await app.uploadBackup({ entries: [] }, {});
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'no-token');
+});
+
+test('الرفع: توكن موجود ومفيش كلمة سر = مفيش رفع أصلاً', async () => {
+  const { app, window: w } = await bootApp();
+  const ff = fakeFetch(() => ({ ok: true, json: async () => ({ id: 'g1', files: {} }) }));
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test' });
+  const res = await app.uploadBackup({ entries: [] }, {});
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'need-pass');
+  assert.equal(ff.calls.filter((c) => (c.opts.method || 'GET') !== 'GET').length, 0, 'مفيش أي كتابة اتبعتت');
+});
+
+test('الرفع: بكلمة سر بيطلع مشفّر ومفيش نص مكشوف في الجسم', async () => {
+  const { app, window: w, doc } = await bootApp({
+    storage: { entries: [entry({ id: 'x1', url: 'https://www.facebook.com/reel/987654', title: 'عنوان سري' })], prefs: {} }
+  });
+  app.settings.open();
+  doc.getElementById('setGistPass').value = 'كلمة-سر-قوية';
+  const ff = fakeFetch((url, opts) => {
+    if ((opts.method || 'GET') === 'GET') return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, json: async () => ({ id: 'g-new', html_url: 'https://gist.github.com/x' }) };
+  });
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test' });
+  const payload = app.buildBackup();
+  const res = await app.uploadBackup(payload, {});
+  assert.equal(res.ok, true);
+  const write = ff.calls.find((c) => c.opts.method === 'POST');
+  assert.ok(write, 'فيه POST');
+  const sent = JSON.parse(write.opts.body).files['fra-backup.json'].content;
+  const env = JSON.parse(sent);
+  assert.equal(env.encrypted, true);
+  assert.equal(env.v, 2);
+  assert.ok(env.data && env.data.length > 20);
+  assert.equal(sent.indexOf('987654'), -1, 'الرابط مش مكشوف');
+  assert.equal(sent.indexOf('عنوان سري'), -1, 'العنوان مش مكشوف');
+  const cfg = app.cloud.cfg();
+  assert.equal(cfg.encrypted, true);
+  assert.ok(cfg.keyB64, 'المفتاح المشتق متخزن');
+  assert.ok(cfg.verifier, 'بصمة كلمة السر متخزنة');
+  assert.equal(JSON.stringify(payload).indexOf(cfg.verifier), -1, 'البصمة مش في الحمولة');
+  assert.equal(JSON.stringify(payload).indexOf('كلمة-سر-قوية'), -1, 'كلمة السر مش في الحمولة');
+});
+
+test('التراجع الصامت: نسخة بعيدة مشفرة ومفيش مفتاح هنا = رفض', async () => {
+  const { app, window: w } = await bootApp();
+  const env = { app: 'fb-reels-archive', encrypted: true, v: 2, salt: 'abc', iv: 'aXY=', data: 'ZGF0YQ==' };
+  const ff = fakeFetch((url, opts) => {
+    if ((opts.method || 'GET') === 'GET') {
+      return { ok: true, json: async () => ({ id: 'g1', files: { 'fra-backup.json': { content: JSON.stringify(env) } } }) };
+    }
+    return { ok: true, json: async () => ({ id: 'g1' }) };
+  });
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test', gistId: 'g1' });
+  const res = await app.uploadBackup({ entries: [] }, { gistId: 'g1' });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'remote-encrypted');
+  assert.equal(ff.calls.filter((c) => (c.opts.method || 'GET') !== 'GET').length, 0, 'مفيش كتابة فوق النسخة المشفرة');
+});
+
+test('الرفع: مفيش تشفير في المتصفح = رفض حتى لو فيه كلمة سر', async () => {
+  const { app, window: w, doc } = await bootApp();
+  app.settings.open();
+  doc.getElementById('setGistPass').value = 'pass';
+  Object.defineProperty(w, 'crypto', { configurable: true, value: { getRandomValues: (a) => a } });
+  const ff = fakeFetch(() => ({ ok: true, json: async () => ({ id: 'g1', files: {} }) }));
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test' });
+  const res = await app.uploadBackup({ entries: [] }, {});
+  assert.equal(res.ok, false);
+  assert.ok(['no-crypto', 'remote-encrypted'].indexOf(res.reason) !== -1);
+});
+
+test('التنزيل: كلمة سر غلط رسالة مختلفة عن الملف التالف', async () => {
+  const { app, window: w, doc } = await bootApp();
+  app.settings.open();
+  // نسخة v2 مشفرة بمفتاح تاني
+  const other = await w.FRA.deriveRawKeyB64('كلمة-تانية');
+  const env = await w.FRA.encryptWithKeyB64(JSON.stringify({ entries: [] }), other.keyB64, other.salt);
+  const ff = fakeFetch(() => ({ ok: true, json: async () => ({ id: 'g1', files: { 'fra-backup.json': { content: JSON.stringify(env) } } }) }));
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test', gistId: 'g1' });
+  doc.getElementById('setGistPass').value = 'كلمة-غلط';
+  await app.cloudDownload();
+  const wrongPass = doc.getElementById('setGistStatus').textContent;
+  assert.match(wrongPass, /غلط|Wrong/);
+
+  const ff2 = fakeFetch(() => ({ ok: true, json: async () => ({ id: 'g1', files: { 'fra-backup.json': { content: '{not json' } } }) }));
+  w.fetch = ff2.fn;
+  await app.cloudDownload();
+  const corrupt = doc.getElementById('setGistStatus').textContent;
+  assert.match(corrupt, /تلف|corrupted/);
+});
+
+test('التنزيل: نسخة مشفرة من غير كلمة سر بترفض برسالة واضحة', async () => {
+  const { app, window: w, doc } = await bootApp();
+  app.settings.open();
+  const env = { app: 'fb-reels-archive', encrypted: true, v: 2, salt: 'c2FsdA==', iv: 'aXY=', data: 'ZGF0YQ==' };
+  const ff = fakeFetch(() => ({ ok: true, json: async () => ({ id: 'g1', files: { 'fra-backup.json': { content: JSON.stringify(env) } } }) }));
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test', gistId: 'g1' });
+  doc.getElementById('setGistPass').value = '';
+  await app.cloudDownload();
+  assert.match(doc.getElementById('setGistStatus').textContent, /مشفرة|encrypted/);
+});
+
+test('المزامنة: الرفع بعد الدمج مشفّر وبيرفض من غير كلمة سر', async () => {
+  const { app, window: w, doc } = await bootApp({ storage: { entries: [entry({ id: 's1' })], prefs: {} } });
+  app.settings.open();
+  const remote = { app: 'fb-reels-archive', format: 5, entries: [entry({ id: 'r1', url: 'https://www.facebook.com/reel/555000', updatedAt: '2026-12-19T00:00:00.000Z' })], tombstones: [] };
+  const ff = fakeFetch((url, opts) => {
+    if ((opts.method || 'GET') === 'GET') return { ok: true, json: async () => ({ id: 'g1', files: { 'fra-backup.json': { content: JSON.stringify(remote) } } }) };
+    return { ok: true, json: async () => ({ id: 'g1' }) };
+  });
+  w.fetch = ff.fn;
+  app.cloud.set({ token: 'ghp_test', gistId: 'g1' });
+  await app.syncApply();
+  const write = ff.calls.find((c) => c.opts.method === 'PATCH');
+  assert.equal(write, undefined, 'من غير كلمة سر مفيش PATCH');
+  assert.match(doc.getElementById('setSyncOut').textContent, /كلمة سر|password/);
+});

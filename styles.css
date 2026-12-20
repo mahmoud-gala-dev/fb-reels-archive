@@ -2574,3 +2574,4 @@ body.is-focus main { padding-top: 12px; }
   .sp-cell { padding: 12px; }
 }
 .sp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--card-2) 55%, transparent); }
+.warn-note { border-inline-start: 3px solid var(--warn); padding-inline-start: 10px; margin: 8px 0; color: var(--text); }

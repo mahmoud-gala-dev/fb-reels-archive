@@ -39,6 +39,11 @@ async function bootApp(opts) {
   await clearStores();
   w.indexedDB = indexedDB;
   w.IDBKeyRange = IDBKeyRange;
+  // WebCrypto حقيقي في الاختبارات (jsdom مفيهوش subtle) — عشان مسارات التشفير تتختبر فعلاً
+  try {
+    const { webcrypto } = require('node:crypto');
+    Object.defineProperty(w, 'crypto', { configurable: true, value: webcrypto });
+  } catch (e) { /* نسيب crypto الافتراضي */ }
   w.matchMedia = () => ({ matches: false, media: '', addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   w.scrollTo = () => {};
   w.HTMLElement.prototype.scrollIntoView = () => {};
