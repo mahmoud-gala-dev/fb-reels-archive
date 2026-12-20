@@ -3130,9 +3130,17 @@
   }
 
   let mediaWait = null;
+  function toolsToTop(on) {
+    if (!els.stageTools) return;
+    // مع مشغلنا الأصلي، شريط أدواتنا بيتنقل فوق عشان شريط التقديم بتاع كروم يبان تحت الفيديو
+    els.stageTools.style.bottom = on ? 'auto' : '';
+    els.stageTools.style.top = on ? '52px' : '';
+  }
+
   function mediaPrep(html) {
     if (els.watchSkeleton) els.watchSkeleton.hidden = true;
     if (els.watchStage) els.watchStage.classList.add('is-own');
+    toolsToTop(true);
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML = html;
   }
@@ -3229,6 +3237,7 @@
     const height = Math.max(300, Math.round(box.height || 640));
     const src = F.embedUrl(entry, { width: width, height: height, autoplay: false });
     if (els.watchStage) els.watchStage.classList.remove('is-own');
+    toolsToTop(false);
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
   }
