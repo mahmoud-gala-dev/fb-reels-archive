@@ -35,6 +35,19 @@ function fraExtract() {
 
   let thumb = meta('meta[property="og:image"]') || meta('meta[property="og:image:secure_url"]') || meta('meta[name="twitter:image"]') || '';
   let thumbSource = thumb ? 'page' : '';
+  if (!thumb) {
+    // مفيش og:image (فيسبوك بيمنعها للزائر) — بناخد أكبر صورة ظاهرة في الصفحة
+    let best = null;
+    let bestArea = 0;
+    document.querySelectorAll('img').forEach((im) => {
+      const src = im.currentSrc || im.src || '';
+      const w = im.naturalWidth || 0;
+      const h = im.naturalHeight || 0;
+      if (!/^https?:/i.test(src) || w < 200 || h < 100) return;
+      if (w * h > bestArea) { best = src; bestArea = w * h; }
+    });
+    if (best) { thumb = best; thumbSource = 'largest-image'; }
+  }
   if (!thumb && ytId) { thumb = 'https://i.ytimg.com/vi/' + ytId + '/hqdefault.jpg'; thumbSource = 'youtube-id'; }
 
   return { url: (canon && canon.href) || href, title: title, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
