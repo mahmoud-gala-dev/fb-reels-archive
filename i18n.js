@@ -659,7 +659,9 @@
     'الأرشيف القديم': 'Old archive',
     'النسخة الاحتياطية': 'Backup',
     'استيراد من ملف': 'Import from a file',
-    'مزامنة اتجاهين (Gist)': 'Two-way sync (Gist)'
+    'مزامنة اتجاهين (Gist)': 'Two-way sync (Gist)',
+    'سجّل الدخول الأول — مفيش أي حاجة من الأرشيف ظاهرة قبل كده.': 'Sign in first — nothing from the archive opens before that.',
+    'اتسجل الخروج — رجعت لصفحة الدخول.': 'Signed out — back to the sign-in page.'
   });
 
   window.FRA_I18N = {

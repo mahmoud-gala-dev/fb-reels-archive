@@ -1,7 +1,7 @@
 /* اختبارات على app.js الحقيقي جوه DOM (routing / render / import-export / PWA / السلة / التحديد) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { bootApp, entry, LS_KEY } = require('./helpers/dom.js');
+const { bootApp, entry, LS_KEY, read } = require('./helpers/dom.js');
 
 test('boot: التطبيق بيقوم، والتبويب النشط في القائمة لوحده ظاهر', async () => {
   const { app, doc } = await bootApp();
@@ -36,7 +36,7 @@ test('الراوتر: المسارات الحقيقية بتفتح الشاشا�
 test('الحذف بيروح السلة والاسترجاع بيرجّع الريل', async () => {
   const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'أول ريل' })], prefs: {} } });
   app.deleteEntry('a1');
-  assert.equal(app.state().entries.length, 0);
+  assert.equal(doc.getElementById('list').children.length, 0);
   assert.equal(app.state().trash.length, 1);
   app.navigateTo('#/trash');
   await new Promise((r) => setTimeout(r, 60));
@@ -161,8 +161,8 @@ test('الإعدادات: بتفتح وتقفل وبتعرض حالة النسخ
   assert.equal(doc.getElementById('settingsModal').hidden, true);
 });
 
-test('صفحة الدخول: مسار مستقل، حالة «محلي بس»، ورسالة خطأ واضحة', async () => {
-  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+test('صفحة الدخول: مسار مستقل، حالة البوابة، ورسالة خطأ واضحة', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} }, signedOut: true });
   app.navigateTo('#/signin');
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(app.route().view, 'signin');
@@ -177,7 +177,8 @@ test('صفحة الدخول: مسار مستقل، حالة «محلي بس»، 
   window.FRA_CLOUD.configured = () => true;
   app.renderSignIn();
   assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'local');
-  assert.match(doc.getElementById('siState').textContent, /محلي/);
+  // على البوابة النص بيقول إن مفيش حاجة ظاهرة قبل الدخول، مش «محلي بس»
+  assert.match(doc.getElementById('siState').textContent, /سجّل الدخول الأول/);
 
   window.FRA_CLOUD.signIn = async () => ({ ok: false, reason: 'bad-credentials' });
   doc.getElementById('siEmail').value = 'someone@example.com';
@@ -994,4 +995,70 @@ test('السحابة: طبقة السحابة محمّلة والكاش المح
   assert.ok(doc.defaultView.FRA_CLOUD, 'FRA_CLOUD موجود');
   assert.equal(doc.defaultView.FRA_CLOUD.configured(), false);
   assert.equal(app.state().entries.length, 1, 'البيانات المحلية ما اتلمستش');
+});
+
+test('البوابة: من غير تسجيل دخول مفيش أي حاجة من التطبيق بتركب', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'ريل سري' })], prefs: {} }, signedOut: true });
+  assert.equal(app.gateOn(), true);
+  assert.equal(doc.documentElement.classList.contains('fra-gate'), true);
+  assert.equal(doc.getElementById('view-signin').hidden, false);
+  assert.equal(doc.getElementById('view-grid').hidden, true);
+  // التطبيق نفسه ما اتركبش: مفيش قائمة ولا عدادات ولا حالة
+  assert.equal(app.appBooted(), false);
+  assert.equal(doc.getElementById('list').innerHTML, '');
+  // البيانات بتتقري في الذاكرة للثيم واللغة، بس مفيش حاجة بترسم ولا بتتحط في الشاشة
+  assert.equal(app.state().entries.length, 1);
+  assert.equal(doc.getElementById('siForm').hidden, false);
+  assert.equal(doc.getElementById('siDone').hidden, true);
+});
+
+test('البوابة: CSS بيخفي الهيدر والشريط والفوتر وكل الأقسام التانية', async () => {
+  const css = read('styles.css');
+  assert.match(css, /html\.fra-gate \.os-titlebar/);
+  assert.match(css, /html\.fra-gate #rail,/);
+  assert.match(css, /html\.fra-gate #siteFooter/);
+  assert.match(css, /html\.fra-gate #main > \.view:not\(#view-signin\)/);
+});
+
+test('البوابة: جهاز دخل قبل كده بيفتح عادي من غير ما يسأل تاني (أوفلاين)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  assert.equal(app.appSignedIn(), true);
+  assert.equal(app.gateOn(), false);
+  assert.equal(doc.documentElement.classList.contains('fra-gate'), false);
+  assert.equal(doc.getElementById('view-signin').hidden, true);
+  assert.equal(app.appBooted(), true);
+});
+
+test('البوابة: الدخول من الصفحة بيركب التطبيق وبيشيل البوابة', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'ريل واحد' })], prefs: {} }, signedOut: true });
+  window.FRA_CLOUD.configured = () => true;
+  window.FRA_CLOUD.signIn = async () => {
+    window.localStorage.setItem('fra.sb.session.v1', JSON.stringify({
+      access_token: 't', refresh_token: 'r', expires_at: Date.now() + 3600e3, user_id: 'u1', email: 'mr.bean.mg22@gmail.com'
+    }));
+    return { ok: true, session: {} };
+  };
+  doc.getElementById('siEmail').value = 'mr.bean.mg22@gmail.com';
+  doc.getElementById('siPass').value = 'secret';
+  const res = await app.signInPage();
+  assert.equal(res.ok, true);
+  assert.equal(app.gateOn(), false);
+  assert.equal(doc.documentElement.classList.contains('fra-gate'), false);
+  assert.equal(app.appBooted(), true);
+  assert.equal(doc.getElementById('view-grid').hidden, false);
+  assert.equal(doc.getElementById('view-signin').hidden, true);
+  assert.match(doc.getElementById('list').textContent, /ريل واحد/);
+  assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'synced');
+});
+
+test('البوابة: الخروج بيرجع لصفحة الدخول وبيمسح الجلسة', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  assert.equal(app.gateOn(), false);
+  app.signOutPage();
+  assert.equal(app.gateOn(), true);
+  assert.equal(doc.documentElement.classList.contains('fra-gate'), true);
+  assert.equal(doc.getElementById('view-signin').hidden, false);
+  assert.equal(doc.getElementById('view-grid').hidden, true);
+  assert.equal(doc.getElementById('siForm').hidden, false);
+  assert.equal(window.localStorage.getItem('fra.sb.session.v1'), null);
 });

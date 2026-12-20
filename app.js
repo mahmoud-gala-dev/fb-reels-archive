@@ -93,7 +93,7 @@
       'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory',
       'artAi', 'askQ', 'askGo', 'askOut', 'askAnswer', 'askBox',
       'setSbUrl', 'setSbKey', 'setSbSave', 'setSbCfgOut', 'setSbEmail', 'setSbPass', 'setSbSignIn', 'setSbSignOut', 'setSbAuthOut', 'setSbSync', 'setSbSyncOut',
-      'setSbOpenSignIn', 'viewSignin', 'cloudStateChip', 'siState', 'siForm', 'siEmail', 'siPass', 'siGo', 'siOut', 'siDone', 'siWho', 'siSyncNow', 'siSignOut', 'siSyncOut', 'siCfgOut', 'siBack'
+      'setSbOpenSignIn', 'viewSignin', 'cloudStateChip', 'siState', 'siForm', 'siEmail', 'siPass', 'siGo', 'siOut', 'siDone', 'siWho', 'siSyncNow', 'siSignOut', 'siSyncOut', 'siCfgOut', 'siBack', 'siLang', 'siTheme'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -776,12 +776,27 @@
   }
 
   /* ===== راوتر ===== */
+  let hashBound = false;
+  function bindHash() {
+    if (hashBound) return;
+    hashBound = true;
+    window.addEventListener('hashchange', routeNow);
+  }
+
   function navigateTo(hash) {
     if (location.hash === hash) routeNow();
     else location.hash = hash;
   }
 
   function routeNow() {
+    if (gateMode) {
+      const r = F.parseRoute(location.hash || '#/');
+      route = r;
+      Array.prototype.forEach.call(document.querySelectorAll('#main > .view'), (v) => { v.hidden = v.id !== 'view-signin'; });
+      if (els.viewSignin) els.viewSignin.hidden = false;
+      renderSignIn();
+      return;
+    }
     route = F.parseRoute(location.hash);
     if (route.view === 'grid') {
       readHashFilters();
@@ -5740,7 +5755,7 @@
     });
 
 
-    window.addEventListener('hashchange', routeNow);
+    bindHash();
 
     document.addEventListener('keydown', (ev) => {
       const meta = ev.ctrlKey || ev.metaKey;
@@ -6986,6 +7001,44 @@
 
   function cloudApi() { return window.FRA_CLOUD || null; }
 
+  /* ===== v115: بوابة الدخول — مفيش أي حاجة من التطبيق ظاهرة قبل تسجيل الدخول ===== */
+  let gateMode = false;
+  let appBooted = false;
+
+  function appSignedIn() {
+    const api = cloudApi();
+    try { return !!(api && typeof api.signedIn === 'function' && api.signedIn()); } catch (e) { return false; }
+  }
+
+  function enterGate() {
+    gateMode = true;
+    document.documentElement.classList.add('fra-gate');
+    document.body.classList.remove('is-focus');
+    if (document.body.classList.contains('is-modal')) closeSettings();
+    const views = document.querySelectorAll('#main > .view');
+    Array.prototype.forEach.call(views, (v) => { v.hidden = v.id !== 'view-signin'; });
+    if (els.viewSignin) els.viewSignin.hidden = false;
+    renderSignIn();
+    if (els.siForm && !els.siForm.hidden) {
+      try { if (els.siEmail && !els.siEmail.value) els.siEmail.focus(); } catch (e) { /* تجاهل */ }
+    }
+  }
+
+  function exitGate() {
+    gateMode = false;
+    document.documentElement.classList.remove('fra-gate');
+  }
+
+  function gateOn() { return gateMode; }
+
+  /* بعد نجاح الدخول: نطلّع التطبيق لأول مرة، أو نرجّعه زي ما هو لو كان اتفتح قبل كده */
+  async function openApp() {
+    exitGate();
+    if (!appBooted) await bootApp();
+    else { renderCloudSettings(); refreshCurrentView(); }
+    routeNow();
+  }
+
   function cloudStatusLine() {
     const api = cloudApi();
     if (!api) return L('طبقة السحابة مش محمّلة.', 'Cloud layer not loaded.');
@@ -7025,7 +7078,14 @@
           ? L('محلي بس — كل حاجة على الجهاز ده، ومفيش رفع للسحابة.', 'Local only — everything stays on this device, nothing is uploaded.')
           : L('مش مظبوط — عنوان المشروع أو المفتاح العام ناقص.', 'Not set up — the project URL or anon key is missing.');
     }
+    if (gateMode && els.siState) {
+      els.siState.dataset.state = 'gate';
+      els.siState.textContent = st.key === 'unconfigured'
+        ? L('مش مظبوط — عنوان المشروع أو المفتاح العام ناقص.', 'Not set up — the project URL or anon key is missing.')
+        : L('سجّل الدخول الأول — مفيش أي حاجة من الأرشيف ظاهرة قبل كده.', 'Sign in first — nothing from the archive opens before that.');
+    }
     const signed = !!(api && api.signedIn());
+    if (els.siBack) els.siBack.hidden = gateMode && !signed;
     if (els.siForm) els.siForm.hidden = signed;
     if (els.siDone) els.siDone.hidden = !signed;
     if (signed) {
@@ -7075,6 +7135,7 @@
     renderSignIn();
     renderCloudSettings();
     toast(L('اتسجّل الدخول — هزامن في الخلفية.', 'Signed in — syncing in the background.'), 'ok');
+    await openApp();
     void cloudSync('signin');
     return res;
   }
@@ -7082,9 +7143,9 @@
   function signOutPage() {
     const api = cloudApi();
     if (api) api.signOut();
-    renderSignIn();
+    enterGate();
     renderCloudSettings();
-    toast(L('اتسجل الخروج — الشغل المحلي زي ما هو.', 'Signed out — local work stays as is.'), 'ok');
+    toast(L('اتسجل الخروج — رجعت لصفحة الدخول.', 'Signed out — back to the sign-in page.'), 'ok');
   }
 
   function renderCloudSettings() {
@@ -7133,6 +7194,7 @@
           : res.reason === 'network' ? L('مفيش اتصال — شغال من الكاش.', 'Offline — working from cache.')
           : L('المزامنة فشلت: ' + (res.message || res.reason), 'Sync failed: ' + (res.message || res.reason));
         setHint(els.setSbSyncOut, msg, res.reason === 'busy' ? '' : 'bad');
+        if ((res.reason === 'no-session' || res.reason === 'refresh-failed') && !appSignedIn()) enterGate();
         return res;
       }
       if (Array.isArray(res.entries)) {
@@ -7186,29 +7248,54 @@
     });
     if (els.setSbSignIn) els.setSbSignIn.addEventListener('click', () => { void cloudSignIn(); });
     if (els.setSbSignOut) els.setSbSignOut.addEventListener('click', () => {
-      const api = cloudApi();
-      if (api) api.signOut();
-      renderCloudSettings();
-      toast(L('اتسجل الخروج — الشغل المحلي زي ما هو.', 'Signed out — local work stays as is.'), 'ok');
+      closeSettings();
+      signOutPage();
     });
     if (els.setSbSync) els.setSbSync.addEventListener('click', () => { void cloudSync('manual'); });
     if (els.setSbOpenSignIn) els.setSbOpenSignIn.addEventListener('click', () => { closeSettings(); navigateTo('#/signin'); });
     if (els.siForm) els.siForm.addEventListener('submit', (ev) => { ev.preventDefault(); void signInPage(); });
     if (els.siSignOut) els.siSignOut.addEventListener('click', signOutPage);
     if (els.siSyncNow) els.siSyncNow.addEventListener('click', () => { void cloudSync('manual'); });
-    if (els.siBack) els.siBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.siBack) els.siBack.addEventListener('click', () => { if (gateMode) return; navigateTo('#/'); });
+    if (els.siLang) els.siLang.addEventListener('click', () => {
+      const I = window.FRA_I18N;
+      if (!I) return;
+      I.setLang(I.lang() === 'en' ? 'ar' : 'en');
+      if (window.FRA_PWA) window.FRA_PWA.syncManifest();
+      F.setLocale(I.locale());
+      state.prefs.lang = I.lang();
+      save();
+      const lab = els.siLang.querySelector('.lang-label');
+      if (lab) lab.textContent = I.lang() === 'en' ? 'ع' : 'EN';
+      els.siLang.setAttribute('aria-label', I.lang() === 'en' ? 'التبديل للعربي' : 'Switch to English');
+      renderSignIn();
+    });
+    if (els.siTheme) els.siTheme.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      state.prefs.theme = current === 'dark' ? 'light' : 'dark';
+      save();
+      applyTheme();
+    });
     if (els.cloudStateChip) els.cloudStateChip.addEventListener('click', () => navigateTo('#/signin'));
     startCloudAuto();
   }
 
   /* ===== التشغيل ===== */
+  /* البوابة: مفيش أي حاجة من التطبيق بتتركب قبل تسجيل الدخول */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
     cacheEls();
-    composerTags = makeTagInput(els.tagChipsComposer, els.tags);
-    editTags = makeTagInput(els.tagChipsEdit, els.editTags);
     load();
     applyTheme();
+    bindV104();
+    bindHash();
+    if (!appSignedIn()) { enterGate(); routeNow(); return; }
+    await bootApp();
+  }
+
+  async function bootApp() {
+    composerTags = makeTagInput(els.tagChipsComposer, els.tags);
+    editTags = makeTagInput(els.tagChipsEdit, els.editTags);
     await migrateArticles();
     await loadTranscripts();
     await loadIndex();
@@ -7247,7 +7334,6 @@
     bindV98();
     bindV99();
     bindV100();
-    bindV104();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -7260,6 +7346,7 @@
     handleShare(location.search);
     try { performance.mark('fra-boot'); } catch (e) { /* تجاهل */ }
     void maybeAutoSync();
+    appBooted = true;
   }
 
   /* ===== PWA: مانيفست بلغة الواجهة + زرار التثبيت + وضع standalone ===== */
@@ -7432,6 +7519,12 @@
     cloudSignIn: cloudSignIn,
     signInPage: signInPage,
     signOutPage: signOutPage,
+    gateOn: gateOn,
+    appSignedIn: appSignedIn,
+    enterGate: enterGate,
+    exitGate: exitGate,
+    openApp: openApp,
+    appBooted: () => appBooted,
     renderSignIn: renderSignIn,
     cloudState: cloudState,
     cloudStatusLine: cloudStatusLine,

@@ -61,6 +61,14 @@ async function bootApp(opts) {
   };
   w.fetch = async () => { throw new Error('fetch off in tests'); };
   if (o.storage) w.localStorage.setItem(LS_KEY, JSON.stringify(o.storage));
+  // v115: التطبيق ورا بوابة دخول — الاختبارات بتقلع مسجّلة دخول إلا لو الاختبار عايز يشوف البوابة
+  if (!o.signedOut) {
+    w.localStorage.setItem('fra.sb.session.v1', JSON.stringify(o.session || {
+      access_token: 'test-token', refresh_token: 'test-refresh',
+      expires_at: Date.now() + 3600e3, user_id: '00000000-0000-0000-0000-000000000001',
+      email: 'mr.bean.mg22@gmail.com'
+    }));
+  }
 
   w.eval(read('core.js'));
   w.eval(read('cloud-core.js'));

@@ -2703,3 +2703,35 @@ html[data-theme="light"] .rail-settings-entry {
   .signin-title { font-size: 16.5px; }
   .signin-field input { height: 44px; font-size: 15px; }
 }
+
+.signin-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 4px; }
+.signin-tools .icon-btn { width: 34px; height: 34px; }
+.signin-tools .lang-label { font-size: 11px; font-weight: 700; }
+
+/* ===== v115: بوابة الدخول — مفيش أي حاجة من التطبيق غير صفحة الدخول ===== */
+html.fra-gate .skip,
+html.fra-gate .os-titlebar,
+html.fra-gate #rail,
+html.fra-gate #railBackdrop,
+html.fra-gate #siteFooter,
+html.fra-gate .os-statusbar,
+html.fra-gate #bottomNav,
+html.fra-gate #fab,
+html.fra-gate .modal,
+html.fra-gate .toasts,
+html.fra-gate #main > .view:not(#view-signin) { display: none !important; }
+html.fra-gate .os-body { display: block; }
+html.fra-gate #main {
+  max-width: none; padding: 0; margin: 0;
+  display: block; min-height: 100dvh;
+}
+html.fra-gate #view-signin {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100dvh; padding: 28px 16px;
+}
+html.fra-gate .signin-wrap { max-width: 440px; width: 100%; margin: 0; padding-inline: 0; }
+html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
+@media (max-width: 560px) {
+  html.fra-gate #view-signin { padding: 16px 12px; align-items: flex-start; padding-top: 8dvh; }
+  html.fra-gate .signin-wrap { max-width: none; }
+}
