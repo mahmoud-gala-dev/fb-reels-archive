@@ -2619,6 +2619,13 @@ body.is-focus main { padding-top: 12px; }
   .watch-side { align-self: stretch; }
 }
 @media (max-width: 1080px) {
-  .watch-stage { width: 100%; }
-  .watch-stage[data-shape="portrait"] { max-height: 74dvh; }
+  .watch-stage,
+  .watch-stage[data-shape="portrait"] {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 9 / 16;
+    max-height: 74dvh;
+    justify-self: stretch;
+  }
+  .watch-stage[data-shape="landscape"] { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: none; }
 }
