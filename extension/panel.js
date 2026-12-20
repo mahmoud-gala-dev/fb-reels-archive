@@ -1,0 +1,185 @@
+/* أرشيف ريلز — بانل الإضافة: عنوان ومصغرة من الصفحة، تاجات من القاعدة، وحفظ بنفس صفوف التطبيق */
+(function () {
+  'use strict';
+  const NET = window.FRA_NET;
+  const $ = (id) => document.getElementById(id);
+  const hasExt = () => !!(window.chrome && chrome.runtime && chrome.runtime.id);
+  const params = new URLSearchParams(location.search);
+  const token = params.get('token') || '';
+
+  const DICT = {
+    'أضف لأرشيف الريلز': 'Add to Reels Archive',
+    'ادخل بحساب الأرشيف مرة واحدة (الجلسة بتتحفظ هنا)': 'Sign in once with the archive account (the session is kept here)',
+    'الإيميل': 'Email', 'كلمة السر': 'Password', 'دخول': 'Sign in',
+    'رابط المصغرة (لو حبيت تغيّرها)': 'Thumbnail URL (editable)', 'العنوان': 'Title', 'الرابط': 'Link',
+    'التاجات — دوس على تاج موجود، أو اكتب تاج جديد': 'Tags — tap an existing tag, or type a new one',
+    'تاج جديد…': 'New tag…', 'ضيف': 'Add', 'احفظ في الأرشيف': 'Save to the archive',
+    'مصغرة من الصفحة': 'Thumbnail from the page', 'مصغرة بديلة من الرابط': 'Fallback thumbnail from the link',
+    'افتح الأرشيف ↗': 'Open the archive ↗',
+    'بيتحفظ…': 'Saving…', 'اتحفظ ✓': 'Saved ✓',
+    'الإيميل أو كلمة السر غلط': 'Wrong email or password',
+    'مفيش نت': 'No network', 'الرابط مش صالح': 'That link is not valid',
+    'محتاج تدخل الأول': 'Sign in first',
+    'الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط': 'No image on the page — a fallback thumbnail is made from the link'
+  };
+  let lang = 'ar';
+  const L = (ar) => (lang === 'en' ? (DICT[ar] || ar) : ar);
+
+  function applyLang() {
+    const html = document.documentElement;
+    html.lang = lang; html.dir = lang === 'en' ? 'ltr' : 'rtl';
+    $('lang').textContent = lang === 'en' ? 'ع' : 'EN';
+    const nodes = [['ttl','أضف لأرشيف الريلز'],['signTitle','ادخل بحساب الأرشيف مرة واحدة (الجلسة بتتحفظ هنا)'],['lEmail','الإيميل'],['lPass','كلمة السر'],['lThumb','رابط المصغرة (لو حبيت تغيّرها)'],['lTitle','العنوان'],['lUrl','الرابط'],['lTags','التاجات — دوس على تاج موجود، أو اكتب تاج جديد'],['addTag','ضيف'],['save','احفظ في الأرشيف'],['openApp','افتح الأرشيف ↗']];
+    nodes.forEach(([id, ar]) => { const el = $(id); if (el) el.textContent = L(ar); });
+    $('go').textContent = L('دخول');
+    $('newTag').placeholder = L('تاج جديد…');
+    $('thumbTag').textContent = L('مصغرة من الصفحة');
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  }
+
+  function setStatus(text, kind) {
+    const el = $('status');
+    el.textContent = text || '';
+    el.dataset.kind = kind || '';
+  }
+
+  /* ===== الحالة ===== */
+  const state = { tags: [], selected: [], item: { url: '', title: '', thumb: '', thumbSource: '' } };
+
+  function renderThumb() {
+    const src = state.item.thumb || NET.fallbackThumb(state.item.url || '');
+    $('thumb').src = src;
+    $('thumbUrl').value = state.item.thumb || '';
+    $('thumbTag').textContent = state.item.thumb
+      ? (state.item.thumbSource === 'page' ? L('مصغرة من الصفحة') : L('مصغرة من الصفحة'))
+      : L('مصغرة بديلة من الرابط');
+  }
+
+  function renderTags() {
+    const box = $('tagList');
+    box.innerHTML = '';
+    state.tags.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.dataset.tag = t.key;
+      b.setAttribute('aria-pressed', state.selected.indexOf(t.key) > -1 ? 'true' : 'false');
+      if (t.color) b.style.setProperty('--tc', t.color);
+      b.innerHTML = '<span class="dot"></span>' + t.name;
+      b.addEventListener('click', () => {
+        const i = state.selected.indexOf(t.key);
+        if (i === -1) state.selected.push(t.key); else state.selected.splice(i, 1);
+        renderTags();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  async function refreshWho() {
+    const s = await NET.session();
+    $('who').textContent = s && s.email ? s.email : L('مش داخل');
+    $('signCard').hidden = !!s;
+  }
+
+  async function loadTags() {
+    const res = await NET.listTags();
+    if (res.ok) {
+      state.tags = res.tags.filter((t) => !t.hidden);
+      renderTags();
+    }
+  }
+
+  function addNewTag() {
+    const v = ($('newTag').value || '').trim();
+    if (!v) return;
+    if (!state.tags.some((t) => t.key === v)) state.tags.push({ key: v, name: v, color: '' });
+    if (state.selected.indexOf(v) === -1) state.selected.push(v);
+    $('newTag').value = '';
+    renderTags();
+  }
+
+  async function signIn() {
+    const email = ($('email').value || '').trim();
+    const pass = $('pass').value || '';
+    $('go').disabled = true;
+    const res = await NET.signIn(email, pass);
+    $('go').disabled = false;
+    if (!res.ok) {
+      $('signOut2').textContent = res.reason === 'bad-credentials' ? L('الإيميل أو كلمة السر غلط')
+        : res.reason === 'network' ? L('مفيش نت')
+        : L('الدخول فشل') + (res.message ? ': ' + res.message : '');
+      $('signOut2').dataset.kind = 'bad';
+      return;
+    }
+    $('pass').value = '';
+    $('signOut2').textContent = '';
+    await refreshWho();
+    await loadTags();
+  }
+
+  async function save() {
+    if (!(await NET.signedIn())) { setStatus(L('محتاج تدخل الأول'), 'bad'); $('signCard').hidden = false; return; }
+    const btn = $('save');
+    btn.disabled = true;
+    setStatus(L('بيتحفظ…'), '');
+    const res = await NET.saveItem({
+      url: state.item.url,
+      title: $('title').value,
+      tags: state.selected,
+      thumb: state.item.thumb
+    });
+    btn.disabled = false;
+    if (!res.ok) {
+      const msg = res.reason === 'bad-url' ? L('الرابط مش صالح')
+        : res.reason === 'no-session' || res.reason === 'refresh-failed' ? L('محتاج تدخل الأول')
+        : res.reason === 'network' ? L('مفيش نت')
+        : L('الحفظ فشل') + (res.message ? ': ' + res.message : '');
+      setStatus(msg, 'bad');
+      return;
+    }
+    setStatus(L('اتحفظ ✓') + ' — ' + (res.already ? L('كان موجود واتحدّث') : L('جديد')), 'ok');
+    await loadTags();
+  }
+
+  /* ===== الإقلاع ===== */
+  async function boot() {
+    applyLang();
+    renderThumb();
+
+    let pending = null;
+    if (hasExt() && token) {
+      pending = await chrome.runtime.sendMessage({ type: 'fra-pending', token: token }).catch(() => null);
+    }
+    if (!pending) {
+      pending = {
+        url: params.get('url') || '',
+        title: params.get('title') || '',
+        thumb: params.get('thumb') || '',
+        thumbSource: params.get('thumbSource') || ''
+      };
+    }
+    state.item = { url: pending.url || '', title: pending.title || '', thumb: pending.thumb || '', thumbSource: pending.thumbSource || '' };
+    $('url').value = state.item.url;
+    $('title').value = state.item.title;
+    if (!state.item.thumb) setStatus(L('الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط'), '');
+    renderThumb();
+    await refreshWho();
+    if (await NET.signedIn()) await loadTags();
+  }
+
+  $('lang').addEventListener('click', () => { lang = lang === 'en' ? 'ar' : 'en'; applyLang(); renderThumb(); });
+  $('theme').addEventListener('click', applyTheme);
+  $('go').addEventListener('click', signIn);
+  $('addTag').addEventListener('click', addNewTag);
+  $('newTag').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addNewTag(); } });
+  $('save').addEventListener('click', save);
+  $('thumbUrl').addEventListener('input', () => { state.item.thumb = $('thumbUrl').value.trim(); renderThumb(); });
+  $('url').addEventListener('input', () => { state.item.url = $('url').value.trim(); if (!state.item.thumb) renderThumb(); });
+  $('title').addEventListener('input', () => { state.item.title = $('title').value; });
+
+  window.FRA_PANEL = { state, save, signIn, loadTags, addNewTag, renderTags, boot };
+  boot();
+})();

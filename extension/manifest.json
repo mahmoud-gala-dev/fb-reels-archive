@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "أرشيف ريلز — أضف من المتصفح",
+  "short_name": "Reels Archive",
+  "version": "1.0.0",
+  "description": "أضف فيديو أو ريل من أي صفحة مباشرة لأرشيف الريلز — عنوان ومصغرة وتاجات، وحفظ في نفس قاعدة الأرشيف.",
+  "default_locale": "ar",
+  "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://*.youtube.com/*",
+    "https://*.facebook.com/*",
+    "https://fvvzrmsszhndcmvdknwd.supabase.co/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "أضف لأرشيف الريلز", "default_icon": { "128": "icons/icon-128.png" } },
+  "icons": { "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+}

@@ -1,0 +1,203 @@
+/* أرشيف ريلز — شبكة الإضافة: دخول واحد، جلسة في chrome.storage.local، وحفظ بنفس شكل صفوف التطبيق.
+   المنطق النقي (توحيد الرابط، شكل الصف) بيتاخد من core.js و cloud-core.js بتوع التطبيق نفسه. */
+(function (root) {
+  'use strict';
+  const CFG = root.FRA_EXT_CONFIG || { url: '', anonKey: '' };
+  const SKEY = 'fra.ext.session';
+
+  const hasExt = () => !!(root.chrome && chrome.storage && chrome.storage.local);
+  const store = {
+    get(key) {
+      if (hasExt()) return chrome.storage.local.get(key).then((o) => (o ? o[key] : null));
+      try { return Promise.resolve(JSON.parse(localStorage.getItem(key) || 'null')); } catch (e) { return Promise.resolve(null); }
+    },
+    set(key, val) {
+      if (hasExt()) return chrome.storage.local.set({ [key]: val });
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* تجاهل */ }
+      return Promise.resolve();
+    }
+  };
+
+  const configured = () => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(CFG.url || '') && (CFG.anonKey || '').length > 20;
+
+  async function session() { return await store.get(SKEY); }
+  async function setSession(s) { await store.set(SKEY, s || null); }
+  async function signedIn() { const s = await session(); return !!(s && s.access_token && s.user_id); }
+
+  function headers(s) {
+    return {
+      apikey: CFG.anonKey,
+      Authorization: 'Bearer ' + ((s && s.access_token) || CFG.anonKey),
+      'Content-Type': 'application/json'
+    };
+  }
+
+  async function req(path, opts) {
+    const o = opts || {};
+    const s = o.session || (await session());
+    try {
+      const res = await fetch(CFG.url + path, {
+        method: o.method || 'GET',
+        headers: Object.assign(headers(s), o.headers || {}),
+        body: o.body === undefined ? undefined : JSON.stringify(o.body)
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+      return { ok: res.ok, status: res.status, json: json, text: text };
+    } catch (e) {
+      return { ok: false, status: 0, reason: 'network', message: String((e && e.message) || e) };
+    }
+  }
+
+  async function signIn(email, password) {
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    if (!email || !password) return { ok: false, reason: 'missing-fields' };
+    let res;
+    try {
+      res = await fetch(CFG.url + '/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, password: password })
+      });
+    } catch (e) {
+      return { ok: false, reason: 'network', message: String((e && e.message) || e) };
+    }
+    const j = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok: false, reason: res.status === 400 ? 'bad-credentials' : 'http-' + res.status, message: (j && (j.error_description || j.msg || j.message)) || '' };
+    }
+    const s = {
+      access_token: j.access_token,
+      refresh_token: j.refresh_token,
+      expires_at: Date.now() + (Number(j.expires_in) || 3600) * 1000,
+      user_id: (j.user && j.user.id) || '',
+      email: (j.user && j.user.email) || email
+    };
+    await setSession(s);
+    return { ok: true, session: s };
+  }
+
+  async function refresh() {
+    const s = await session();
+    if (!s || !s.refresh_token) return { ok: false, reason: 'no-session' };
+    let res;
+    try {
+      res = await fetch(CFG.url + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: s.refresh_token })
+      });
+    } catch (e) {
+      return { ok: false, reason: 'network' };
+    }
+    const j = await res.json().catch(() => null);
+    if (!res.ok || !j || !j.access_token) { await setSession(null); return { ok: false, reason: 'refresh-failed' }; }
+    const next = Object.assign({}, s, {
+      access_token: j.access_token,
+      refresh_token: j.refresh_token || s.refresh_token,
+      expires_at: Date.now() + (Number(j.expires_in) || 3600) * 1000
+    });
+    await setSession(next);
+    return { ok: true, session: next };
+  }
+
+  async function ensure() {
+    const s = await session();
+    if (!s) return { ok: false, reason: 'no-session' };
+    if (Number(s.expires_at) - Date.now() > 60000) return { ok: true, session: s };
+    return await refresh();
+  }
+
+  async function signOut() { await setSession(null); }
+
+  async function listTags() {
+    const r = await req('/rest/v1/tags?select=key,name,color&order=key.asc');
+    if (!r.ok) return { ok: false, reason: r.reason || 'http-' + r.status, status: r.status };
+    return { ok: true, tags: Array.isArray(r.json) ? r.json : [] };
+  }
+
+  /** حفظ عنصر جديد — نفس شكل صف التطبيق بالحرف (entryToRow من cloud-core.js) */
+  async function saveItem(input) {
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    const auth = await ensure();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    const info = root.FRA.normalizeUrl(input.url || '');
+    if (!info || !info.ok) return { ok: false, reason: 'bad-url' };
+    const now = new Date().toISOString();
+    const entry = root.FRA.makeEntry({
+      url: info.url,
+      title: input.title || '',
+      desc: input.desc || '',
+      tags: Array.isArray(input.tags) ? input.tags : [],
+      poster: input.thumb || ''
+    }, now);
+    if (!entry) return { ok: false, reason: 'bad-url' };
+    const row = root.FRA_CLOUD_CORE.entryToRow(entry);
+    row.user_id = auth.session.user_id;
+
+    const ins = await req('/rest/v1/reels?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: [row],
+      session: auth.session
+    });
+
+    if (!ins.ok) {
+      // الرابط موجود بالفعل (فهرس unique على user_id+url) — بنحدّث الصف القديم بدل ما نفشل
+      const dup = ins.status === 409 || /duplicate|unique/i.test(ins.text || '');
+      if (!dup) return { ok: false, reason: 'http-' + ins.status, message: (ins.json && ins.json.message) || ins.text };
+      const found = await req('/rest/v1/reels?select=id,rev,title,tags&url=eq.' + encodeURIComponent(info.url), { session: auth.session });
+      const old = found.ok && Array.isArray(found.json) ? found.json[0] : null;
+      if (!old) return { ok: false, reason: 'duplicate' };
+      // لو الصف ده كان محذوف (عليه tombstone) بنشيل الـtombstone عشان يرجع للأرشيف
+      await req('/rest/v1/tombstones?reel_id=eq.' + encodeURIComponent(old.id), { method: 'DELETE', session: auth.session });
+      const merged = Array.from(new Set([].concat(old.tags || [], entry.tags || [])));
+      const patch = await req('/rest/v1/reels?id=eq.' + encodeURIComponent(old.id), {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: { title: entry.title || old.title || '', tags: merged, updated_at: now },
+        session: auth.session
+      });
+      if (!patch.ok) return { ok: false, reason: 'http-' + patch.status, message: (patch.json && patch.json.message) || patch.text };
+      await saveTags(entry.tags, auth.session);
+      return { ok: true, id: old.id, url: info.url, already: true, tags: merged };
+    }
+
+    await saveTags(entry.tags, auth.session);
+    return { ok: true, id: entry.id, url: info.url, already: false, tags: entry.tags };
+  }
+
+  /** التاجات الجديدة بتتضاف لجدول tags بنفس شكل التطبيق (key/name/color/parent/hidden/pinned) */
+  async function saveTags(tags, sess) {
+    const list = (tags || []).filter(Boolean);
+    if (!list.length) return { ok: true };
+    const rows = list.map((t) => ({ key: String(t), name: String(t), color: '', parent: '', hidden: false, pinned: false }));
+    return await req('/rest/v1/tags?on_conflict=user_id,key', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: rows,
+      session: sess
+    });
+  }
+
+  /** مصغرة بديلة من الرابط نفسه لما الصفحة ميكونش فيها صورة */
+  function fallbackThumb(url) {
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { host = 'link'; }
+    const label = host.split('.')[0].slice(0, 2).toUpperCase();
+    const colors = [['#3b82f6', '#1e3a8a'], ['#8b5cf6', '#4c1d95'], ['#f97316', '#7c2d12'], ['#10b981', '#064e3b']];
+    const pick = colors[Math.abs(host.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % colors.length];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + pick[0] + '"/><stop offset="1" stop-color="' + pick[1] + '"/></linearGradient></defs>' +
+      '<rect width="320" height="180" fill="url(#g)"/><text x="160" y="96" font-family="system-ui,sans-serif" font-size="44" font-weight="700" fill="#ffffff" text-anchor="middle">' + label + '</text>' +
+      '<text x="160" y="132" font-family="system-ui,sans-serif" font-size="15" fill="#ffffff" fill-opacity="0.85" text-anchor="middle">' + host + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  root.FRA_NET = {
+    cfg: CFG, configured: configured, session: session, signedIn: signedIn,
+    signIn: signIn, refresh: refresh, ensure: ensure, signOut: signOut,
+    listTags: listTags, saveItem: saveItem, fallbackThumb: fallbackThumb, req: req
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
