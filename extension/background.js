@@ -21,26 +21,51 @@ function fraExtract() {
   const ytId = (href.match(/[?&]v=([\w-]{11})/) || [])[1] || (href.match(/\/shorts\/([\w-]{11})/) || [])[1] || '';
   const fbId = (href.match(/\/reel\/(\d+)/) || href.match(/\/videos\/(?:[^/]+\/)?(\d+)/) || [])[1] || '';
 
-  let title = '';
-  if (/youtube\.com$/.test(host.replace(/^www\./, ''))) {
-    const h1 = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string, #title h1');
-    if (h1) title = (h1.textContent || '').trim();
-    if (!title) title = meta('meta[name="title"]');
-  }
-  if (!title) title = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || (document.title || '');
-  title = title
+  const clean = (v) => String(v || '')
     .replace(/\s*[-–|]\s*(YouTube|Facebook)\s*$/i, '')
-    .replace(/^[\d.,]+[KM]?\s*(views?|reactions?)\b[^|]*\|\s*/i, '')
-    .replace(/^\(\d+\+?\)\s*/,'')
+    .replace(/^[\d.,]+[KM]?\s*(views?|reactions?|مشاهدة|تفاعل)\b[^|]*\|\s*/i, '')
+    .replace(/^\(\d+\+?\)\s*/, '')
+    .replace(/\s+/g, ' ')
     .trim();
-  // عناوين فيسبوك بتبقى «Facebook» أو «(20+) Facebook» أو فاضية — مش عنوان فيديو
-  const junk = /^(facebook|reels?|watch|video|فيديو|ريلز?)$/i;
-  if (!title || junk.test(title)) {
-    const node = document.querySelector('[data-ad-preview="message"], div[dir="auto"] span, h1 span');
-    const text = node ? String(node.textContent || '').trim() : '';
-    title = text && text.length > 3 && text.length < 300 && !junk.test(text) ? text : '';
+  const junk = /^(facebook|reels?|watch|video|videos|فيديو|ريلز?|ريل|منشور|instagram|see more|شاهد المزيد)$/i;
+  const uiChrome = /^(like|comment|share|follow|following|log ?in|sign ?up|send|save|more|see more|إعجاب|تعليق|مشاركة|متابعة|دخول|حفظ|المزيد|شاهد المزيد|كتم|إبلاغ)$/i;
+  const ok = (v) => { const t = clean(v); return t && t.length > 3 && t.length < 300 && !junk.test(t) && !uiChrome.test(t) ? t : ''; };
+  const isYT = /youtube\.com$/.test(host.replace(/^www\./, ''));
+
+  let title = '';
+  let titleSource = '';
+  const take = (v, src) => { if (title) return; const t = ok(v); if (t) { title = t; titleSource = src; } };
+
+  if (isYT) {
+    const h1 = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string, #title h1');
+    if (h1) take(h1.textContent, 'youtube-h1');
+    take(meta('meta[name="title"]'), 'youtube-meta');
   }
-  if (!title) title = '';
+  take(meta('meta[property="og:title"]'), 'og:title');
+  take(meta('meta[name="twitter:title"]'), 'twitter:title');
+  // وصف الرابط — في فيسبوك غالبًا فيه نص الريل نفسه
+  if (!title) {
+    const d = meta('meta[property="og:description"]') || meta('meta[name="description"]') || '';
+    take(String(d).split(/\n/)[0], 'og:description');
+  }
+  // نص الكابشن الظاهر في الصفحة (ريل فيسبوك وهو داخل)
+  if (!title) {
+    const sels = [
+      '[data-ad-preview="message"]', '[data-ad-comet-preview="message"]',
+      'div[role="dialog"] div[dir="auto"]', 'div[dir="auto"] span[dir="auto"]', 'div[dir="auto"]',
+      'h1 span', 'h2 span'
+    ];
+    for (const sel of sels) {
+      const nodes = Array.from(document.querySelectorAll(sel)).slice(0, 40);
+      const texts = nodes.map((n) => clean(n.textContent)).filter((t) => t && t.length > 3 && t.length < 300);
+      if (!texts.length) continue;
+      texts.sort((a, b) => b.length - a.length);
+      const best = texts.find((t) => ok(t));
+      if (best) { title = clean(best); titleSource = 'dom-caption:' + sel; break; }
+    }
+  }
+  take(document.title, 'document.title');
+  if (!title) titleSource = 'none';
 
   let thumb = meta('meta[property="og:image"]') || meta('meta[property="og:image:secure_url"]') || meta('meta[name="twitter:image"]') || '';
   let thumbSource = thumb ? 'page' : '';
@@ -59,7 +84,7 @@ function fraExtract() {
   }
   if (!thumb && ytId) { thumb = 'https://i.ytimg.com/vi/' + ytId + '/hqdefault.jpg'; thumbSource = 'youtube-id'; }
 
-  return { url: (canon && canon.href) || href, title: title, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
+  return { url: (canon && canon.href) || href, title: title, titleSource: titleSource, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
 }
 
 function openPanel(data) {
@@ -76,7 +101,7 @@ function openPanel(data) {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.linkUrl || info.srcUrl || (tab && tab.url) || '';
-  let data = { url: url, title: '', thumb: '', thumbSource: '', host: '' };
+  let data = { url: url, title: '', titleSource: 'none', thumb: '', thumbSource: '', host: '' };
   try {
     if (tab && tab.id) {
       const res = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fraExtract });
@@ -93,7 +118,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 chrome.action.onClicked.addListener(async (tab) => {
-  let data = { url: (tab && tab.url) || '', title: '', thumb: '', thumbSource: '' };
+  let data = { url: (tab && tab.url) || '', title: '', titleSource: 'none', thumb: '', thumbSource: '' };
   try {
     if (tab && tab.id) {
       const res = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fraExtract });
@@ -104,18 +129,103 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 const APP_TABS = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/*';
+const APP_URL = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/';
 
-/* بنجيب جلسة التطبيق من تاب الأرشيف المفتوح — مفيش تسجيل دخول تاني */
+/* بتتنفّذ جوه تاب الأرشيف: بتقرا الجلسة من localStorage أو IndexedDB */
+function readSessionInPage() {
+  const pick = (obj) => (obj && obj.access_token && obj.user_id ? obj : null);
+  try {
+    const direct = pick(JSON.parse(localStorage.getItem('fra.sb.session.v1') || 'null'));
+    if (direct) return direct;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      try {
+        const v = JSON.parse(localStorage.getItem(k) || 'null');
+        const s = pick(v);
+        if (s) return s;
+        if (v && typeof v === 'object') {
+          for (const kk of Object.keys(v)) { const s2 = pick(v[kk]); if (s2) return s2; }
+        }
+      } catch (e) { /* مش JSON */ }
+    }
+  } catch (e) { /* تجاهل */ }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v || null); } };
+    setTimeout(() => finish(null), 1500);
+    try {
+      if (!indexedDB || !indexedDB.databases) return finish(null);
+      indexedDB.databases().then((dbs) => {
+        const names = (dbs || []).map((d) => d.name).filter(Boolean);
+        let i = 0;
+        const next = () => {
+          if (i >= names.length) return finish(null);
+          const name = names[i++];
+          const req = indexedDB.open(name);
+          req.onerror = next;
+          req.onsuccess = () => {
+            const db = req.result;
+            const stores = Array.from(db.objectStoreNames);
+            let j = 0;
+            const nextStore = () => {
+              if (j >= stores.length) { db.close(); return next(); }
+              const st = stores[j++];
+              try {
+                const tx = db.transaction(st, 'readonly');
+                const all = tx.objectStore(st).getAll();
+                all.onerror = nextStore;
+                all.onsuccess = () => {
+                  const rows = all.result || [];
+                  for (const r of rows) {
+                    const s = pick(r) || (r && typeof r === 'object' ? pick(r.session) : null);
+                    if (s) { db.close(); return finish(s); }
+                  }
+                  nextStore();
+                };
+              } catch (e) { nextStore(); }
+            };
+            nextStore();
+          };
+        };
+        next();
+      }).catch(() => finish(null));
+    } catch (e) { finish(null); }
+  });
+}
+
+async function readSessionFromTab(tabId) {
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'fra-read-session' });
+    if (res && res.session && res.session.access_token) return res.session;
+  } catch (e) { /* مفيش content script (تاب قديم) — بنقرا بالحقن */ }
+  try {
+    const out = await chrome.scripting.executeScript({ target: { tabId: tabId }, func: readSessionInPage });
+    const s = out && out[0] && out[0].result;
+    if (s && s.access_token) return s;
+  } catch (e) { /* تجاهل */ }
+  return null;
+}
+
+/* جلسة التطبيق: من تاب مفتوح، أو بنفتح تاب في الخلفية ونقفله بعد ما نقرا */
 async function appSessionFromTabs() {
   try {
     const tabs = await chrome.tabs.query({ url: [APP_TABS] });
     for (const t of tabs) {
-      try {
-        const res = await chrome.tabs.sendMessage(t.id, { type: 'fra-read-session' });
-        if (res && res.session && res.session.access_token) return { session: res.session, tabId: t.id };
-      } catch (e) { /* التاب مفتوح قبل تركيب الإضافة — محتاج ريلود */ }
+      const s = await readSessionFromTab(t.id);
+      if (s) return { session: s, tabId: t.id, opened: false };
     }
   } catch (e) { /* تجاهل */ }
+  let tempId = null;
+  try {
+    const tab = await chrome.tabs.create({ url: APP_URL, active: false });
+    tempId = tab && tab.id;
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      const s = await readSessionFromTab(tempId);
+      if (s) { try { await chrome.tabs.remove(tempId); } catch (e) {} return { session: s, tabId: null, opened: true }; }
+    }
+  } catch (e) { /* تجاهل */ }
+  if (tempId != null) { try { await chrome.tabs.remove(tempId); } catch (e) {} }
   return { session: null };
 }
 

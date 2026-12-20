@@ -22,6 +22,9 @@
     'مفيش نت': 'No network', 'الرابط مش صالح': 'That link is not valid',
     'محتاج تدخل الأول': 'Sign in first',
     'مش متصل': 'Offline',
+    'بجيب الجلسة من الأرشيف…': 'Getting the session from the archive…',
+    'مقدرتش أقرا عنوان الريل من الصفحة — اكتبه هنا قبل الحفظ.': 'Could not read the reel title from the page — type it here before saving.',
+    'اكتب العنوان الأول — مش هحفظ عنوان فاضي.': 'Type the title first — I will not save an empty title.',
     'اتاخدت الجلسة من الأرشيف ✓': 'Session taken from the archive ✓',
     'مفيش جلسة في الأرشيف — افتح الأرشيف وسجّل دخول فيه الأول.': 'No session in the archive — open the archive and sign in there first.',
     'مش داخل — اكتب الإيميل وكلمة السر فوق مرة واحدة.': 'Not signed in — enter the email and password above once.',
@@ -90,6 +93,7 @@
   }
 
   async function refreshWho() {
+    if (!(await NET.session())) setStatus(L('بجيب الجلسة من الأرشيف…'), '');
     const cur = await NET.current();
     const s = cur && cur.session;
     const issue = NET.issue ? NET.issue() : null;
@@ -142,6 +146,11 @@
 
   async function save() {
     if (!(await NET.signedIn())) { setStatus(L('محتاج تدخل الأول'), 'bad'); $('signCard').hidden = false; return; }
+    if (!String($('title').value || '').trim()) {
+      setStatus(L('اكتب العنوان الأول — مش هحفظ عنوان فاضي.'), 'bad');
+      try { $('title').focus(); } catch (e) {}
+      return;
+    }
     const btn = $('save');
     btn.disabled = true;
     setStatus(L('بيتحفظ…'), '');
@@ -186,6 +195,10 @@
     $('url').value = state.item.url;
     $('title').value = state.item.title;
     if (!state.item.thumb) setStatus(L('الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط'), '');
+    if (!state.item.title) {
+      setStatus(L('مقدرتش أقرا عنوان الريل من الصفحة — اكتبه هنا قبل الحفظ.'), 'bad');
+      try { $('title').focus(); } catch (e) {}
+    }
     renderThumb();
     await refreshWho();
     if (await NET.signedIn()) await loadTags();

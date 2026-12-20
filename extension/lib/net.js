@@ -46,6 +46,7 @@
     let best = mine || null;
     let fromApp = false;
     if (app && (!mine || Number(app.expires_at || 0) > Number(mine.expires_at || 0))) { best = app; fromApp = true; }
+    // بنخزّنها في الإضافة كمان، فبعد كده بتتجدد لوحدها ومحتاجش تاب الأرشيف تاني
     if (best) await setSession(best);
     return best ? { session: best, fromApp: fromApp } : null;
   }
