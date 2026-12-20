@@ -2740,3 +2740,8 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   html.fra-gate #view-signin { padding: 16px 12px; align-items: flex-start; padding-top: 8dvh; }
   html.fra-gate .signin-wrap { max-width: none; }
 }
+
+/* v130: زر «شغّل بالصوت» كبير وواضح فوق مساحة المشغل */
+.stage-play.is-sound .stage-play-btn { width: 62px; height: 62px; }
+.stage-play.is-sound .stage-play-label { font-size: 15px; font-weight: 800; letter-spacing: .2px; }
+.stage-play.is-sound { padding: 16px 22px; border-radius: 16px; }

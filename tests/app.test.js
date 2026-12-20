@@ -1181,3 +1181,38 @@ test('مشغل فيسبوك: بيتفتح من غير autoplay عشان الصو
   assert.equal(note.hidden, false, 'الملاحظة ظاهرة');
   assert.match(note.textContent, /الصوت/);
 });
+
+test('مشغل فيسبوك: زر كبير «شغّل بالصوت» وملاحظة وزر إعادة تحميل', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f2', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  app.navigateTo('#/watch/f2');
+  await new Promise((r) => setTimeout(r, 80));
+  const label = doc.querySelector('#watchPlay .stage-play-label').textContent;
+  assert.match(label, /شغّل بالصوت/);
+  assert.equal(doc.getElementById('watchPlay').classList.contains('is-sound'), true);
+  doc.getElementById('watchPlay').click();
+  const iframe = doc.querySelector('#watchFrame iframe');
+  assert.match(iframe.getAttribute('src'), /autoplay=false/);
+  assert.equal(doc.getElementById('stSoundRetry').hidden, false, 'زر إعادة التحميل ظاهر');
+  const note = doc.getElementById('stLockNote');
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /الصوت/);
+});
+
+test('يوتيوب: زرار الكتم بيبعت أوامر للمشغل عبر الـAPI', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'y1', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })], prefs: {} } });
+  app.navigateTo('#/watch/y1');
+  await new Promise((r) => setTimeout(r, 80));
+  doc.getElementById('watchPlay').click();
+  const iframe = doc.querySelector('#watchFrame iframe');
+  const sent = [];
+  // بنراقب postMessage اللي بيتكلم مع مشغل يوتيوب
+  window.postMessage = () => {};
+  iframe.contentWindow.postMessage = (msg) => sent.push(msg);
+  const mute = doc.getElementById('stMute');
+  assert.equal(mute.disabled, false, 'زرار الكتم شغال على يوتيوب');
+  mute.click();
+  mute.click();
+  const cmds = sent.map((m) => { try { return JSON.parse(m).func; } catch (e) { return ''; } });
+  assert.ok(cmds.indexOf('mute') > -1, 'أمر كتم اتبعت');
+  assert.ok(cmds.indexOf('unMute') > -1, 'أمر فتح الصوت اتبعت');
+});

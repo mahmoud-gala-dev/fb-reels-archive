@@ -2140,7 +2140,13 @@
       els.watchPoster.hidden = true;
       els.watchPh.hidden = busy.has(entry.id);
     }
-    els.watchPlay.querySelector('.stage-play-label').textContent = (mediaCaps(entry).src || F.embedUrl(entry)) ? 'تشغيل الريل' : 'مش متاح جوه المشغل';
+    const _caps = mediaCaps(entry);
+    const _has = !!(_caps.src || F.embedUrl(entry));
+    const _fb = _caps.kind === 'facebook';
+    els.watchPlay.querySelector('.stage-play-label').textContent = !_has
+      ? 'مش متاح جوه المشغل'
+      : (_fb ? 'شغّل بالصوت 🔊' : 'تشغيل الريل');
+    els.watchPlay.classList.toggle('is-sound', _fb);
 
     fillCollectSelects(entry);
     renderWatchTags(entry);
@@ -2329,13 +2335,15 @@
     });
     const rateBox = els.stageTools.querySelector('.st-rate');
     if (rateBox) rateBox.classList.toggle('is-locked', !rateOk);
+    const isFb = caps && caps.kind === 'facebook';
     if (lockNote) {
-      const isFb = caps && caps.kind === 'facebook';
       lockNote.hidden = rateOk && !isFb;
       lockNote.textContent = isFb
-        ? L('دوس تشغيل جوه الفيديو — كده الصوت بيشتغل (المشغل مابيبدأش لوحده عشان الصوت مايتقفلش).', 'Press play inside the video so the sound comes on (it does not start on its own, so it is not muted).')
+        ? L('الصوت جوّه مشغل فيسبوك — لو لسه مكتوم دوس أيقونة الصوت، أو جرّب الزر ده.', 'Sound lives inside Facebook\'s player — if it is still muted use its speaker icon, or try this button.')
         : (rateOk ? '' : 'السرعة من داخل المشغل');
     }
+    const snd = document.getElementById('stSoundRetry');
+    if (snd) snd.hidden = !isFb;
     ['stLoop', 'stMute'].forEach((id) => {
       const b = document.getElementById(id);
       if (!b) return;
@@ -3120,7 +3128,8 @@
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
     const caps = mediaCaps(entry);
-    const src = caps.src || F.embedUrl(entry, { width, height, autoplay: caps.kind !== 'facebook' });
+    // الضغطة دي تفعيل مستخدم، فبنفتح فيسبوك بـautoplay=true — أقرب طريقة للصوت من غير ما يفتح مكتوم
+    const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
     if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
     if (els.stageTools) els.stageTools.hidden = false;
@@ -3154,8 +3163,13 @@
         ytCmd('setPlaybackRate', [rate]);
         if (state.prefs && state.prefs.loop) ytCmd('setLoop', [1]);
       };
-      frame.addEventListener('load', () => { apply(); setTimeout(apply, 900); });
-      setTimeout(apply, 1200);
+      const unmute = () => {
+        const b = document.getElementById('stMute');
+        const muted = b && b.getAttribute('aria-pressed') === 'true';
+        if (!muted) { ytCmd('unMute', []); }
+      };
+      frame.addEventListener('load', () => { apply(); unmute(); setTimeout(() => { apply(); unmute(); }, 900); });
+      setTimeout(() => { apply(); unmute(); }, 1200);
     }
   }
 
@@ -5607,8 +5621,26 @@
       const on = stMute.getAttribute('aria-pressed') !== 'true';
       stMute.setAttribute('aria-pressed', on ? 'true' : 'false');
       const vid = nativeVideo();
-      if (vid) vid.muted = on;
-      else ytCmd(on ? 'mute' : 'unMute');
+      if (vid) {
+        vid.muted = on;
+        if (!on) { try { void vid.play(); } catch (e) { /* تجاهل */ } }
+        return;
+      }
+      // يوتيوب شغال في iframe — الأوامر بتمر عبر الـAPI
+      ytCmd(on ? 'mute' : 'unMute', []);
+      if (!on) ytCmd('playVideo', []);
+    });
+    const sndRetry = document.getElementById('stSoundRetry');
+    if (sndRetry) sndRetry.addEventListener('click', () => {
+      // إعادة تحميل إطار فيسبوك من جديد جوه ضغطة المستخدم — أفضل فرصة للصوت
+      const entry = findEntry(route.id);
+      if (!entry) return;
+      const box = els.watchStage.getBoundingClientRect();
+      const width = Math.max(200, Math.round(box.width || 360));
+      const height = Math.max(300, Math.round(box.height || 640));
+      const src = F.embedUrl(entry, { width: width, height: height, autoplay: false });
+      els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '&_r=' + Date.now() +
+        '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
