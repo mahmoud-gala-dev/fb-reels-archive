@@ -513,6 +513,7 @@
     if (/^\/review(\?|$)/.test(raw)) return { view: 'review', id: '' };
     if (/^\/articles(\?|$)/.test(raw)) return { view: 'articles', id: '' };
     if (/^\/topics(\?|$)/.test(raw)) return { view: 'topics', id: '' };
+    if (/^\/signin(\?|$)/.test(raw)) return { view: 'signin', id: '' };
     return { view: 'grid', id: '' };
   }
 

@@ -161,6 +161,62 @@ test('الإعدادات: بتفتح وتقفل وبتعرض حالة النسخ
   assert.equal(doc.getElementById('settingsModal').hidden, true);
 });
 
+test('صفحة الدخول: مسار مستقل، حالة «محلي بس»، ورسالة خطأ واضحة', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  app.navigateTo('#/signin');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().view, 'signin');
+  assert.equal(doc.getElementById('view-signin').hidden, false);
+  assert.equal(doc.getElementById('view-grid').hidden, true);
+  assert.equal(doc.getElementById('siForm').hidden, false);
+  assert.equal(doc.getElementById('siDone').hidden, true);
+  // من غير إعدادات مشروع: الحالة «مش مظبوط»
+  assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'unconfigured');
+  assert.match(doc.getElementById('siState').textContent, /مش مظبوط/);
+  // وبعد ما المشروع يتظبط: «محلي بس»
+  window.FRA_CLOUD.configured = () => true;
+  app.renderSignIn();
+  assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'local');
+  assert.match(doc.getElementById('siState').textContent, /محلي/);
+
+  window.FRA_CLOUD.signIn = async () => ({ ok: false, reason: 'bad-credentials' });
+  doc.getElementById('siEmail').value = 'someone@example.com';
+  doc.getElementById('siPass').value = 'wrong';
+  const res = await app.signInPage();
+  assert.equal(res.ok, false);
+  assert.match(doc.getElementById('siOut').textContent, /غلط/);
+  assert.equal(doc.getElementById('siForm').hidden, false);
+
+  window.FRA_CLOUD.signIn = async () => ({ ok: false, reason: 'network' });
+  await app.signInPage();
+  assert.match(doc.getElementById('siOut').textContent, /مفيش اتصال/);
+
+  window.FRA_CLOUD.signIn = async () => ({ ok: false, reason: 'not-configured' });
+  await app.signInPage();
+  assert.match(doc.getElementById('siOut').textContent, /مش مظبوط/);
+});
+
+test('صفحة الدخول: بعد الدخول بتعرض الحساب وتخفي الفورم، والخروج بيرجعها', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  window.FRA_CLOUD.configured = () => true;
+  window.localStorage.setItem('fra.sb.session.v1', JSON.stringify({
+    access_token: 't', refresh_token: 'r', expires_at: Date.now() + 3600e3, user_id: 'u1', email: 'mr.bean.mg22@gmail.com'
+  }));
+  app.navigateTo('#/signin');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doc.getElementById('siForm').hidden, true);
+  assert.equal(doc.getElementById('siDone').hidden, false);
+  assert.match(doc.getElementById('siWho').textContent, /mr\.bean\.mg22@gmail\.com/);
+  assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'synced');
+  assert.match(doc.getElementById('cloudStateChip').textContent, /متزامن/);
+
+  app.signOutPage();
+  assert.equal(doc.getElementById('siForm').hidden, false);
+  assert.equal(doc.getElementById('siDone').hidden, true);
+  assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'local');
+  assert.equal(window.localStorage.getItem('fra.sb.session.v1'), null);
+});
+
 test('مدخل الإعدادات ظاهر بنص في الشريط الجانبي وبيعمل نفس النافذة', async () => {
   const { doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
   const entryBtn = doc.getElementById('railSettingsEntry');

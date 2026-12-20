@@ -92,7 +92,8 @@
       'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
       'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory',
       'artAi', 'askQ', 'askGo', 'askOut', 'askAnswer', 'askBox',
-      'setSbUrl', 'setSbKey', 'setSbSave', 'setSbCfgOut', 'setSbEmail', 'setSbPass', 'setSbSignIn', 'setSbSignOut', 'setSbAuthOut', 'setSbSync', 'setSbSyncOut'
+      'setSbUrl', 'setSbKey', 'setSbSave', 'setSbCfgOut', 'setSbEmail', 'setSbPass', 'setSbSignIn', 'setSbSignOut', 'setSbAuthOut', 'setSbSync', 'setSbSyncOut',
+      'setSbOpenSignIn', 'viewSignin', 'cloudStateChip', 'siState', 'siForm', 'siEmail', 'siPass', 'siGo', 'siOut', 'siDone', 'siWho', 'siSyncNow', 'siSignOut', 'siSyncOut', 'siCfgOut', 'siBack'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -104,6 +105,7 @@
     els.viewReview = document.getElementById('view-review');
     els.viewArticles = document.getElementById('view-articles');
     els.viewTopics = document.getElementById('view-topics');
+    els.viewSignin = document.getElementById('view-signin');
     els.stageTools = document.getElementById('stageTools');
   }
 
@@ -805,12 +807,14 @@
     if (els.viewArticle) els.viewArticle.hidden = route.view !== 'article';
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
+    if (els.viewSignin) els.viewSignin.hidden = route.view !== 'signin';
     if (route.view === 'watch') renderWatch(entry);
     else if (route.view === 'article') {
       const ae = findEntry(route.id);
       if (!ae) { route = { view: 'grid', id: '' }; toast('الفيديو ده مش موجود.', 'warn'); els.viewGrid.hidden = false; renderGrid(); }
       else { artMode = route.edit ? 'edit' : 'read'; renderArticle(ae); }
     }
+    else if (route.view === 'signin') renderSignIn();
     else if (route.view === 'trash') renderTrash();
     else if (route.view === 'review') renderReview();
     else if (route.view === 'articles') renderArticles();
@@ -6991,6 +6995,98 @@
     return L('داخل كـ' + (s.email || '—') + ' · ' + api.pendingCount() + ' تغيير مستني رفع', 'Signed in as ' + (s.email || '—') + ' · ' + api.pendingCount() + ' pending changes');
   }
 
+  /* ===== صفحة الدخول (v110) ===== */
+  function cloudState() {
+    const api = cloudApi();
+    if (!api || !api.configured()) return { key: 'unconfigured', ar: 'مش مظبوط', en: 'Not set up' };
+    if (!api.signedIn()) return { key: 'local', ar: 'محلي بس', en: 'Local only' };
+    return { key: 'synced', ar: 'متزامن', en: 'Synced' };
+  }
+
+  function renderCloudChip() {
+    const chip = els.cloudStateChip;
+    if (!chip) return;
+    const st = cloudState();
+    chip.dataset.state = st.key;
+    chip.setAttribute('aria-label', L('حالة المزامنة: ' + st.ar, 'Sync state: ' + st.en));
+    chip.setAttribute('title', L('حالة المزامنة: ' + st.ar + ' — اضغط للدخول', 'Sync state: ' + st.en + ' — click to sign in'));
+    const lab = chip.querySelector('.cloud-chip-label');
+    if (lab) lab.textContent = L(st.ar, st.en);
+  }
+
+  function renderSignIn() {
+    const api = cloudApi();
+    const st = cloudState();
+    if (els.siState) {
+      els.siState.dataset.state = st.key;
+      els.siState.textContent = st.key === 'synced'
+        ? L('متزامن — الشغل بيتحفظ على السحابة كمان.', 'Synced — your work is saved to the cloud too.')
+        : st.key === 'local'
+          ? L('محلي بس — كل حاجة على الجهاز ده، ومفيش رفع للسحابة.', 'Local only — everything stays on this device, nothing is uploaded.')
+          : L('مش مظبوط — عنوان المشروع أو المفتاح العام ناقص.', 'Not set up — the project URL or anon key is missing.');
+    }
+    const signed = !!(api && api.signedIn());
+    if (els.siForm) els.siForm.hidden = signed;
+    if (els.siDone) els.siDone.hidden = !signed;
+    if (signed) {
+      const s = api.session() || {};
+      if (els.siWho) els.siWho.textContent = L('داخل كـ ' + (s.email || '—'), 'Signed in as ' + (s.email || '—'));
+    }
+    if (els.siCfgOut) {
+      const c = api ? api.cfg() : { url: '' };
+      els.siCfgOut.textContent = c.url
+        ? L('المشروع: ' + c.url.replace(/^https:\/\//, '') + ' — المفتاح العام محفوظ.', 'Project: ' + c.url.replace(/^https:\/\//, '') + ' — anon key saved.')
+        : L('مفيش مشروع مظبوط — حطه من الإعدادات.', 'No project configured — set it in settings.');
+    }
+    renderCloudChip();
+  }
+
+  function signInError(res) {
+    if (res.reason === 'bad-credentials') return L('الإيميل أو كلمة السر غلط. راجعهم وجرب تاني.', 'Wrong email or password. Check them and try again.');
+    if (res.reason === 'network') return L('مفيش اتصال بالنت. التطبيق شغال عادي محليًا — جرب لما النت يرجع.', 'No network connection. The app keeps working locally — try again when you are back online.');
+    if (res.reason === 'not-configured') return L('المشروع مش مظبوط في التطبيق — العنوان أو المفتاح العام ناقص.', 'The project is not configured — the URL or anon key is missing.');
+    if (res.reason === 'missing-fields') return L('اكتب الإيميل وكلمة السر الأول.', 'Enter the email and the password first.');
+    if (res.reason === 'http-429' || /rate|too many/i.test(res.message || '')) return L('محاولات كتير في وقت قصير — استنى دقيقة وجرب تاني.', 'Too many attempts — wait a minute and try again.');
+    if (res.reason === 'http-400') return L('البيانات مش مقبولة من السيرفر. راجع الإيميل وكلمة السر.', 'The server rejected the details. Check the email and password.');
+    if (res.reason === 'http-500' || res.reason === 'http-503') return L('السيرفر واقع دلوقتي — جرب بعد شوية.', 'The server is down right now — try again shortly.');
+    return L('الدخول فشل: ' + (res.message || res.reason), 'Sign-in failed: ' + (res.message || res.reason));
+  }
+
+  async function signInPage() {
+    const api = cloudApi();
+    if (!api) return null;
+    const email = ((els.siEmail && els.siEmail.value) || '').trim();
+    const pass = (els.siPass && els.siPass.value) || '';
+    if (els.siGo) { els.siGo.disabled = true; els.siGo.textContent = L('بدخّل…', 'Signing in…'); }
+    setHint(els.siOut, '', '');
+    let res;
+    try {
+      res = await api.signIn(email, pass);
+    } finally {
+      if (els.siGo) { els.siGo.disabled = false; els.siGo.textContent = L('دخول', 'Sign in'); }
+    }
+    if (!res || !res.ok) {
+      setHint(els.siOut, signInError(res || { reason: 'unknown' }), 'bad');
+      renderCloudChip();
+      return res;
+    }
+    if (els.siPass) els.siPass.value = '';
+    setHint(els.siOut, L('تم الدخول ✓', 'Signed in ✓'), 'good');
+    renderSignIn();
+    renderCloudSettings();
+    toast(L('اتسجّل الدخول — هزامن في الخلفية.', 'Signed in — syncing in the background.'), 'ok');
+    void cloudSync('signin');
+    return res;
+  }
+
+  function signOutPage() {
+    const api = cloudApi();
+    if (api) api.signOut();
+    renderSignIn();
+    renderCloudSettings();
+    toast(L('اتسجل الخروج — الشغل المحلي زي ما هو.', 'Signed out — local work stays as is.'), 'ok');
+  }
+
   function renderCloudSettings() {
     const api = cloudApi();
     if (els.setSbCfgOut) setHint(els.setSbCfgOut, api ? (api.configured() ? L('الإعدادات محفوظة ✓', 'Settings saved ✓') : L('ناقص عنوان أو مفتاح.', 'URL or key missing.')) : L('مش متاح.', 'Unavailable.'), api && api.configured() ? 'good' : '');
@@ -6998,6 +7094,7 @@
     if (els.setSbSyncOut && !els.setSbSyncOut.textContent) setHint(els.setSbSyncOut, api && api.configured() ? L('جاهز.', 'Ready.') : L('محتاج الإعدادات الأول.', 'Needs config first.'), '');
     if (els.setSbUrl && !els.setSbUrl.value) els.setSbUrl.value = api ? api.cfg().url : '';
     if (els.setSbKey && !els.setSbKey.value) els.setSbKey.value = api ? api.cfg().anonKey : '';
+    renderCloudChip();
   }
 
   async function cloudSignIn() {
@@ -7095,6 +7192,12 @@
       toast(L('اتسجل الخروج — الشغل المحلي زي ما هو.', 'Signed out — local work stays as is.'), 'ok');
     });
     if (els.setSbSync) els.setSbSync.addEventListener('click', () => { void cloudSync('manual'); });
+    if (els.setSbOpenSignIn) els.setSbOpenSignIn.addEventListener('click', () => { closeSettings(); navigateTo('#/signin'); });
+    if (els.siForm) els.siForm.addEventListener('submit', (ev) => { ev.preventDefault(); void signInPage(); });
+    if (els.siSignOut) els.siSignOut.addEventListener('click', signOutPage);
+    if (els.siSyncNow) els.siSyncNow.addEventListener('click', () => { void cloudSync('manual'); });
+    if (els.siBack) els.siBack.addEventListener('click', () => navigateTo('#/'));
+    if (els.cloudStateChip) els.cloudStateChip.addEventListener('click', () => navigateTo('#/signin'));
     startCloudAuto();
   }
 
@@ -7327,6 +7430,10 @@
     suggestTagsForSaved: suggestTagsForSaved,
     cloudSync: cloudSync,
     cloudSignIn: cloudSignIn,
+    signInPage: signInPage,
+    signOutPage: signOutPage,
+    renderSignIn: renderSignIn,
+    cloudState: cloudState,
     cloudStatusLine: cloudStatusLine,
     startCloudAuto: startCloudAuto,
     bindV100: bindV100,

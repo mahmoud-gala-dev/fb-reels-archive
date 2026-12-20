@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="109">
+<meta name="app-version" content="110">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=109">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=109">
-<link rel="stylesheet" href="styles.css?v=109">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=110">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=110">
+<link rel="stylesheet" href="styles.css?v=110">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -116,6 +116,9 @@
       </button>
       <button id="installBtn" class="icon-btn install-btn" type="button" hidden aria-label="ثبّت التطبيق" title="ثبّت التطبيق على جهازك">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10"/><path d="M8 9.5l4 4 4-4"/><path d="M4.5 15.5v2.5A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2.5"/></svg>
+      </button>
+      <button type="button" id="cloudStateChip" class="cloud-chip" aria-live="polite" title="حالة المزامنة">
+        <span class="cloud-dot" aria-hidden="true"></span><span class="cloud-chip-label">محلي بس</span>
       </button>
       <div class="menu-wrap">
         <button id="menuBtn" class="icon-btn" type="button" aria-label="قائمة الأدوات" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
@@ -910,6 +913,48 @@
           </div>
         </div>
       </section>
+
+      <section id="view-signin" class="view" hidden>
+        <div class="signin-wrap">
+          <div class="signin-card">
+            <div class="signin-head">
+              <span class="signin-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg></span>
+              <div>
+                <h2 class="signin-title">تسجيل الدخول</h2>
+                <p class="signin-sub">حساب واحد بس للأرشيف — المزامنة بتحصل لما تدخل، والتطبيق شغال أوفلاين من غيره.</p>
+              </div>
+            </div>
+
+            <p class="cloud-state" id="siState"></p>
+
+            <form class="signin-form" id="siForm" autocomplete="on">
+              <label class="signin-field">
+                <span>الإيميل</span>
+                <input id="siEmail" type="email" name="email" autocomplete="username" dir="ltr" placeholder="you@example.com" required>
+              </label>
+              <label class="signin-field">
+                <span>كلمة السر</span>
+                <input id="siPass" type="password" name="password" autocomplete="current-password" dir="ltr" placeholder="••••••••" required>
+              </label>
+              <button type="submit" class="btn primary signin-go" id="siGo">دخول</button>
+              <p class="set-hint signin-err" id="siOut" role="status" aria-live="polite"></p>
+            </form>
+
+            <div class="signin-done" id="siDone" hidden>
+              <p class="set-hint" id="siWho"></p>
+              <div class="set-row">
+                <button type="button" class="btn primary small" id="siSyncNow">زامن دلوقتي</button>
+                <button type="button" class="btn ghost small danger" id="siSignOut">خروج من الحساب</button>
+              </div>
+              <p class="set-hint" id="siSyncOut"></p>
+            </div>
+
+            <p class="muted small signin-note">مفيش تسجيل حساب من هنا — الحساب بيتعمل مرة واحدة من لوحة Supabase. عنوان المشروع والمفتاح العام مظبوطين جوه التطبيق، مش محتاج تكتبهم.</p>
+            <p class="muted small signin-note" id="siCfgOut"></p>
+            <button type="button" class="btn ghost small" id="siBack">→ رجوع للأرشيف</button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1141,6 +1186,7 @@
         <div class="set-row">
           <button type="button" class="btn primary small" id="setSbSignIn">دخول</button>
           <button type="button" class="btn ghost small" id="setSbSignOut">خروج</button>
+          <button type="button" class="btn ghost small" id="setSbOpenSignIn">صفحة الدخول</button>
         </div>
         <p class="set-hint" id="setSbAuthOut"></p>
         <div class="set-row">
@@ -1213,15 +1259,15 @@
   </div>
 </div>
 
-<script defer src="vendor/sweetalert2.all.min.js?v=109"></script>
-<script src="core.js?v=109"></script>
-<script src="supabase.config.js?v=109"></script>
-<script src="cloud-core.js?v=109"></script>
-<script src="cloud.js?v=109"></script>
-<script defer src="vendor/flatpickr.min.js?v=109"></script>
-<script defer src="vendor/flatpickr.ar.js?v=109"></script>
-<script defer src="vendor/tom-select.min.js?v=109"></script>
-<script src="i18n.js?v=109"></script>
-<script src="app.js?v=109"></script>
+<script defer src="vendor/sweetalert2.all.min.js?v=110"></script>
+<script src="core.js?v=110"></script>
+<script src="supabase.config.js?v=110"></script>
+<script src="cloud-core.js?v=110"></script>
+<script src="cloud.js?v=110"></script>
+<script defer src="vendor/flatpickr.min.js?v=110"></script>
+<script defer src="vendor/flatpickr.ar.js?v=110"></script>
+<script defer src="vendor/tom-select.min.js?v=110"></script>
+<script src="i18n.js?v=110"></script>
+<script src="app.js?v=110"></script>
 </body>
 </html>
