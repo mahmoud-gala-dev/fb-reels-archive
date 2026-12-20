@@ -630,7 +630,12 @@
     'اقيس المساحة': 'Measure storage',
     'الإصدار والأخطاء': 'Version and errors',
     'انسخ السجل': 'Copy log',
-    'امسح السجل': 'Clear log'
+    'امسح السجل': 'Clear log',
+    'الإعدادات والنسخ': 'Settings & backups',
+    'الأرشيف القديم': 'Old archive',
+    'النسخة الاحتياطية': 'Backup',
+    'استيراد من ملف': 'Import from a file',
+    'مزامنة اتجاهين (Gist)': 'Two-way sync (Gist)'
   });
 
   window.FRA_I18N = {

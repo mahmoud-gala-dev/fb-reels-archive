@@ -72,7 +72,7 @@
       'editPosterHint', 'editCancel', 'editCancel2', 'importFile',
       'trashList', 'trashEmpty', 'trashNote', 'trashBack',
       'backupBar', 'backupBarText', 'backupNow', 'backupLater',
-      'selTag', 'selFav', 'selExport', 'railSettings',
+      'selTag', 'selFav', 'selExport', 'railSettings', 'railSettingsEntry',
       'settingsModal', 'settingsClose', 'setBackupInfo', 'setBackupNow', 'setRestore',
       'impFb', 'impBm', 'impOut',
       'viewReview', 'reviewList', 'reviewNote', 'reviewDigest', 'reviewBack',
@@ -4965,6 +4965,7 @@
     if (els.trashBack) els.trashBack.addEventListener('click', () => navigateTo('#/'));
     if (els.trashEmpty) els.trashEmpty.addEventListener('click', emptyTrash);
     if (els.railSettings) els.railSettings.addEventListener('click', openSettings);
+    if (els.railSettingsEntry) els.railSettingsEntry.addEventListener('click', () => { closeRailDrawer(); openSettings(); });
     if (els.settingsClose) els.settingsClose.addEventListener('click', closeSettings);
     if (els.settingsModal) els.settingsModal.addEventListener('click', (ev) => { if (ev.target === els.settingsModal) closeSettings(); });
     if (els.readerModal) els.readerModal.addEventListener('click', (ev) => { if (ev.target === els.readerModal) closeReader(); });
