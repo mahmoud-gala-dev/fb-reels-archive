@@ -1062,3 +1062,20 @@ test('البوابة: الخروج بيرجع لصفحة الدخول وبيمس
   assert.equal(doc.getElementById('siForm').hidden, false);
   assert.equal(window.localStorage.getItem('fra.sb.session.v1'), null);
 });
+
+test('السحابة: الجهاز الجديد بينزل المقالة ولون التاج والإعدادات من القاعدة', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const got = await app.applyCloudAux({
+    articles: { r1: { markdown: '# مقالة', html: '', updatedAt: '2026-12-20T10:00:00.000Z', rev: 1 } },
+    tagMeta: { 'سفر': { name: 'سفر', color: '#123456', parent: '', hidden: false, pinned: false, rev: 3 } },
+    folders: [{ id: 'f1', name: 'مجلد' }],
+    sections: [],
+    prefs: { pageSize: 24, theme: 'light' },
+    meta: {}
+  }, true);
+  assert.equal(got, 1, 'المقالة اتكتبت في IndexedDB');
+  assert.equal(app.state().tagMeta['سفر'].color, '#123456');
+  assert.equal(app.state().folders.length, 1);
+  assert.equal(app.state().prefs.pageSize, 24);
+  assert.equal(doc.documentElement.getAttribute('data-theme'), 'light');
+});

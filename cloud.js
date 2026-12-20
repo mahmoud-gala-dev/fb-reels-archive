@@ -276,7 +276,9 @@
         added: pulled.added,
         updated: pulled.updated,
         conflicts: plan.conflicts.length,
-        entries: pulled.entries
+        entries: pulled.entries,
+        // v117: كل الجداول المساعدة زي ما هي في السحابة — المستدعي بياخد منها اللي ناقص عنده بس
+        remoteState: C.rowsToState(remote.rows)
       };
     } finally {
       releaseLock(clientId);

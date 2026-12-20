@@ -7182,10 +7182,62 @@
     return res;
   }
 
+  /* v117: الجداول المساعدة بتنزل من السحابة كمان — مقالة، تاجات بلونها، فولدرز، إعدادات.
+     بناخد اللي ناقص عندنا بس (أو أحدث)، عشان الجهاز اللي شغال عليه ميتغلبش على السحابة. */
+  async function applyCloudAux(remote, freshDevice) {
+    if (!remote) return 0;
+    let artsGot = 0;
+    const arts = remote.articles || {};
+    for (const id of Object.keys(arts)) {
+      const row = arts[id] || {};
+      if (!row.markdown && !row.html) continue;
+      const cur = await idb.get(ART_STORE, id);
+      const remoteAt = Date.parse(row.updatedAt || '') || 0;
+      const curAt = cur ? (Date.parse(cur.updatedAt || '') || 0) : 0;
+      if (!cur || (remoteAt && remoteAt > curAt + 1000)) {
+        await idb.set(ART_STORE, id, {
+          markdown: row.markdown || '', html: row.html || '',
+          updatedAt: row.updatedAt || new Date().toISOString(), fromCloud: true
+        });
+        artsGot += 1;
+      }
+    }
+    const tags = remote.tagMeta || {};
+    Object.keys(tags).forEach((k) => {
+      const row = tags[k] || {};
+      const cur = state.tagMeta[k];
+      const remoteRev = Number(row.rev) || 0;
+      const curRev = Number(cur && cur.rev) || 0;
+      if (!cur || remoteRev > curRev) {
+        state.tagMeta[k] = Object.assign({}, cur || {}, {
+          name: row.name || k, color: row.color || '', parent: row.parent || '',
+          hidden: !!row.hidden, pinned: !!row.pinned, rev: remoteRev
+        });
+      }
+    });
+    (remote.folders || []).forEach((f) => {
+      if (!state.folders.some((x) => String(x.id) === String(f.id))) state.folders.push(f);
+    });
+    (remote.sections || []).forEach((f) => {
+      if (!state.sections.some((x) => String(x.id) === String(f.id))) state.sections.push(f);
+    });
+    if (freshDevice && remote.prefs && Object.keys(remote.prefs).length) {
+      state.prefs = Object.assign({}, state.prefs, remote.prefs);
+      applyTheme();
+      if (els.pageSize && state.prefs.pageSize) els.pageSize.value = String(state.prefs.pageSize);
+      if (els.sort && state.prefs.sort) els.sort.value = state.prefs.sort;
+      if (els.onlyFav) els.onlyFav.checked = !!state.prefs.onlyFav;
+    }
+    save();
+    if (artsGot) refreshCurrentView();
+    return artsGot;
+  }
+
   async function cloudSync(reason) {
     const api = cloudApi();
     if (!api || !api.configured() || !api.signedIn() || cloudBusy) return null;
     cloudBusy = true;
+    const freshDevice = !state.entries.length && !(state.meta && state.meta.cloudHydratedAt);
     if (els.setSbSyncOut) setHint(els.setSbSyncOut, L('بزامن…', 'Syncing…'), '');
     try {
       const res = await api.syncNow(state, { clientId: 'tab-' + Math.random().toString(36).slice(2, 8) });
@@ -7203,6 +7255,12 @@
         state.entries = res.entries.map(F.migrateEntry);
         save();
         refreshCurrentView();
+      }
+      if (res.remoteState) {
+        await applyCloudAux(res.remoteState, freshDevice);
+        state.meta = state.meta || {};
+        if (!state.meta.cloudHydratedAt) state.meta.cloudHydratedAt = new Date().toISOString();
+        save();
       }
       const bits = [L('رفعت ' + res.pushed, res.pushed + ' pushed'), L('نزّلت ' + res.pulled, res.pulled + ' pulled')];
       if (res.added) bits.push(L('جديد ' + res.added, res.added + ' new'));
@@ -7518,6 +7576,7 @@
     askContext: askContext,
     suggestTagsForSaved: suggestTagsForSaved,
     cloudSync: cloudSync,
+    applyCloudAux: applyCloudAux,
     cloudSignIn: cloudSignIn,
     signInPage: signInPage,
     signOutPage: signOutPage,
