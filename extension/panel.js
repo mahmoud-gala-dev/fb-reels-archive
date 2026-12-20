@@ -21,6 +21,13 @@
     'مفيش نت': 'No network', 'الرابط مش صالح': 'That link is not valid',
     'محتاج تدخل الأول': 'Sign in first',
     'مش متصل': 'Offline',
+    'مش داخل — اكتب الإيميل وكلمة السر فوق مرة واحدة.': 'Not signed in — enter the email and password above once.',
+    'مش متصل — الحفظ مش هينفع لحد ما النت يرجع.': 'Offline — saving will not work until the connection is back.',
+    'ادخل الأول عشان تحفظ': 'Sign in first to save',
+    'هيظهر في الأرشيف خلال لحظات.': 'It will show in the archive in a moment.',
+    'الرابط مش صالح — افتح صفحة الفيديو نفسها وجرب تاني': 'That link is not valid — open the video page itself and try again',
+    'مفيش نت — الحفظ مش هينفع دلوقتي': 'No network — cannot save right now',
+    'الإضافة مش مظبوطة على مشروع الأرشيف': 'The extension is not set up for the archive project',
     'الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط': 'No image on the page — a fallback thumbnail is made from the link'
   };
   let lang = 'ar';
@@ -84,6 +91,12 @@
     const issue = NET.issue ? NET.issue() : null;
     $('who').textContent = s && s.email ? s.email + (issue ? ' · ' + L('مش متصل') : '') : L('مش داخل');
     $('signCard').hidden = !!s;
+    // زرار الحفظ مايبقاش شكله شغال وهو مش هيعمل حاجة
+    $('save').disabled = !s;
+    $('save').textContent = s ? L('احفظ في الأرشيف') : L('ادخل الأول عشان تحفظ');
+    if (!s) setStatus(L('مش داخل — اكتب الإيميل وكلمة السر فوق مرة واحدة.'), 'bad');
+    else if (issue) setStatus(L('مش متصل — الحفظ مش هينفع لحد ما النت يرجع.'), 'bad');
+    else if ($('status').dataset.kind === 'bad') setStatus('', '');
   }
 
   async function loadTags() {
@@ -135,14 +148,15 @@
     });
     btn.disabled = false;
     if (!res.ok) {
-      const msg = res.reason === 'bad-url' ? L('الرابط مش صالح')
+      const msg = res.reason === 'bad-url' ? L('الرابط مش صالح — افتح صفحة الفيديو نفسها وجرب تاني')
         : res.reason === 'no-session' || res.reason === 'refresh-failed' ? L('محتاج تدخل الأول')
-        : res.reason === 'network' ? L('مفيش نت')
-        : L('الحفظ فشل') + (res.message ? ': ' + res.message : '');
+        : res.reason === 'offline' || res.reason === 'network' ? L('مفيش نت — الحفظ مش هينفع دلوقتي')
+        : res.reason === 'not-configured' ? L('الإضافة مش مظبوطة على مشروع الأرشيف')
+        : L('الحفظ فشل') + (res.reason ? ' (' + res.reason + ')' : '') + (res.message ? ': ' + res.message : '');
       setStatus(msg, 'bad');
       return;
     }
-    setStatus(L('اتحفظ ✓') + ' — ' + (res.already ? L('كان موجود واتحدّث') : L('جديد')), 'ok');
+    setStatus(L('اتحفظ ✓') + ' — ' + (res.already ? L('كان موجود واتحدّث') : L('جديد')) + ' · ' + L('هيظهر في الأرشيف خلال لحظات.'), 'ok');
     await loadTags();
   }
 

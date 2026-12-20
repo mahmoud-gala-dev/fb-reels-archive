@@ -7313,7 +7313,12 @@
       void cloudSync('auto');
     };
     setTimeout(tick, 5000);
-    cloudTimer = setInterval(tick, 5 * 60 * 1000);
+    // v126: كل دقيقة بدل 5، وكل مرة يرجع للتاب — عشان اللي بيتضاف من الإضافة يبان بسرعة
+    cloudTimer = setInterval(tick, 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void cloudSync('visible');
+    });
+    window.addEventListener('focus', () => { void cloudSync('focus'); });
     const ch = api.channel();
     if (ch) {
       ch.onmessage = (ev) => {

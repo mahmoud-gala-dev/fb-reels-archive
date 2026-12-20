@@ -31,7 +31,16 @@ function fraExtract() {
   title = title
     .replace(/\s*[-–|]\s*(YouTube|Facebook)\s*$/i, '')
     .replace(/^[\d.,]+[KM]?\s*(views?|reactions?)\b[^|]*\|\s*/i, '')
+    .replace(/^\(\d+\+?\)\s*/,'')
     .trim();
+  // عناوين فيسبوك بتبقى «Facebook» أو «(20+) Facebook» أو فاضية — مش عنوان فيديو
+  const junk = /^(facebook|reels?|watch|video|فيديو|ريلز?)$/i;
+  if (!title || junk.test(title)) {
+    const node = document.querySelector('[data-ad-preview="message"], div[dir="auto"] span, h1 span');
+    const text = node ? String(node.textContent || '').trim() : '';
+    title = text && text.length > 3 && text.length < 300 && !junk.test(text) ? text : '';
+  }
+  if (!title) title = '';
 
   let thumb = meta('meta[property="og:image"]') || meta('meta[property="og:image:secure_url"]') || meta('meta[name="twitter:image"]') || '';
   let thumbSource = thumb ? 'page' : '';

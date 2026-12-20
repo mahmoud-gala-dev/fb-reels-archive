@@ -160,6 +160,7 @@
     entry.posterUrl = /^https?:\/\//i.test(thumb) && thumb.length < 2048 ? thumb : '';
     const row = root.FRA_CLOUD_CORE.entryToRow(entry);
     row.user_id = auth.session.user_id;
+    row.rev = 1; // نفس بداية التطبيق، عشان الدمج مايتلخبطش
 
     const ins = await req('/rest/v1/reels?on_conflict=id', {
       method: 'POST',

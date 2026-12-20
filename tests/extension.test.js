@@ -29,3 +29,24 @@ test('حزمة الإضافة: مفيش فولدر أب متداخل ولا مخ
     assert.equal(/^__MACOSX|\.DS_Store$|^\._/.test(n), false, 'ملف زيادة: ' + n);
   });
 });
+
+test('صف جاي من الإضافة (poster_url + rev 0) بينزل في التطبيق زي أي صف', async () => {
+  const { bootApp, entry } = require('./helpers/dom.js');
+  const { app, window } = await bootApp({ storage: { entries: [entry({ id: 'mine' })], prefs: {} } });
+  const core = window.FRA_CLOUD_CORE;
+  const remote = [{
+    id: 'ext1', url: 'https://www.facebook.com/reel/1891917628490989', title: 'ريل من الإضافة',
+    description: '', kind: 'reel', tags: ['سفر'], fav: false, watched: false, applied: false,
+    watched_at: '', applied_at: '', keep_active: false, folder_id: '', section_id: '',
+    comments: [], resources: [], highlights: [], history: [], transcript: null, article_meta: null,
+    poster_url: 'https://scontent.example/fb.jpg', created_at: '2026-12-20T11:24:43.341Z',
+    updated_at: '2026-12-20T11:24:43.341Z', rev: 0
+  }];
+  const plan = core.planSync([], remote, {});
+  assert.equal(plan.pull.length, 1, 'الصف بيتسحب');
+  const pulled = core.applyPull(app.state(), plan.pull, []);
+  assert.equal(pulled.added, 1);
+  const got = pulled.entries.find((e) => e.id === 'ext1');
+  assert.equal(got.posterUrl, 'https://scontent.example/fb.jpg');
+  assert.equal(app.posterFor(got), 'https://scontent.example/fb.jpg', 'المصغرة بتتقرا من الصف');
+});
