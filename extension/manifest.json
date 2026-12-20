@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "أرشيف ريلز — أضف من المتصفح",
   "short_name": "Reels Archive",
-  "version": "132.0.0",
+  "version": "133.0.0",
   "description": "أضف فيديو أو ريل من أي صفحة مباشرة لأرشيف الريلز — عنوان ومصغرة وتاجات، وحفظ في نفس قاعدة الأرشيف.",
   "permissions": [
     "contextMenus",
