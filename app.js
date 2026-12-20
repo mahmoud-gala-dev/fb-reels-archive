@@ -7065,6 +7065,9 @@
     const api = cloudApi();
     if (!api || !api.configured()) return { key: 'unconfigured', ar: 'مش مظبوط', en: 'Not set up' };
     if (!api.signedIn()) return { key: 'local', ar: 'محلي بس', en: 'Local only' };
+    // v124: فشل مؤقت في التجديد مش خروج — بنقول الحقيقة: مش متصل
+    const issue = api.issue ? api.issue() : null;
+    if (issue) return { key: 'offline', ar: 'مش متصل', en: 'Offline' };
     return { key: 'synced', ar: 'متزامن', en: 'Synced' };
   }
 
@@ -7086,6 +7089,8 @@
       els.siState.dataset.state = st.key;
       els.siState.textContent = st.key === 'synced'
         ? L('متزامن — الشغل بيتحفظ على السحابة كمان.', 'Synced — your work is saved to the cloud too.')
+        : st.key === 'offline'
+          ? L('مش متصل دلوقتي — الجلسة محفوظة وهجرب لوحدي.', 'Offline right now — the session is kept and I will retry on my own.')
         : st.key === 'local'
           ? L('محلي بس — كل حاجة على الجهاز ده، ومفيش رفع للسحابة.', 'Local only — everything stays on this device, nothing is uploaded.')
           : L('مش مظبوط — عنوان المشروع أو المفتاح العام ناقص.', 'Not set up — the project URL or anon key is missing.');
@@ -7243,6 +7248,17 @@
     return artsGot;
   }
 
+  let cloudRetryTimer = 0;
+  function scheduleCloudRetry() {
+    if (cloudRetryTimer) return;
+    const api = cloudApi();
+    const wait = Math.max(20000, (api && api.retryInMs ? api.retryInMs() : 60000) || 60000);
+    cloudRetryTimer = setTimeout(() => {
+      cloudRetryTimer = 0;
+      void cloudSync('retry');
+    }, wait);
+  }
+
   async function cloudSync(reason) {
     const api = cloudApi();
     if (!api || !api.configured() || !api.signedIn() || cloudBusy) return null;
@@ -7253,12 +7269,14 @@
       const res = await api.syncNow(state, { clientId: 'tab-' + Math.random().toString(36).slice(2, 8) });
       if (!res.ok) {
         const msg = res.reason === 'busy' ? L('تاب تاني بزامن دلوقتي.', 'Another tab is syncing.')
+          : res.reason === 'offline' ? L('مش متصل — هجرب تاني لوحدي، والشغل محفوظ هنا.', 'Offline — I will retry on my own; your work is saved here.')
           : res.reason === 'no-session' || res.reason === 'refresh-failed' ? L('محتاج تدخل تاني.', 'Sign in again.')
           : res.reason === 'not-configured' ? L('الإعدادات ناقصة.', 'Configuration missing.')
           : res.reason === 'network' ? L('مفيش اتصال — شغال من الكاش.', 'Offline — working from cache.')
           : L('المزامنة فشلت: ' + (res.message || res.reason), 'Sync failed: ' + (res.message || res.reason));
-        setHint(els.setSbSyncOut, msg, res.reason === 'busy' ? '' : 'bad');
-        if ((res.reason === 'no-session' || res.reason === 'refresh-failed') && !appSignedIn()) enterGate();
+        setHint(els.setSbSyncOut, msg, res.reason === 'busy' || res.reason === 'offline' ? '' : 'bad');
+        if (res.reason === 'offline') scheduleCloudRetry();
+        else if ((res.reason === 'no-session' || res.reason === 'refresh-failed') && !appSignedIn()) enterGate();
         return res;
       }
       if (Array.isArray(res.entries)) {
@@ -7586,6 +7604,7 @@
     askContext: askContext,
     suggestTagsForSaved: suggestTagsForSaved,
     cloudSync: cloudSync,
+    scheduleCloudRetry: scheduleCloudRetry,
     applyCloudAux: applyCloudAux,
     cloudSignIn: cloudSignIn,
     signInPage: signInPage,

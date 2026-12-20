@@ -662,6 +662,9 @@
     'مزامنة اتجاهين (Gist)': 'Two-way sync (Gist)',
     'سجّل الدخول الأول — مفيش أي حاجة من الأرشيف ظاهرة قبل كده.': 'Sign in first — nothing from the archive opens before that.',
     'اتسجل الخروج — رجعت لصفحة الدخول.': 'Signed out — back to the sign-in page.',
+    'مش متصل': 'Offline',
+    'مش متصل دلوقتي — الجلسة محفوظة وهجرب لوحدي.': 'Offline right now — the session is kept and I will retry on my own.',
+    'مش متصل — هجرب تاني لوحدي، والشغل محفوظ هنا.': 'Offline — I will retry on my own; your work is saved here.',
     '⬇ إضافة كروم': '⬇ Chrome extension',
     'خطوات تركيب الإضافة': 'Extension install steps'
   });

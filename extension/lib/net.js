@@ -78,10 +78,21 @@
     return { ok: true, session: s };
   }
 
+  /* نفس قاعدة التطبيق: فشل شبكة أو 5xx مش خروج، والجلسة بتفضل لحد رفض قاطع من السيرفر */
+  let issue = null;
+  function markTransient(reason) {
+    const tries = ((issue && issue.tries) || 0) + 1;
+    const delay = Math.min(300000, 30000 * Math.pow(2, Math.min(tries - 1, 4)));
+    issue = { kind: 'offline', at: Date.now(), tries: tries, nextAt: Date.now() + delay, reason: reason || 'network' };
+    return issue;
+  }
+  function issueState() { return issue; }
+  function retryInMs() { return issue ? Math.max(0, Number(issue.nextAt || 0) - Date.now()) : 0; }
+
   async function refresh() {
     const s = await session();
     if (!s || !s.refresh_token) return { ok: false, reason: 'no-session' };
-    let res;
+    let res = null;
     try {
       res = await fetch(CFG.url + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
@@ -89,10 +100,22 @@
         body: JSON.stringify({ refresh_token: s.refresh_token })
       });
     } catch (e) {
-      return { ok: false, reason: 'network' };
+      markTransient('network');
+      return { ok: false, reason: 'offline', keep: true };
     }
     const j = await res.json().catch(() => null);
-    if (!res.ok || !j || !j.access_token) { await setSession(null); return { ok: false, reason: 'refresh-failed' }; }
+    if (!res.ok || !j || !j.access_token) {
+      const msg = String((j && (j.error_description || j.error || j.msg || j.message)) || '');
+      const authoritative = (res.status === 400 || res.status === 401 || res.status === 403) && /invalid|expired|revoked|not found|missing/i.test(msg);
+      if (!authoritative) {
+        markTransient('http-' + res.status);
+        return { ok: false, reason: 'offline', keep: true, status: res.status, message: msg };
+      }
+      await setSession(null);
+      issue = null;
+      return { ok: false, reason: 'refresh-failed', rejected: true, status: res.status, message: msg };
+    }
+    issue = null;
     const next = Object.assign({}, s, {
       access_token: j.access_token,
       refresh_token: j.refresh_token || s.refresh_token,
@@ -106,6 +129,7 @@
     const s = await session();
     if (!s) return { ok: false, reason: 'no-session' };
     if (Number(s.expires_at) - Date.now() > 60000) return { ok: true, session: s };
+    if (issue && Date.now() < Number(issue.nextAt || 0)) return { ok: false, reason: 'offline', keep: true, retryIn: retryInMs() };
     return await refresh();
   }
 
@@ -199,6 +223,7 @@
   root.FRA_NET = {
     cfg: CFG, configured: configured, session: session, signedIn: signedIn,
     signIn: signIn, refresh: refresh, ensure: ensure, signOut: signOut,
-    listTags: listTags, saveItem: saveItem, fallbackThumb: fallbackThumb, req: req
+    listTags: listTags, saveItem: saveItem, fallbackThumb: fallbackThumb, req: req,
+    issue: issueState, retryInMs: retryInMs
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

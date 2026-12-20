@@ -20,6 +20,7 @@
     'الإيميل أو كلمة السر غلط': 'Wrong email or password',
     'مفيش نت': 'No network', 'الرابط مش صالح': 'That link is not valid',
     'محتاج تدخل الأول': 'Sign in first',
+    'مش متصل': 'Offline',
     'الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط': 'No image on the page — a fallback thumbnail is made from the link'
   };
   let lang = 'ar';
@@ -80,7 +81,8 @@
 
   async function refreshWho() {
     const s = await NET.session();
-    $('who').textContent = s && s.email ? s.email : L('مش داخل');
+    const issue = NET.issue ? NET.issue() : null;
+    $('who').textContent = s && s.email ? s.email + (issue ? ' · ' + L('مش متصل') : '') : L('مش داخل');
     $('signCard').hidden = !!s;
   }
 

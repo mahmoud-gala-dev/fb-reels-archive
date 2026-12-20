@@ -1114,3 +1114,50 @@ test('المصغرة: الصف بيتبعت ويرجع بـposter_url في نف�
   const back = cloud.rowToEntry(Object.assign({ rev: 1 }, mapped));
   assert.equal(back.posterUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
 });
+
+test('الجلسة: فشل شبكة في التجديد مش بيطرد المستخدم', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const sess = JSON.parse(window.localStorage.getItem('fra.sb.session.v1'));
+  window.localStorage.setItem('fra.sb.session.v1', JSON.stringify(Object.assign({}, sess, { expires_at: Date.now() - 1000 })));
+  window.FRA_CLOUD.configured = () => true;
+  window.fetch = async () => { throw new Error('network down'); };
+  const res = await window.FRA_CLOUD.refresh();
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'offline');
+  assert.equal(res.keep, true);
+  assert.ok(window.localStorage.getItem('fra.sb.session.v1'), 'الجلسة لسه موجودة');
+  assert.equal(window.FRA_CLOUD.signedIn(), true);
+  assert.equal(window.FRA_CLOUD.issue().kind, 'offline');
+  // والحالة بتتقال بصراحة
+  assert.equal(app.cloudState().key, 'offline');
+  assert.match(app.cloudState().ar, /مش متصل/);
+});
+
+test('الجلسة: رفض قاطع للـrefresh token بيسجّل خروج', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const sess = JSON.parse(window.localStorage.getItem('fra.sb.session.v1'));
+  window.localStorage.setItem('fra.sb.session.v1', JSON.stringify(Object.assign({}, sess, { expires_at: Date.now() - 1000 })));
+  window.FRA_CLOUD.configured = () => true;
+  window.fetch = async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({ error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found' })
+  });
+  const res = await window.FRA_CLOUD.refresh();
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'refresh-failed');
+  assert.equal(window.localStorage.getItem('fra.sb.session.v1'), null);
+  assert.equal(window.FRA_CLOUD.signedIn(), false);
+  assert.equal(app.cloudState().key, 'local');
+});
+
+test('الجلسة: 500 من السيرفر مش رفض — الجلسة بتفضل', async () => {
+  const { window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const sess = JSON.parse(window.localStorage.getItem('fra.sb.session.v1'));
+  window.localStorage.setItem('fra.sb.session.v1', JSON.stringify(Object.assign({}, sess, { expires_at: Date.now() - 1000 })));
+  window.FRA_CLOUD.configured = () => true;
+  window.fetch = async () => ({ ok: false, status: 503, json: async () => ({ message: 'upstream' }) });
+  const res = await window.FRA_CLOUD.refresh();
+  assert.equal(res.reason, 'offline');
+  assert.equal(window.FRA_CLOUD.signedIn(), true);
+});

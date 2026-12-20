@@ -40,6 +40,22 @@
     return /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(c.url) && c.anonKey.length > 20;
   }
 
+  /* v124: فشل تجديد التوكن مش معناه خروج. بنحتفظ بالجلسة ونجرب تاني بتباعد،
+     وبنعتبره خروج بس لو السيرفر رفض الـrefresh token نفسه. */
+  let issue = null;
+  function issueState() { return issue; }
+  function clearIssue() { issue = null; }
+  function markTransient(reason) {
+    const tries = ((issue && issue.tries) || 0) + 1;
+    const delay = Math.min(300000, 30000 * Math.pow(2, Math.min(tries - 1, 4)));
+    issue = { kind: 'offline', at: Date.now(), tries: tries, nextAt: Date.now() + delay, reason: reason || 'network' };
+    return issue;
+  }
+  function retryInMs() {
+    if (!issue) return 0;
+    return Math.max(0, Number(issue.nextAt || 0) - Date.now());
+  }
+
   function session() { return read(SESSION_KEY, null); }
   function setSession(s) { if (s) write(SESSION_KEY, s); else del(SESSION_KEY); }
   function signedIn() {
@@ -110,14 +126,33 @@
     const s = session();
     if (!s || !s.refresh_token) return { ok: false, reason: 'no-session' };
     const c = cfg();
+    let res = null;
+    let j = null;
     try {
-      const res = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {
+      res = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {
         method: 'POST',
         headers: { apikey: c.anonKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: s.refresh_token })
       });
-      const j = await res.json().catch(() => null);
-      if (!res.ok || !j || !j.access_token) { setSession(null); return { ok: false, reason: 'refresh-failed' }; }
+      j = await res.json().catch(() => null);
+    } catch (e) {
+      // شبكة واقعة أو timeout: الجلسة بتفضل، وهنحاول تاني لوحدنا
+      markTransient('network');
+      return { ok: false, reason: 'offline', keep: true, message: String((e && e.message) || e) };
+    }
+    if (!res.ok || !j || !j.access_token) {
+      const msg = String((j && (j.error_description || j.error || j.msg || j.message)) || '');
+      const authoritative = (res.status === 400 || res.status === 401 || res.status === 403) && /invalid|expired|revoked|not found|missing/i.test(msg);
+      if (!authoritative) {
+        // 429/5xx/غريب: مش رفض قاطع، فمش بنطرد المستخدم
+        markTransient('http-' + res.status);
+        return { ok: false, reason: 'offline', keep: true, status: res.status, message: msg };
+      }
+      setSession(null);
+      clearIssue();
+      return { ok: false, reason: 'refresh-failed', rejected: true, status: res.status, message: msg };
+    }
+    {
       const next = {
         access_token: j.access_token,
         refresh_token: j.refresh_token || s.refresh_token,
@@ -126,9 +161,8 @@
         email: (j.user && j.user.email) || s.email
       };
       setSession(next);
+      clearIssue();
       return { ok: true, session: next };
-    } catch (e) {
-      return { ok: false, reason: 'network' };
     }
   }
 
@@ -136,6 +170,7 @@
     const s = session();
     if (!s) return { ok: false, reason: 'no-session' };
     if (Number(s.expires_at) - Date.now() > 60000) return { ok: true, session: s };
+    if (issue && Date.now() < Number(issue.nextAt || 0)) return { ok: false, reason: 'offline', keep: true, retryIn: retryInMs() };
     return await refresh();
   }
 
@@ -317,6 +352,9 @@
     deleteTag: deleteTag,
     outbox: outbox,
     pendingCount: pendingCount,
-    channel: channel
+    channel: channel,
+    issue: issueState,
+    retryInMs: retryInMs,
+    clearIssue: clearIssue
   };
 })();
