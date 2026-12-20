@@ -2305,7 +2305,9 @@
     if (/\.(mp4|webm|ogg|m4v|mov)(\?|#|$)/i.test(url || '')) {
       return { kind: 'file', rate: true, loop: true, mute: true, src: url, raw: url };
     }
-    const src = F.embedUrl(entry, { autoplay: true });
+    // v129: مشغل فيسبوك بيبدأ مكتوم لو اشتغل لوحده (سياسة الأوتوبلاي في كروم)،
+    // فبنفتحه من غير autoplay: أول ضغطة تشغيل جوه المشغل = صوت شغال.
+    const src = F.embedUrl(entry, { autoplay: !(info && info.isFacebook) });
     if (info && info.isYouTube && src) return { kind: 'youtube', rate: true, loop: true, mute: true, src: src, raw: url };
     if (info && info.isFacebook && src) return { kind: 'facebook', rate: false, loop: false, mute: false, src: src, raw: url };
     return { kind: 'none', rate: false, loop: false, mute: false, src: '', raw: url || '' };
@@ -2328,8 +2330,11 @@
     const rateBox = els.stageTools.querySelector('.st-rate');
     if (rateBox) rateBox.classList.toggle('is-locked', !rateOk);
     if (lockNote) {
-      lockNote.hidden = rateOk;
-      lockNote.textContent = rateOk ? '' : 'السرعة من داخل المشغل';
+      const isFb = caps && caps.kind === 'facebook';
+      lockNote.hidden = rateOk && !isFb;
+      lockNote.textContent = isFb
+        ? L('دوس تشغيل جوه الفيديو — كده الصوت بيشتغل (المشغل مابيبدأش لوحده عشان الصوت مايتقفلش).', 'Press play inside the video so the sound comes on (it does not start on its own, so it is not muted).')
+        : (rateOk ? '' : 'السرعة من داخل المشغل');
     }
     ['stLoop', 'stMute'].forEach((id) => {
       const b = document.getElementById(id);
@@ -3115,7 +3120,7 @@
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
     const caps = mediaCaps(entry);
-    const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
+    const src = caps.src || F.embedUrl(entry, { width, height, autoplay: caps.kind !== 'facebook' });
     if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
     if (els.stageTools) els.stageTools.hidden = false;

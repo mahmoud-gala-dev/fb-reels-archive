@@ -1161,3 +1161,23 @@ test('الجلسة: 500 من السيرفر مش رفض — الجلسة بتف�
   assert.equal(res.reason, 'offline');
   assert.equal(window.FRA_CLOUD.signedIn(), true);
 });
+
+test('مشغل فيسبوك: بيتفتح من غير autoplay عشان الصوت يشتغل من ضغطة المستخدم', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f1', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  const e = app.state().entries[0];
+  const caps = app.F.embedUrl(e, { autoplay: false });
+  assert.match(caps, /plugins\/video\.php/);
+  assert.match(caps, /autoplay=false/);
+  const auto = app.F.embedUrl(e, { autoplay: true });
+  assert.match(auto, /autoplay=true/);
+  // والمشغل نفسه في الواجهة بيستخدم غير أوتوبلاي لفيسبوك
+  app.navigateTo('#/watch/f1');
+  await new Promise((r) => setTimeout(r, 80));
+  doc.getElementById('watchPlay').click();
+  const iframe = doc.querySelector('#watchFrame iframe');
+  assert.ok(iframe, 'المشغل اتفتح');
+  assert.match(iframe.getAttribute('src'), /autoplay=false/);
+  const note = doc.getElementById('stLockNote');
+  assert.equal(note.hidden, false, 'الملاحظة ظاهرة');
+  assert.match(note.textContent, /الصوت/);
+});
