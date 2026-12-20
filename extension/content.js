@@ -1,13 +1,48 @@
-/* أرشيف ريلز — content script على أصل التطبيق: بيسلّم جلسة الأرشيف للإضافة
-   عشان الحفظ يشتغل من غير تسجيل دخول تاني. */
+/* أرشيف ريلز — content script على أصل التطبيق:
+   1) بيسلّم جلسة الأرشيف للإضافة.
+   2) بيدّي الصفحة ميديا الريل كـblob (بعد ما الخلفية تنزّلها بصلاحيتها) عشان مشغل <video> كامل بشريط تقديم. */
 (function () {
   'use strict';
   const KEY = 'fra.sb.session.v1';
+
+  // بنعلن وجود الإضافة للصفحة
+  try {
+    document.documentElement.setAttribute('data-fra-ext', '1');
+    window.postMessage({ type: 'fra-ext-present' }, '*');
+  } catch (e) { /* تجاهل */ }
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-    if (!msg || msg.type !== 'fra-read-session') return;
-    let session = null;
-    try { session = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { session = null; }
-    reply({ session: session && session.access_token ? session : null });
-    return true;
+    if (!msg) return;
+    if (msg.type === 'fra-read-session') {
+      let session = null;
+      try { session = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { session = null; }
+      reply({ session: session && session.access_token ? session : null });
+      return true;
+    }
+    if (msg.type === 'fra-media-progress') {
+      window.postMessage({ type: 'fra-media-progress', reqId: msg.reqId, loaded: msg.loaded, total: msg.total, stage: msg.stage }, '*');
+      reply({ ok: true });
+      return true;
+    }
+  });
+
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'fra-media-request') return;
+    const reqId = ev.data.reqId;
+    const url = ev.data.url;
+    window.postMessage({ type: 'fra-media-progress', reqId: reqId, stage: 'resolve', loaded: 0, total: 0 }, '*');
+    chrome.runtime.sendMessage({ type: 'fra-fetch-media', url: url, reqId: reqId })
+      .then((res) => {
+        if (!res || !res.ok) {
+          window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: (res && res.reason) || 'unknown', message: (res && res.message) || '' }, '*');
+          return;
+        }
+        const bytes = new Uint8Array(res.bytes);
+        const blob = new Blob([bytes], { type: res.mime || 'video/mp4' });
+        window.postMessage({ type: 'fra-media-ready', reqId: reqId, blobUrl: URL.createObjectURL(blob), mime: res.mime || 'video/mp4', size: blob.size, hasAudio: !!res.hasAudio, source: res.source || '' }, '*');
+      })
+      .catch((e) => {
+        window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: 'bridge', message: String((e && e.message) || e) }, '*');
+      });
   });
 })();

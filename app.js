@@ -2339,11 +2339,13 @@
     if (lockNote) {
       lockNote.hidden = rateOk && !isFb;
       lockNote.textContent = isFb
-        ? L('الصوت جوّه مشغل فيسبوك — لو لسه مكتوم دوس أيقونة الصوت، أو جرّب الزر ده.', 'Sound lives inside Facebook\'s player — if it is still muted use its speaker icon, or try this button.')
+        ? (fraExtPresent()
+          ? L('المشغل الكامل شغال — شريط تقديم وصوت ونزّل الفيديو.', 'Full player active — seek bar, sound and video download.')
+          : L('المشغل الكامل (شريط تقديم + نزّل الفيديو) محتاج إضافة كروم — نزّلها من فوتر الأرشيف.', 'The full player (seek bar + download) needs the Chrome extension — get it from the archive footer.'))
         : (rateOk ? '' : 'السرعة من داخل المشغل');
     }
     const snd = document.getElementById('stSoundRetry');
-    if (snd) snd.hidden = !isFb;
+    if (snd) snd.hidden = !isFb || fraExtPresent();
     ['stLoop', 'stMute'].forEach((id) => {
       const b = document.getElementById(id);
       if (!b) return;
@@ -3121,6 +3123,111 @@
     openReader(r.title || r.domain || r.url, rec.text, L('نسخة محفوظة ' + F.formatDate(new Date(rec.at).toISOString()) + ' · ' + Math.round(rec.text.length / 1024) + ' ك.ب', 'Saved ' + F.formatDate(new Date(rec.at).toISOString()) + ' · ' + Math.round(rec.text.length / 1024) + ' KB'));
   }
 
+  /* ===== v131: مشغل كامل للريل عبر الإضافة (blob + <video controls>) ===== */
+  function fraExtPresent() {
+    return document.documentElement.getAttribute('data-fra-ext') === '1';
+  }
+
+  let mediaWait = null;
+  function mediaPrep(html) {
+    els.watchFrame.hidden = false;
+    els.watchFrame.innerHTML = html;
+  }
+
+  function playFbMedia(entry) {
+    const reqId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
+      '<p class="media-prep-t">بجهّز الفيديو من الإضافة…</p>' +
+      '<div class="media-bar"><i></i></div>' +
+      '<p class="media-prep-n"><span class="media-pct">0%</span> · <span class="media-size"></span></p>' +
+      '</div>');
+    const bar = els.watchFrame.querySelector('.media-bar i');
+    const pct = els.watchFrame.querySelector('.media-pct');
+    const sizeEl = els.watchFrame.querySelector('.media-size');
+    const t = els.watchFrame.querySelector('.media-prep-t');
+    const fail = (msg) => {
+      if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
+      mediaPrep('<div class="media-prep is-bad">' +
+        '<p class="media-prep-t">' + esc(msg) + '</p>' +
+        '<div class="media-prep-row">' +
+        '<button type="button" class="btn ghost small" id="mediaRetry">جرّب تاني</button>' +
+        '<button type="button" class="btn ghost small" id="mediaFallback">افتح المشغل العادي</button>' +
+        '</div></div>');
+      const r = document.getElementById('mediaRetry');
+      if (r) r.addEventListener('click', () => playFbMedia(entry));
+      const f = document.getElementById('mediaFallback');
+      if (f) f.addEventListener('click', () => { mediaFallback(entry); });
+    };
+    const done = (data) => {
+      if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
+      const hasAudio = data.hasAudio !== false;
+      els.watchFrame.innerHTML =
+        '<video class="stage-video" controls playsinline autoplay src="' + esc(data.blobUrl) + '"></video>' +
+        '<div class="media-foot">' +
+        (hasAudio ? '' : '<p class="media-warn">الفيديو ده اتجاب من غير مسار صوت منفصل — الصوت مش مضمون.</p>') +
+        '<button type="button" class="btn ghost small" id="mediaDl">⬇ نزّل الفيديو</button>' +
+        '</div>';
+      const dl = document.getElementById('mediaDl');
+      if (dl) dl.addEventListener('click', () => {
+        const a = document.createElement('a');
+        a.href = data.blobUrl;
+        a.download = 'reel-' + (entry.id || Date.now()) + '.mp4';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast(L('اتنزّل الفيديو بالصوت.', 'Video downloaded with its audio.'), 'ok');
+      });
+      const vid = nativeVideo();
+      if (vid) {
+        const rate = Number(state.prefs && state.prefs.rate) || 1;
+        try { vid.playbackRate = rate; } catch (e) { /* تجاهل */ }
+        vid.addEventListener('loadedmetadata', () => setRateChips(vid.playbackRate));
+        vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
+      }
+    };
+    if (mediaWait) window.removeEventListener('message', mediaWait);
+    mediaWait = (ev) => {
+      const d = ev.data;
+      if (!d || d.reqId !== reqId) return;
+      if (d.type === 'fra-media-progress') {
+        if (d.stage === 'resolve' && t) t.textContent = 'بدوّر على رابط الفيديو…';
+        if (d.stage === 'download') {
+          if (t) t.textContent = 'بنزّل الفيديو…';
+          const p = d.total ? Math.min(100, Math.round((d.loaded / d.total) * 100)) : 0;
+          if (bar) bar.style.width = (p ? p + '%' : '35%');
+          if (pct) pct.textContent = p ? p + '%' : '—';
+          if (sizeEl && d.loaded) sizeEl.textContent = (d.loaded / 1048576).toFixed(1) + ' م.ب';
+        }
+        return;
+      }
+      if (d.type === 'fra-media-ready') { done(d); return; }
+      if (d.type === 'fra-media-error') {
+        const why = d.reason === 'no-source' ? 'مقدرتش ألاقي رابط الفيديو في الصفحة (ممكن الريل يكون خاص).'
+          : d.reason === 'too-large' ? 'الفيديو كبير أوي (أكبر من 140 ميجا).'
+          : d.reason === 'http-403' || d.reason === 'http-401' ? 'فيسبوك رفض تنزيل الفيديو — افتح الريل في تاب فيسبوك مرة وسيب الجلسة شغالة.'
+          : d.reason === 'bridge' ? 'الإضافة مش بترد — أعد تحميل تاب الأرشيف.'
+          : 'مقدرتش أجيب الفيديو' + (d.message ? ': ' + d.message : '');
+        fail(why);
+      }
+    };
+    window.addEventListener('message', mediaWait);
+    window.postMessage({ type: 'fra-media-request', url: entry.url, reqId: reqId }, '*');
+    setTimeout(() => {
+      if (!mediaWait) return;
+      if (!els.watchFrame.querySelector('.media-prep')) return;
+      fail('الإضافة مجابتش رد في 45 ثانية — جرّب تاني أو افتح المشغل العادي.');
+    }, 45000);
+  }
+
+  function mediaFallback(entry) {
+    const box = els.watchStage.getBoundingClientRect();
+    const width = Math.max(200, Math.round(box.width || 360));
+    const height = Math.max(300, Math.round(box.height || 640));
+    const src = F.embedUrl(entry, { width: width, height: height, autoplay: false });
+    els.watchFrame.hidden = false;
+    els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
+  }
+
   function watchPlay() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -3135,6 +3242,15 @@
     if (els.stageTools) els.stageTools.hidden = false;
     els.watchFrame.hidden = false;
     applyTools(caps);
+    // فيسبوك + الإضافة موجودة: مشغلنا الكامل بشريط تقديم وصوت
+    if (caps.kind === 'facebook') {
+      els.watchPlay.hidden = true;
+      els.watchPoster.hidden = true;
+      els.watchPh.hidden = true;
+      if (fraExtPresent()) { playFbMedia(entry); return; }
+      mediaFallback(entry);
+      return;
+    }
     if (caps.kind === 'file') {
       els.watchFrame.innerHTML =
         '<video class="stage-video" controls playsinline preload="metadata" src="' + esc(caps.src) + '"></video>';
@@ -7645,6 +7761,9 @@
     askArchive: askArchive,
     askContext: askContext,
     suggestTagsForSaved: suggestTagsForSaved,
+    playFbMedia: playFbMedia,
+    fraExtPresent: fraExtPresent,
+    mediaFallback: mediaFallback,
     cloudSync: cloudSync,
     scheduleCloudRetry: scheduleCloudRetry,
     applyCloudAux: applyCloudAux,

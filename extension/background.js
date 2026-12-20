@@ -229,7 +229,76 @@ async function appSessionFromTabs() {
   return { session: null };
 }
 
+/* ===== ميديا الريل: بنجيب رابط التشغيل من صفحة فيسبوك بجلسته، وبعدين ننزّل البايتات ===== */
+async function resolveFbMedia(url) {
+  const res = await fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html,application/xhtml+xml' } });
+  const html = await res.text();
+  const unesc = (v) => String(v || '').replace(/\\u0025/g, '%').replace(/\\\//g, '/').replace(/\\u0026/g, '&');
+  const grab = (re) => {
+    const m = html.match(re);
+    return m ? unesc(m[1]) : '';
+  };
+  const video = grab(/"playable_url_quality_hd":"([^"]+)"/) || grab(/"playable_url":"([^"]+)"/) ||
+    grab(/"browser_native_hd_url":"([^"]+)"/) || grab(/"browser_native_sd_url":"([^"]+)"/) ||
+    grab(/<meta[^>]+property="og:video:url"[^>]+content="([^"]+)"/) || grab(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/);
+  const audio = grab(/"audio_playable_url":"([^"]+)"/);
+  const progressive = /progressive|\.mp4/i.test(video) && !/dash/i.test(video);
+  return { status: res.status, video: video, audio: audio, progressive: progressive, htmlLength: html.length };
+}
+
+async function fetchMediaBytes(url, tabId, reqId) {
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) return { ok: false, reason: 'http-' + res.status, message: 'السيرفر رفض تنزيل الفيديو' };
+  const total = Number(res.headers.get('content-length') || 0);
+  if (total && total > 140 * 1024 * 1024) return { ok: false, reason: 'too-large', message: 'الفيديو أكبر من 140 ميجا' };
+  if (!res.body || !res.body.getReader) {
+    const buf = await res.arrayBuffer();
+    return { ok: true, bytes: buf, mime: res.headers.get('content-type') || 'video/mp4' };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  let last = 0;
+  while (true) {
+    const step = await reader.read();
+    if (step.done) break;
+    chunks.push(step.value);
+    loaded += step.value.length;
+    if (loaded > 140 * 1024 * 1024) return { ok: false, reason: 'too-large', message: 'الفيديو أكبر من 140 ميجا' };
+    const now = Date.now();
+    if (tabId != null && now - last > 300) {
+      last = now;
+      chrome.tabs.sendMessage(tabId, { type: 'fra-media-progress', reqId: reqId, loaded: loaded, total: total, stage: 'download' }).catch(() => {});
+    }
+  }
+  const all = new Uint8Array(loaded);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.length; }
+  return { ok: true, bytes: all, mime: res.headers.get('content-type') || 'video/mp4', size: loaded };
+}
+
+async function prepareMedia(url, tabId, reqId) {
+  const info = await resolveFbMedia(url);
+  if (!info.video) {
+    return { ok: false, reason: 'no-source', message: 'مقدرتش ألاقي رابط الفيديو في الصفحة (' + info.status + ')' };
+  }
+  if (info.audio && !info.progressive) {
+    // مسار الصوت منفصل: بننزّل الفيديو بس ونقول بصراحة إن الصوت مش معاه
+    const v = await fetchMediaBytes(info.video, tabId, reqId);
+    if (!v.ok) return v;
+    return Object.assign({}, v, { hasAudio: false, source: 'video-only' });
+  }
+  const v = await fetchMediaBytes(info.video, tabId, reqId);
+  if (!v.ok) return v;
+  return Object.assign({}, v, { hasAudio: true, source: 'progressive' });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'fra-fetch-media') {
+    const tabId = sender && sender.tab ? sender.tab.id : null;
+    prepareMedia(msg.url, tabId, msg.reqId).then(reply).catch((e) => reply({ ok: false, reason: 'fetch', message: String((e && e.message) || e) }));
+    return true;
+  }
   if (msg && msg.type === 'fra-app-session') {
     appSessionFromTabs().then(reply);
     return true;

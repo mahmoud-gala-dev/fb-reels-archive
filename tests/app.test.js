@@ -1162,40 +1162,63 @@ test('الجلسة: 500 من السيرفر مش رفض — الجلسة بتف�
   assert.equal(window.FRA_CLOUD.signedIn(), true);
 });
 
-test('مشغل فيسبوك: بيتفتح من غير autoplay عشان الصوت يشتغل من ضغطة المستخدم', async () => {
+test('مشغل فيسبوك من غير الإضافة: إطار عادي + رسالة إن المشغل الكامل محتاج الإضافة', async () => {
   const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f1', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
-  const e = app.state().entries[0];
-  const caps = app.F.embedUrl(e, { autoplay: false });
-  assert.match(caps, /plugins\/video\.php/);
-  assert.match(caps, /autoplay=false/);
-  const auto = app.F.embedUrl(e, { autoplay: true });
-  assert.match(auto, /autoplay=true/);
-  // والمشغل نفسه في الواجهة بيستخدم غير أوتوبلاي لفيسبوك
   app.navigateTo('#/watch/f1');
   await new Promise((r) => setTimeout(r, 80));
   doc.getElementById('watchPlay').click();
   const iframe = doc.querySelector('#watchFrame iframe');
-  assert.ok(iframe, 'المشغل اتفتح');
+  assert.ok(iframe, 'المشغل العادي اتفتح');
   assert.match(iframe.getAttribute('src'), /autoplay=false/);
-  const note = doc.getElementById('stLockNote');
-  assert.equal(note.hidden, false, 'الملاحظة ظاهرة');
-  assert.match(note.textContent, /الصوت/);
-});
-
-test('مشغل فيسبوك: زر كبير «شغّل بالصوت» وملاحظة وزر إعادة تحميل', async () => {
-  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f2', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
-  app.navigateTo('#/watch/f2');
-  await new Promise((r) => setTimeout(r, 80));
-  const label = doc.querySelector('#watchPlay .stage-play-label').textContent;
-  assert.match(label, /شغّل بالصوت/);
-  assert.equal(doc.getElementById('watchPlay').classList.contains('is-sound'), true);
-  doc.getElementById('watchPlay').click();
-  const iframe = doc.querySelector('#watchFrame iframe');
-  assert.match(iframe.getAttribute('src'), /autoplay=false/);
-  assert.equal(doc.getElementById('stSoundRetry').hidden, false, 'زر إعادة التحميل ظاهر');
   const note = doc.getElementById('stLockNote');
   assert.equal(note.hidden, false);
-  assert.match(note.textContent, /الصوت/);
+  assert.match(note.textContent, /إضافة كروم/);
+  assert.equal(doc.getElementById('stSoundRetry').hidden, false, 'مع الإضافة الغايبة زر «شغّل الصوت تاني» هو طريق الصوت الوحيد، فلازم يبان');
+});
+
+test('مشغل فيسبوك مع الإضافة: بيطلب الميديا ويعرض <video> بشريط تقديم وزر تنزيل', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'f3', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  assert.equal(app.fraExtPresent(), true);
+  app.navigateTo('#/watch/f3');
+  await new Promise((r) => setTimeout(r, 80));
+  let asked = null;
+  window.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'fra-media-request') {
+      asked = ev.data;
+      // نرد زي ما الـcontent script بيعمل
+      window.postMessage({ type: 'fra-media-progress', reqId: ev.data.reqId, stage: 'download', loaded: 5242880, total: 10485760 }, '*');
+      window.postMessage({ type: 'fra-media-ready', reqId: ev.data.reqId, blobUrl: 'blob:test-reel', mime: 'video/mp4', size: 10485760, hasAudio: true }, '*');
+    }
+  });
+  doc.getElementById('watchPlay').click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(asked, 'الطلب اتبعت للإضافة');
+  assert.match(asked.url, /facebook\.com\/reel\/1891917628490989/);
+  const video = doc.querySelector('#watchFrame video');
+  assert.ok(video, 'المشغل الأصلي ظهر');
+  assert.equal(video.getAttribute('src'), 'blob:test-reel');
+  assert.equal(video.hasAttribute('controls'), true, 'شريط التقديم موجود');
+  assert.ok(doc.getElementById('mediaDl'), 'زر التنزيل موجود');
+});
+
+test('مشغل فيسبوك مع الإضافة: فشل الجلب بيقول السبب ويدّي «جرّب تاني»', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'f4', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  app.navigateTo('#/watch/f4');
+  await new Promise((r) => setTimeout(r, 80));
+  window.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'fra-media-request') {
+      window.postMessage({ type: 'fra-media-error', reqId: ev.data.reqId, reason: 'no-source', message: '' }, '*');
+    }
+  });
+  doc.getElementById('watchPlay').click();
+  await new Promise((r) => setTimeout(r, 80));
+  const box = doc.querySelector('#watchFrame .media-prep');
+  assert.ok(box, 'رسالة الفشل ظاهرة');
+  assert.match(box.textContent, /مقدرتش/);
+  assert.ok(doc.getElementById('mediaRetry'), 'زر «جرّب تاني» موجود');
+  assert.ok(doc.getElementById('mediaFallback'), 'زر «افتح المشغل العادي» موجود');
 });
 
 test('يوتيوب: زرار الكتم بيبعت أوامر للمشغل عبر الـAPI', async () => {

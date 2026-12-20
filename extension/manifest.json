@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "أرشيف ريلز — أضف من المتصفح",
   "short_name": "Reels Archive",
-  "version": "1.0.0",
+  "version": "131.0.0",
   "description": "أضف فيديو أو ريل من أي صفحة مباشرة لأرشيف الريلز — عنوان ومصغرة وتاجات، وحفظ في نفس قاعدة الأرشيف.",
   "permissions": [
     "contextMenus",
@@ -11,10 +11,13 @@
     "storage"
   ],
   "host_permissions": [
-    "https://*.youtube.com/*",
     "https://*.facebook.com/*",
+    "https://*.fbcdn.net/*",
+    "https://*.xx.fbcdn.net/*",
+    "https://*.youtube.com/*",
+    "https://fvvzrmsszhndcmvdknwd.supabase.co/*",
     "https://mahmoud-gala-dev.github.io/*",
-    "https://fvvzrmsszhndcmvdknwd.supabase.co/*"
+    "https://video.*.fbcdn.net/*"
   ],
   "background": {
     "service_worker": "background.js"

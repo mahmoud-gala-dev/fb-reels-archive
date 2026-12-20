@@ -2745,3 +2745,14 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .stage-play.is-sound .stage-play-btn { width: 62px; height: 62px; }
 .stage-play.is-sound .stage-play-label { font-size: 15px; font-weight: 800; letter-spacing: .2px; }
 .stage-play.is-sound { padding: 16px 22px; border-radius: 16px; }
+
+/* v131: تجهيز الميديا من الإضافة */
+.media-prep { display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center; padding:26px 18px; text-align:center; }
+.media-prep-t { margin:0; font-size:13.5px; font-weight:600; }
+.media-prep.is-bad .media-prep-t { color:#ef4444; }
+.media-prep-n { margin:0; font-size:11.5px; color:var(--muted); }
+.media-bar { width:min(320px, 80%); height:8px; border-radius:999px; background:var(--card-2); overflow:hidden; border:1px solid var(--line); }
+.media-bar i { display:block; height:100%; width:0%; background:var(--accent); transition:width .25s ease; }
+.media-prep-row { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+.media-foot { display:flex; gap:10px; align-items:center; justify-content:center; padding:8px 10px; flex-wrap:wrap; }
+.media-warn { margin:0; font-size:11.5px; color:#d08a2a; }

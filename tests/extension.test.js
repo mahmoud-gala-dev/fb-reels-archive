@@ -10,6 +10,14 @@ test('حزمة الإضافة: المانيفست متوافق مع الملفا
   assert.ok(res.entries.includes('panel.html'));
 });
 
+test('نسخة الإضافة في نفس خطوة نسخة التطبيق', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extension', 'manifest.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(man.version, pkg.version, 'manifest.version لازم يساوي package.version');
+});
+
 test('حزمة الإضافة: default_locale و _locales متطابقين (أو الاتنين مش موجودين)', async () => {
   const mod = await import('../scripts/check-ext.mjs');
   const res = mod.checkExtension();
