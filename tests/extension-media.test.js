@@ -26,7 +26,10 @@ function loadBackground(fetchImpl) {
   const ctx = { chrome, fetch: fetchImpl, btoa, atob, Uint8Array, Blob, URL, Date, console, setTimeout, Promise, JSON, Number, String, Object, Math };
   ctx.globalThis = ctx;
   ctx.self = ctx;
+  ctx.self = ctx;
+  ctx.globalThis = ctx;
   vm.createContext(ctx);
+  ctx.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, 'extension', f), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'extension', 'background.js'), 'utf8'), ctx);
   return { ctx, sent, listeners, chrome };
 }
@@ -110,11 +113,14 @@ function loadContent(sendMessageImpl) {
   };
   const ctx = {
     chrome, window: win, document: { documentElement: { setAttribute: () => {} } },
+    location: { origin: 'https://mahmoud-gala-dev.github.io', pathname: '/fb-reels-archive/index.html' },
     URL: { createObjectURL: (b) => { blobs.push(b); return 'blob:fake-' + blobs.length; } },
-    Blob, Uint8Array, atob, JSON, localStorage: { getItem: () => null }, String, Number,
+    Blob, Uint8Array, atob, btoa, JSON, localStorage: { getItem: () => null, length: 0, key: () => null }, String, Number, Date, console, Promise, setTimeout,
   };
+  ctx.self = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'extension', 'session-guard.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'extension', 'content.js'), 'utf8'), ctx);
   return { win, posted, blobs, listeners };
 }

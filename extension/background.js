@@ -1,4 +1,5 @@
 /* أرشيف ريلز — service worker: قائمة الكليك يمين + استخراج العنوان والمصغرة من الصفحة */
+importScripts('session-guard.js');
 const MENU_LINK = 'fra-add-link';
 const MENU_PAGE = 'fra-add-page';
 
@@ -131,78 +132,16 @@ chrome.action.onClicked.addListener(async (tab) => {
 const APP_TABS = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/*';
 const APP_URL = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/';
 
-/* بتتنفّذ جوه تاب الأرشيف: بتقرا الجلسة من localStorage أو IndexedDB */
-function readSessionInPage() {
-  const pick = (obj) => (obj && obj.access_token && obj.user_id ? obj : null);
-  try {
-    const direct = pick(JSON.parse(localStorage.getItem('fra.sb.session.v1') || 'null'));
-    if (direct) return direct;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      try {
-        const v = JSON.parse(localStorage.getItem(k) || 'null');
-        const s = pick(v);
-        if (s) return s;
-        if (v && typeof v === 'object') {
-          for (const kk of Object.keys(v)) { const s2 = pick(v[kk]); if (s2) return s2; }
-        }
-      } catch (e) { /* مش JSON */ }
-    }
-  } catch (e) { /* تجاهل */ }
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v || null); } };
-    setTimeout(() => finish(null), 1500);
-    try {
-      if (!indexedDB || !indexedDB.databases) return finish(null);
-      indexedDB.databases().then((dbs) => {
-        const names = (dbs || []).map((d) => d.name).filter(Boolean);
-        let i = 0;
-        const next = () => {
-          if (i >= names.length) return finish(null);
-          const name = names[i++];
-          const req = indexedDB.open(name);
-          req.onerror = next;
-          req.onsuccess = () => {
-            const db = req.result;
-            const stores = Array.from(db.objectStoreNames);
-            let j = 0;
-            const nextStore = () => {
-              if (j >= stores.length) { db.close(); return next(); }
-              const st = stores[j++];
-              try {
-                const tx = db.transaction(st, 'readonly');
-                const all = tx.objectStore(st).getAll();
-                all.onerror = nextStore;
-                all.onsuccess = () => {
-                  const rows = all.result || [];
-                  for (const r of rows) {
-                    const s = pick(r) || (r && typeof r === 'object' ? pick(r.session) : null);
-                    if (s) { db.close(); return finish(s); }
-                  }
-                  nextStore();
-                };
-              } catch (e) { nextStore(); }
-            };
-            nextStore();
-          };
-        };
-        next();
-      }).catch(() => finish(null));
-    } catch (e) { finish(null); }
-  });
-}
+/* الجلسة بتيجي من content script على أصل الأرشيف بس — مفيش أي بحث عام في localStorage أو IndexedDB.
+   (البحث العام كان ممكن يلمّ جلسة تطبيق تاني على نفس الهوست.) */
+const GUARD = self.FRA_SESSION;
 
 async function readSessionFromTab(tabId) {
   try {
     const res = await chrome.tabs.sendMessage(tabId, { type: 'fra-read-session' });
-    if (res && res.session && res.session.access_token) return res.session;
-  } catch (e) { /* مفيش content script (تاب قديم) — بنقرا بالحقن */ }
-  try {
-    const out = await chrome.scripting.executeScript({ target: { tabId: tabId }, func: readSessionInPage });
-    const s = out && out[0] && out[0].result;
-    if (s && s.access_token) return s;
-  } catch (e) { /* تجاهل */ }
+    const s = GUARD.validSession(res && res.session);
+    if (s) return s;
+  } catch (e) { /* مفيش content script (تاب قديم قبل تثبيت الإضافة) — محتاج reload */ }
   return null;
 }
 
@@ -326,6 +265,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply({ ok: false, reason: 'transfer', message: 'نقل الفيديو للصفحة فشل' });
       }
     }).catch((e) => reply({ ok: false, reason: 'fetch', message: String((e && e.message) || e) }));
+    return true;
+  }
+  if (msg && msg.type === 'fra-session-cleared') {
+    // خروج من الأرشيف = الإضافة تمسح نسختها، والباقي يتبعت للبانل لو مفتوح
+    chrome.storage.local.remove('fra.ext.session').then(() => {
+      chrome.runtime.sendMessage({ type: 'fra-session-cleared' }).catch(() => {});
+      reply({ ok: true });
+    }).catch(() => reply({ ok: false }));
     return true;
   }
   if (msg && msg.type === 'fra-app-session') {

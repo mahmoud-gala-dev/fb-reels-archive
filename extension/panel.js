@@ -92,6 +92,12 @@
     });
   }
 
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((m) => {
+      if (m && m.type === 'fra-session-cleared') refreshWho();
+    });
+  }
+
   async function refreshWho() {
     if (!(await NET.session())) setStatus(L('بجيب الجلسة من الأرشيف…'), '');
     const cur = await NET.current();

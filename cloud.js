@@ -174,7 +174,11 @@
     return await refresh();
   }
 
-  function signOut() { setSession(null); }
+  function signOut() {
+    setSession(null);
+    // الإضافة بتمسح نسختها من الجلسة لما تسمع الرسالة دي
+    try { window.postMessage({ type: 'fra-app-signed-out' }, window.location.origin); } catch (e) { /* تجاهل */ }
+  }
 
   /* ===== قفل بسيط بين التابات ===== */
   function lockOwner() {

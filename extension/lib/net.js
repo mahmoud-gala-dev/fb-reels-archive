@@ -22,26 +22,29 @@
 
   /* ===== جلسة الأرشيف ===== */
   const APP_KEY = 'fra.sb.session.v1';
+  const GUARD = root.FRA_SESSION;
+  const check = (s) => (GUARD ? GUARD.validSession(s) : (s && s.access_token ? s : null));
 
   /** جلسة التطبيق: من تاب الأرشيف المفتوح (content script) أو من نفس الأصل لو إحنا صفحة عليه */
   async function appSession() {
     if (hasExt() && root.chrome.runtime && root.chrome.runtime.sendMessage) {
       try {
         const res = await root.chrome.runtime.sendMessage({ type: 'fra-app-session' });
-        if (res && res.session && res.session.access_token) return res.session;
+        return check(res && res.session);
       } catch (e) { /* مفيش تاب للأرشيف */ }
       return null;
     }
     try {
       const raw = root.localStorage ? root.localStorage.getItem(APP_KEY) : null;
       const s = raw ? JSON.parse(raw) : null;
-      return s && s.access_token ? s : null;
+      return check(s);
     } catch (e) { return null; }
   }
 
   /** أحسن جلسة متاحة: اللي في الإضافة أو اللي في الأرشيف، الأحدث تفعيلًا */
   async function current() {
-    const mine = await session();
+    let mine = check(await session());
+    if (!mine && (await session())) await setSession(null);   // نسخة قديمة/غريبة تتشال
     const app = await appSession();
     let best = mine || null;
     let fromApp = false;
@@ -51,7 +54,7 @@
     return best ? { session: best, fromApp: fromApp } : null;
   }
 
-  async function session() { return await store.get(SKEY); }
+  async function session() { return check(await store.get(SKEY)); }
   async function setSession(s) { await store.set(SKEY, s || null); }
   async function signedIn() { const c = await current(); return !!(c && c.session && c.session.access_token && c.session.user_id); }
 

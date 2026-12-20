@@ -3,7 +3,8 @@
    2) بيدّي الصفحة ميديا الريل كـblob (بعد ما الخلفية تنزّلها بصلاحيتها) عشان مشغل <video> كامل بشريط تقديم. */
 (function () {
   'use strict';
-  const KEY = 'fra.sb.session.v1';
+  const GUARD = self.FRA_SESSION;
+  const KEY = GUARD.KEY;
 
   // بنعلن وجود الإضافة للصفحة
   try {
@@ -33,9 +34,12 @@
       return true;
     }
     if (msg.type === 'fra-read-session') {
+      // أصل الأرشيف بالظبط + المفتاح بالظبط + توكن المشروع بالظبط، وإلا مفيش جلسة
       let session = null;
-      try { session = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { session = null; }
-      reply({ session: session && session.access_token ? session : null });
+      if (GUARD.onArchive(location)) {
+        try { session = GUARD.validSession(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { session = null; }
+      }
+      reply({ session: session });
       return true;
     }
     if (msg.type === 'fra-media-progress') {
@@ -43,6 +47,18 @@
       reply({ ok: true });
       return true;
     }
+  });
+
+  // خروج من التطبيق: نبلّغ الخلفية تمسح نسختها من الجلسة
+  function tellCleared() {
+    try { chrome.runtime.sendMessage({ type: 'fra-session-cleared' }).catch(() => {}); } catch (e) { /* تجاهل */ }
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'fra-app-signed-out') return;
+    tellCleared();
+  });
+  window.addEventListener('storage', (ev) => {
+    if (ev && ev.key === KEY && !ev.newValue) tellCleared();
   });
 
   window.addEventListener('message', (ev) => {
