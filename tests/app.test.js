@@ -161,6 +161,20 @@ test('الإعدادات: بتفتح وتقفل وبتعرض حالة النسخ
   assert.equal(doc.getElementById('settingsModal').hidden, true);
 });
 
+test('مدخل الإعدادات ظاهر بنص في الشريط الجانبي وبيعمل نفس النافذة', async () => {
+  const { doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  const entryBtn = doc.getElementById('railSettingsEntry');
+  assert.ok(entryBtn, 'المدخل موجود في الشريط الجانبي');
+  assert.equal(entryBtn.hidden, false);
+  assert.match(entryBtn.textContent.trim(), /الإعدادات/);
+  assert.ok(entryBtn.querySelector('svg'), 'فيه أيقونة');
+  assert.equal(entryBtn.getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(entryBtn.getAttribute('aria-controls'), 'settingsModal');
+  entryBtn.click();
+  assert.equal(doc.getElementById('settingsModal').hidden, false);
+  assert.match(doc.getElementById('setTitle').textContent, /الإعدادات والنسخ/);
+});
+
 test('شريط النسخة الاحتياطية بيظهر بعد إضافة ريل (من غير ما تعمل نسخة)', async () => {
   const { app, doc } = await bootApp();
   assert.equal(doc.getElementById('backupBar').hidden, true, 'الأرشيف فاضي: مفيش شريط');
