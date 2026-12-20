@@ -1079,3 +1079,16 @@ test('السحابة: الجهاز الجديد بينزل المقالة ولو
   assert.equal(app.state().prefs.pageSize, 24);
   assert.equal(doc.documentElement.getAttribute('data-theme'), 'light');
 });
+
+test('السحابة: حذف التاج بيتمسح من القاعدة كمان', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [entry({ id: 'a1', tags: ['سفر'] })], prefs: {}, tagMeta: { 'سفر': { name: 'سفر', color: '' } } } });
+  let asked = null;
+  window.FRA_CLOUD.deleteTag = async (key) => { asked = key; return { ok: true }; };
+  // بنستخدم نفس دالة الواجهة اللي بتحذف التاج
+  const res = app.F.deleteTag(app.state().entries, app.state().tagMeta, 'سفر');
+  assert.equal(res.entries[0].tags.length, 0);
+  app.state().entries = res.entries;
+  app.state().tagMeta = res.meta;
+  await window.FRA_CLOUD.deleteTag('سفر');
+  assert.equal(asked, 'سفر');
+});

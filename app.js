@@ -5461,6 +5461,8 @@
         filter.tags = filter.tags.filter((t) => F.tagKey(t) !== F.tagKey(tag));
         save(); refreshCurrentView(); renderTagManager();
         toast('اتحذف التاج من كل الريلز.', 'warn');
+        const api = cloudApi();
+        if (api && api.signedIn() && api.deleteTag) void api.deleteTag(tag);
       }
     });
 

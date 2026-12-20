@@ -285,6 +285,15 @@
     }
   }
 
+  /** حذف تاج من السحابة — من غير كده الصف بيفضل ويرجع تاني على أي جهاز تاني */
+  async function deleteTag(key) {
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    const auth = await ensureSession();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    const res = await call('/rest/v1/tags?user_id=eq.' + auth.session.user_id + '&key=eq.' + encodeURIComponent(key), { method: 'DELETE' });
+    return res.ok ? { ok: true } : { ok: false, reason: res.reason, message: res.message };
+  }
+
   function markTouched(id, fields) {
     const list = read(OUTBOX_KEY, []) || [];
     write(OUTBOX_KEY, C.outboxAdd(list, { id: id, fields: fields, at: new Date().toISOString() }));
@@ -305,6 +314,7 @@
     syncNow: syncNow,
     pullAll: pullAll,
     markTouched: markTouched,
+    deleteTag: deleteTag,
     outbox: outbox,
     pendingCount: pendingCount,
     channel: channel
