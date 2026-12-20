@@ -50,3 +50,25 @@ test('صف جاي من الإضافة (poster_url + rev 0) بينزل في ال�
   assert.equal(got.posterUrl, 'https://scontent.example/fb.jpg');
   assert.equal(app.posterFor(got), 'https://scontent.example/fb.jpg', 'المصغرة بتتقرا من الصف');
 });
+
+test('الإضافة: بتاخد جلسة التطبيق بدل تسجيل دخول تاني', async () => {
+  const { bootApp, read } = require('./helpers/dom.js');
+  const { window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  window.FRA_EXT_CONFIG = { url: 'https://abcdefghijklmnop.supabase.co', anonKey: 'k'.repeat(40) };
+  window.eval(read('extension/lib/net.js'));
+  const cur = await window.FRA_NET.current();
+  assert.ok(cur, 'فيه جلسة');
+  assert.equal(cur.fromApp, true, 'الجلسة جاية من الأرشيف');
+  assert.equal(await window.FRA_NET.signedIn(), true);
+});
+
+test('الإضافة: من غير أي جلسة بتقول مش داخل', async () => {
+  const { bootApp, read } = require('./helpers/dom.js');
+  const { window } = await bootApp({ storage: { entries: [], prefs: {} }, signedOut: true });
+  window.FRA_EXT_CONFIG = { url: 'https://abcdefghijklmnop.supabase.co', anonKey: 'k'.repeat(40) };
+  window.eval(read('extension/lib/net.js'));
+  assert.equal(await window.FRA_NET.signedIn(), false);
+  const res = await window.FRA_NET.saveItem({ url: 'https://www.facebook.com/reel/1', title: 'x', tags: [] });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'no-session');
+});

@@ -103,7 +103,27 @@ chrome.action.onClicked.addListener(async (tab) => {
   openPanel(data);
 });
 
+const APP_TABS = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/*';
+
+/* بنجيب جلسة التطبيق من تاب الأرشيف المفتوح — مفيش تسجيل دخول تاني */
+async function appSessionFromTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: [APP_TABS] });
+    for (const t of tabs) {
+      try {
+        const res = await chrome.tabs.sendMessage(t.id, { type: 'fra-read-session' });
+        if (res && res.session && res.session.access_token) return { session: res.session, tabId: t.id };
+      } catch (e) { /* التاب مفتوح قبل تركيب الإضافة — محتاج ريلود */ }
+    }
+  } catch (e) { /* تجاهل */ }
+  return { session: null };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'fra-app-session') {
+    appSessionFromTabs().then(reply);
+    return true;
+  }
   if (!msg || msg.type !== 'fra-pending') return;
   chrome.storage.session.get('fra.ext.pending.' + msg.token).then((all) => {
     reply((all && all['fra.ext.pending.' + msg.token]) || null);

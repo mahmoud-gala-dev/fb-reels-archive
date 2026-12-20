@@ -13,6 +13,7 @@
   "host_permissions": [
     "https://*.youtube.com/*",
     "https://*.facebook.com/*",
+    "https://mahmoud-gala-dev.github.io/*",
     "https://fvvzrmsszhndcmvdknwd.supabase.co/*"
   ],
   "background": {
@@ -27,5 +28,16 @@
   "icons": {
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mahmoud-gala-dev.github.io/fb-reels-archive/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

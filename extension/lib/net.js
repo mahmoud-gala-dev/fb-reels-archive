@@ -20,9 +20,39 @@
 
   const configured = () => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(CFG.url || '') && (CFG.anonKey || '').length > 20;
 
+  /* ===== جلسة الأرشيف ===== */
+  const APP_KEY = 'fra.sb.session.v1';
+
+  /** جلسة التطبيق: من تاب الأرشيف المفتوح (content script) أو من نفس الأصل لو إحنا صفحة عليه */
+  async function appSession() {
+    if (hasExt() && root.chrome.runtime && root.chrome.runtime.sendMessage) {
+      try {
+        const res = await root.chrome.runtime.sendMessage({ type: 'fra-app-session' });
+        if (res && res.session && res.session.access_token) return res.session;
+      } catch (e) { /* مفيش تاب للأرشيف */ }
+      return null;
+    }
+    try {
+      const raw = root.localStorage ? root.localStorage.getItem(APP_KEY) : null;
+      const s = raw ? JSON.parse(raw) : null;
+      return s && s.access_token ? s : null;
+    } catch (e) { return null; }
+  }
+
+  /** أحسن جلسة متاحة: اللي في الإضافة أو اللي في الأرشيف، الأحدث تفعيلًا */
+  async function current() {
+    const mine = await session();
+    const app = await appSession();
+    let best = mine || null;
+    let fromApp = false;
+    if (app && (!mine || Number(app.expires_at || 0) > Number(mine.expires_at || 0))) { best = app; fromApp = true; }
+    if (best) await setSession(best);
+    return best ? { session: best, fromApp: fromApp } : null;
+  }
+
   async function session() { return await store.get(SKEY); }
   async function setSession(s) { await store.set(SKEY, s || null); }
-  async function signedIn() { const s = await session(); return !!(s && s.access_token && s.user_id); }
+  async function signedIn() { const c = await current(); return !!(c && c.session && c.session.access_token && c.session.user_id); }
 
   function headers(s) {
     return {
@@ -126,7 +156,8 @@
   }
 
   async function ensure() {
-    const s = await session();
+    const cur = await current();
+    const s = cur && cur.session;
     if (!s) return { ok: false, reason: 'no-session' };
     if (Number(s.expires_at) - Date.now() > 60000) return { ok: true, session: s };
     if (issue && Date.now() < Number(issue.nextAt || 0)) return { ok: false, reason: 'offline', keep: true, retryIn: retryInMs() };
@@ -225,6 +256,7 @@
     cfg: CFG, configured: configured, session: session, signedIn: signedIn,
     signIn: signIn, refresh: refresh, ensure: ensure, signOut: signOut,
     listTags: listTags, saveItem: saveItem, fallbackThumb: fallbackThumb, req: req,
+    appSession: appSession, current: current,
     issue: issueState, retryInMs: retryInMs
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

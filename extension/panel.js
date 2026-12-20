@@ -9,7 +9,8 @@
 
   const DICT = {
     'أضف لأرشيف الريلز': 'Add to Reels Archive',
-    'ادخل بحساب الأرشيف مرة واحدة (الجلسة بتتحفظ هنا)': 'Sign in once with the archive account (the session is kept here)',
+    'مفيش جلسة من الأرشيف — دخول يدوي مرة واحدة (بديل لما يكون الأرشيف مقفول)': 'No session from the archive — one manual sign-in (fallback when the archive is closed)',
+    'حدّث الجلسة من الأرشيف': 'Refresh the session from the archive',
     'الإيميل': 'Email', 'كلمة السر': 'Password', 'دخول': 'Sign in',
     'رابط المصغرة (لو حبيت تغيّرها)': 'Thumbnail URL (editable)', 'العنوان': 'Title', 'الرابط': 'Link',
     'التاجات — دوس على تاج موجود، أو اكتب تاج جديد': 'Tags — tap an existing tag, or type a new one',
@@ -21,6 +22,8 @@
     'مفيش نت': 'No network', 'الرابط مش صالح': 'That link is not valid',
     'محتاج تدخل الأول': 'Sign in first',
     'مش متصل': 'Offline',
+    'اتاخدت الجلسة من الأرشيف ✓': 'Session taken from the archive ✓',
+    'مفيش جلسة في الأرشيف — افتح الأرشيف وسجّل دخول فيه الأول.': 'No session in the archive — open the archive and sign in there first.',
     'مش داخل — اكتب الإيميل وكلمة السر فوق مرة واحدة.': 'Not signed in — enter the email and password above once.',
     'مش متصل — الحفظ مش هينفع لحد ما النت يرجع.': 'Offline — saving will not work until the connection is back.',
     'ادخل الأول عشان تحفظ': 'Sign in first to save',
@@ -87,10 +90,12 @@
   }
 
   async function refreshWho() {
-    const s = await NET.session();
+    const cur = await NET.current();
+    const s = cur && cur.session;
     const issue = NET.issue ? NET.issue() : null;
-    $('who').textContent = s && s.email ? s.email + (issue ? ' · ' + L('مش متصل') : '') : L('مش داخل');
-    $('signCard').hidden = !!s;
+    $('who').textContent = s && s.email
+      ? s.email + (cur.fromApp ? ' · ' + L('الجلسة من الأرشيف ✓') : '') + (issue ? ' · ' + L('مش متصل') : '')
+      : L('مش داخل');
     // زرار الحفظ مايبقاش شكله شغال وهو مش هيعمل حاجة
     $('save').disabled = !s;
     $('save').textContent = s ? L('احفظ في الأرشيف') : L('ادخل الأول عشان تحفظ');
@@ -189,6 +194,11 @@
   $('lang').addEventListener('click', () => { lang = lang === 'en' ? 'ar' : 'en'; applyLang(); renderThumb(); });
   $('theme').addEventListener('click', applyTheme);
   $('go').addEventListener('click', signIn);
+  $('fromApp').addEventListener('click', async () => {
+    const got = await NET.appSession();
+    if (got) { await NET.current(); await refreshWho(); await loadTags(); setStatus(L('اتاخدت الجلسة من الأرشيف ✓'), 'ok'); }
+    else setStatus(L('مفيش جلسة في الأرشيف — افتح الأرشيف وسجّل دخول فيه الأول.'), 'bad');
+  });
   $('addTag').addEventListener('click', addNewTag);
   $('newTag').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addNewTag(); } });
   $('save').addEventListener('click', save);
