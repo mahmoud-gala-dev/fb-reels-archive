@@ -28,7 +28,10 @@ function fraExtract() {
     if (!title) title = meta('meta[name="title"]');
   }
   if (!title) title = meta('meta[property="og:title"]') || meta('meta[name="twitter:title"]') || (document.title || '');
-  title = title.replace(/\s*[-–]\s*YouTube\s*$/i, '').trim();
+  title = title
+    .replace(/\s*[-–|]\s*(YouTube|Facebook)\s*$/i, '')
+    .replace(/^[\d.,]+[KM]?\s*(views?|reactions?)\b[^|]*\|\s*/i, '')
+    .trim();
 
   let thumb = meta('meta[property="og:image"]') || meta('meta[property="og:image:secure_url"]') || meta('meta[name="twitter:image"]') || '';
   let thumbSource = thumb ? 'page' : '';
