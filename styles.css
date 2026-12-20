@@ -2660,7 +2660,11 @@ html[data-theme="light"] .rail-settings-entry {
 .cloud-chip[data-state="synced"] .cloud-dot { background: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .cloud-chip[data-state="unconfigured"] { color: #d08a2a; border-color: color-mix(in srgb, #d08a2a 45%, transparent); }
 .cloud-chip[data-state="unconfigured"] .cloud-dot { background: #d08a2a; }
-@media (max-width: 860px) { .cloud-chip { height: 32px; padding: 0 7px; font-size: 10.5px; gap: 5px; } .cloud-dot { width: 6px; height: 6px; } }
+@media (max-width: 860px) {
+  .cloud-chip { height: 32px; padding: 0 7px; font-size: 10.5px; gap: 5px; }
+  .cloud-dot { width: 6px; height: 6px; }
+  .header-actions .search-wrap { flex: 1 1 120px; min-width: 104px; }
+}
 
 .signin-wrap { max-width: 560px; margin: 24px auto 40px; padding-inline: 4px; }
 .signin-card {
