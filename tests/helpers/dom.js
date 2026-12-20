@@ -63,7 +63,9 @@ async function bootApp(opts) {
   if (o.storage) w.localStorage.setItem(LS_KEY, JSON.stringify(o.storage));
 
   w.eval(read('core.js'));
+  w.eval(read('cloud-core.js'));
   w.eval(read('i18n.js'));
+  w.eval(read('cloud.js'));
   w.eval(read('app.js'));
 
   const started = Date.now();

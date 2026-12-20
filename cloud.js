@@ -1,0 +1,310 @@
+/* أرشيف ريلز — طبقة Supabase: مصادقة مستخدم واحد، وقراءة/كتابة بمزامنة
+   تحترم التعارض (مش آخر واحد يكسب). الكاش المحلي هو المصدر الأول دايمًا:
+   التطبيق بيقرا من localStorage فورًا، والسحابة بتتزامن في الخلفية لما تكون متاحة. */
+(function () {
+  'use strict';
+
+  const C = window.FRA_CLOUD_CORE;
+  const CFG_KEY = 'fra.sb.cfg.v1';
+  const SESSION_KEY = 'fra.sb.session.v1';
+  const OUTBOX_KEY = 'fra.sb.outbox.v1';
+  const BASE_KEY = 'fra.sb.base.v1';
+  const LOCK_KEY = 'fra.sb.lock.v1';
+  const LOCK_MS = 25000;
+  const CHANNEL = 'fra-cloud';
+
+  function read(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch (e) { return fallback; }
+  }
+  function write(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+  }
+  function del(key) { try { localStorage.removeItem(key); } catch (e) { /* تجاهل */ } }
+
+  function cfg() {
+    const base = (window.FRA_SUPABASE_CONFIG || {});
+    const saved = read(CFG_KEY, {}) || {};
+    return {
+      url: String(saved.url || base.url || '').replace(/\/+$/, ''),
+      anonKey: String(saved.anonKey || base.anonKey || '')
+    };
+  }
+  function setCfg(next) {
+    const cur = cfg();
+    const merged = { url: String((next && next.url) || cur.url || '').replace(/\/+$/, ''), anonKey: String((next && next.anonKey) || cur.anonKey || '') };
+    write(CFG_KEY, merged);
+    return merged;
+  }
+  function configured() {
+    const c = cfg();
+    return /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(c.url) && c.anonKey.length > 20;
+  }
+
+  function session() { return read(SESSION_KEY, null); }
+  function setSession(s) { if (s) write(SESSION_KEY, s); else del(SESSION_KEY); }
+  function signedIn() {
+    const s = session();
+    return !!(s && s.access_token && s.user_id);
+  }
+
+  function headers(extra) {
+    const c = cfg();
+    const s = session();
+    return Object.assign({
+      apikey: c.anonKey,
+      Authorization: 'Bearer ' + (s && s.access_token ? s.access_token : c.anonKey),
+      'Content-Type': 'application/json'
+    }, extra || {});
+  }
+
+  async function call(path, opts) {
+    const c = cfg();
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    const o = opts || {};
+    try {
+      const res = await fetch(c.url + path, {
+        method: o.method || 'GET',
+        headers: headers(o.headers),
+        body: o.body === undefined ? undefined : JSON.stringify(o.body)
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+      if (!res.ok) {
+        const msg = (json && (json.message || json.error_description || json.msg)) || ('HTTP ' + res.status);
+        return { ok: false, status: res.status, reason: 'http-' + res.status, message: msg, json: json };
+      }
+      return { ok: true, status: res.status, json: json, count: res.headers.get('content-range') };
+    } catch (e) {
+      return { ok: false, reason: 'network', message: String((e && e.message) || e) };
+    }
+  }
+
+  async function signIn(email, password) {
+    const c = cfg();
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    if (!email || !password) return { ok: false, reason: 'missing-fields' };
+    try {
+      const res = await fetch(c.url + '/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        headers: { apikey: c.anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email, password: password })
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok) return { ok: false, reason: res.status === 400 ? 'bad-credentials' : 'http-' + res.status, message: (j && (j.error_description || j.msg || j.message)) || '' };
+      const s = {
+        access_token: j.access_token,
+        refresh_token: j.refresh_token,
+        expires_at: Date.now() + (Number(j.expires_in) || 3600) * 1000,
+        user_id: (j.user && j.user.id) || '',
+        email: (j.user && j.user.email) || email
+      };
+      setSession(s);
+      return { ok: true, session: s };
+    } catch (e) {
+      return { ok: false, reason: 'network', message: String((e && e.message) || e) };
+    }
+  }
+
+  async function refresh() {
+    const s = session();
+    if (!s || !s.refresh_token) return { ok: false, reason: 'no-session' };
+    const c = cfg();
+    try {
+      const res = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { apikey: c.anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: s.refresh_token })
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || !j.access_token) { setSession(null); return { ok: false, reason: 'refresh-failed' }; }
+      const next = {
+        access_token: j.access_token,
+        refresh_token: j.refresh_token || s.refresh_token,
+        expires_at: Date.now() + (Number(j.expires_in) || 3600) * 1000,
+        user_id: (j.user && j.user.id) || s.user_id,
+        email: (j.user && j.user.email) || s.email
+      };
+      setSession(next);
+      return { ok: true, session: next };
+    } catch (e) {
+      return { ok: false, reason: 'network' };
+    }
+  }
+
+  async function ensureSession() {
+    const s = session();
+    if (!s) return { ok: false, reason: 'no-session' };
+    if (Number(s.expires_at) - Date.now() > 60000) return { ok: true, session: s };
+    return await refresh();
+  }
+
+  function signOut() { setSession(null); }
+
+  /* ===== قفل بسيط بين التابات ===== */
+  function lockOwner() {
+    const l = read(LOCK_KEY, null);
+    if (!l || !l.at || Date.now() - Number(l.at) > LOCK_MS) return null;
+    return l.id;
+  }
+  function takeLock(id) {
+    const owner = lockOwner();
+    if (owner && owner !== id) return false;
+    write(LOCK_KEY, { id: id, at: Date.now() });
+    return true;
+  }
+  function releaseLock(id) {
+    const l = read(LOCK_KEY, null);
+    if (l && l.id === id) del(LOCK_KEY);
+  }
+
+  function channel() {
+    try { return typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null; } catch (e) { return null; }
+  }
+
+  /* ===== سحب ورفع ===== */
+  async function pullAll() {
+    const out = {};
+    for (const t of ['reels', 'articles', 'tags', 'folders', 'sections', 'tombstones', 'settings']) {
+      const q = t === 'settings' ? '?select=*' : '?select=*';
+      const res = await call('/rest/v1/' + t + q);
+      if (!res.ok) return { ok: false, reason: res.reason, message: res.message, table: t };
+      out[t] = Array.isArray(res.json) ? res.json : [];
+    }
+    return { ok: true, rows: out };
+  }
+
+  async function upsert(table, rows, conflictTarget) {
+    if (!rows || !rows.length) return { ok: true, count: 0 };
+    const q = conflictTarget ? '?on_conflict=' + encodeURIComponent(conflictTarget) : '';
+    const res = await call('/rest/v1/' + table + q, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: rows
+    });
+    return res.ok ? { ok: true, count: rows.length, rows: res.json } : { ok: false, reason: res.reason, message: res.message };
+  }
+
+  /** تحديث بشرط rev — لو الصف اتغيّر في مكان تاني، الرد فاضي = تعارض */
+  async function updateIfRev(table, row, expectedRev) {
+    const q = '?id=eq.' + encodeURIComponent(row.id) + '&rev=eq.' + Number(expectedRev);
+    const res = await call('/rest/v1/' + table + q, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: row
+    });
+    if (!res.ok) return { ok: false, reason: res.reason, message: res.message };
+    const rows = Array.isArray(res.json) ? res.json : [];
+    if (!rows.length) return { ok: false, reason: 'stale-rev' };
+    return { ok: true, row: rows[0] };
+  }
+
+  /**
+   * مزامنة كاملة. بترجّع خطة مطبقة + الصفوف اللي لازم تتطبق محليًا،
+   * والمستدعي هو اللي بيحفظ الحالة (الكاش المحلي يفضل المصدر الأول).
+   */
+  async function syncNow(state, opts) {
+    const o = opts || {};
+    const clientId = o.clientId || Math.random().toString(36).slice(2);
+    if (!configured()) return { ok: false, reason: 'not-configured' };
+    const auth = await ensureSession();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    if (!takeLock(clientId)) return { ok: false, reason: 'busy' };
+    try {
+      const remote = await pullAll();
+      if (!remote.ok) return { ok: false, reason: remote.reason, table: remote.table, message: remote.message };
+      const local = C.mapState(state, auth.session.user_id);
+      const outbox = read(OUTBOX_KEY, []) || [];
+      const base = read(BASE_KEY, {}) || {};
+      const touched = {};
+      outbox.forEach((r) => { touched[r.id] = r.fields || []; });
+      // لو مفيش outbox مسجّل، بنحسب المتغيّر بمقارنة الصف بآخر نسخة عرفناها — مفيش داعي لكل نقطة تعديل تعلّم
+      const baseReels = base.reels || {};
+      local.reels.forEach((row) => {
+        const id = String(row.id);
+        if (touched[id] && touched[id].length) return;
+        const prev = baseReels[id];
+        if (!prev) { touched[id] = C.REEL_FIELDS.slice(); return; }
+        const d = C.diffFields(prev, row);
+        if (d.length) touched[id] = d;
+      });
+      const plan = C.planSync(local.reels, remote.rows.reels, { touched: touched, base: baseReels });
+
+      const pushed = [];
+      const conflicts = [];
+      for (const item of plan.push) {
+        if (item.reason === 'insert') {
+          const res = await upsert('reels', [item.row], 'id');
+          if (res.ok) pushed.push(item.row.id);
+          else return { ok: false, reason: res.reason, message: res.message, stage: 'insert' };
+        } else {
+          const res = await updateIfRev('reels', item.row, item.expectedRev);
+          if (res.ok) pushed.push(item.row.id);
+          else if (res.reason === 'stale-rev') conflicts.push({ id: item.row.id, fields: C.diffFields(item.row, item.row) });
+          else return { ok: false, reason: res.reason, message: res.message, stage: 'update' };
+        }
+      }
+
+      // جداول مساعدة: upsert كامل (صغيرة ومفيش فيها تعارض حقيقي)
+      await upsert('articles', local.articles, 'user_id,reel_id');
+      await upsert('tags', local.tags, 'user_id,key');
+      await upsert('folders', local.folders, 'user_id,id');
+      await upsert('sections', local.sections, 'user_id,id');
+      await upsert('tombstones', local.tombstones, 'user_id,reel_id');
+      if (local.settings) await upsert('settings', [Object.assign({}, local.settings, { user_id: auth.session.user_id })], 'user_id');
+
+      if (plan.conflicts.length) {
+        await call('/rest/v1/conflicts', {
+          method: 'POST',
+          body: plan.conflicts.map((c) => ({ reel_id: c.id, local_row: c.local, remote_row: c.remote }))
+        });
+      }
+
+      const pulled = C.applyPull(state, plan.pull, remote.rows.tombstones);
+      write(OUTBOX_KEY, C.outboxClear(outbox, pushed));
+      const baseNext = { reels: {}, at: new Date().toISOString() };
+      local.reels.forEach((r) => { baseNext.reels[String(r.id)] = r; });
+      write(BASE_KEY, baseNext);
+
+      const ch = channel();
+      if (ch) { ch.postMessage({ type: 'synced', at: new Date().toISOString() }); ch.close(); }
+
+      return {
+        ok: true,
+        pushed: pushed.length,
+        pulled: plan.pull.length,
+        added: pulled.added,
+        updated: pulled.updated,
+        conflicts: plan.conflicts.length,
+        entries: pulled.entries
+      };
+    } finally {
+      releaseLock(clientId);
+    }
+  }
+
+  function markTouched(id, fields) {
+    const list = read(OUTBOX_KEY, []) || [];
+    write(OUTBOX_KEY, C.outboxAdd(list, { id: id, fields: fields, at: new Date().toISOString() }));
+  }
+
+  function outbox() { return read(OUTBOX_KEY, []) || []; }
+  function pendingCount() { return outbox().length; }
+
+  window.FRA_CLOUD = {
+    cfg: cfg,
+    setCfg: setCfg,
+    configured: configured,
+    session: session,
+    signedIn: signedIn,
+    signIn: signIn,
+    signOut: signOut,
+    refresh: refresh,
+    syncNow: syncNow,
+    pullAll: pullAll,
+    markTouched: markTouched,
+    outbox: outbox,
+    pendingCount: pendingCount,
+    channel: channel
+  };
+})();

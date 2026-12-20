@@ -895,3 +895,33 @@ test('المزامنة: الرفع بعد الدمج مشفّر وبيرفض م�
   assert.equal(write, undefined, 'من غير كلمة سر مفيش PATCH');
   assert.match(doc.getElementById('setSyncOut').textContent, /كلمة سر|password/);
 });
+
+/* ===== v104: إعدادات السحابة ===== */
+test('السحابة: من غير إعدادات بتقول مش مظبوطة ومفيش مزامنة', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'c1' })], prefs: {} } });
+  app.settings.open();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(doc.getElementById('setSbUrl'));
+  assert.ok(doc.getElementById('setSbSync'));
+  const res = await app.cloudSync('test');
+  assert.equal(res, null, 'مفيش مزامنة من غير إعدادات');
+  assert.match(doc.getElementById('setSbAuthOut').textContent, /مش مظبوطة|Not configured/);
+});
+
+test('السحابة: حفظ إعدادات غلط بيقول إنها مش صح', async () => {
+  const { app, doc } = await bootApp();
+  app.settings.open();
+  await new Promise((r) => setTimeout(r, 40));
+  doc.getElementById('setSbUrl').value = 'not-a-url';
+  doc.getElementById('setSbKey').value = 'short';
+  doc.getElementById('setSbSave').click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.match(doc.getElementById('setSbCfgOut').textContent, /مش شكله صح|does not look right/);
+});
+
+test('السحابة: طبقة السحابة محمّلة والكاش المحلي شغال زي ما هو', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'k1', title: 'محلي' })], prefs: {} } });
+  assert.ok(doc.defaultView.FRA_CLOUD, 'FRA_CLOUD موجود');
+  assert.equal(doc.defaultView.FRA_CLOUD.configured(), false);
+  assert.equal(app.state().entries.length, 1, 'البيانات المحلية ما اتلمستش');
+});

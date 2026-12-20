@@ -91,7 +91,8 @@
       'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
       'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
       'setEncExport', 'setEncImport', 'setEncOut', 'setDirPick', 'setDirForget', 'setDirOut', 'setAutoSync', 'setAutoSyncOut', 'editHistory',
-      'artAi', 'askQ', 'askGo', 'askOut', 'askAnswer', 'askBox'
+      'artAi', 'askQ', 'askGo', 'askOut', 'askAnswer', 'askBox',
+      'setSbUrl', 'setSbKey', 'setSbSave', 'setSbCfgOut', 'setSbEmail', 'setSbPass', 'setSbSignIn', 'setSbSignOut', 'setSbAuthOut', 'setSbSync', 'setSbSyncOut'
     ].forEach((id) => { els[id] = document.getElementById(id); });
     els.viewGrid = document.getElementById('view-grid');
     els.viewWatch = document.getElementById('view-watch');
@@ -4905,6 +4906,7 @@
     syncSettingsUI();
     renderErrors();
     renderVersionLine();
+    renderCloudSettings();
     void refreshStorage();
     void renderSnapshots();
     els.settingsModal.hidden = false;
@@ -6973,6 +6975,128 @@
     });
   }
 
+  /* ===== v104: سحابة Supabase — التزامن في الخلفية والكاش المحلي أولاً ===== */
+  let cloudTimer = 0;
+  let cloudBusy = false;
+
+  function cloudApi() { return window.FRA_CLOUD || null; }
+
+  function cloudStatusLine() {
+    const api = cloudApi();
+    if (!api) return L('طبقة السحابة مش محمّلة.', 'Cloud layer not loaded.');
+    if (!api.configured()) return L('مش مظبوطة — محتاج عنوان المشروع والمفتاح العام.', 'Not configured — needs the project URL and anon key.');
+    if (!api.signedIn()) return L('مظبوطة بس مش داخل بحساب.', 'Configured but not signed in.');
+    const s = api.session() || {};
+    return L('داخل كـ' + (s.email || '—') + ' · ' + api.pendingCount() + ' تغيير مستني رفع', 'Signed in as ' + (s.email || '—') + ' · ' + api.pendingCount() + ' pending changes');
+  }
+
+  function renderCloudSettings() {
+    const api = cloudApi();
+    if (els.setSbCfgOut) setHint(els.setSbCfgOut, api ? (api.configured() ? L('الإعدادات محفوظة ✓', 'Settings saved ✓') : L('ناقص عنوان أو مفتاح.', 'URL or key missing.')) : L('مش متاح.', 'Unavailable.'), api && api.configured() ? 'good' : '');
+    if (els.setSbAuthOut) setHint(els.setSbAuthOut, cloudStatusLine(), api && api.signedIn() ? 'good' : '');
+    if (els.setSbSyncOut && !els.setSbSyncOut.textContent) setHint(els.setSbSyncOut, api && api.configured() ? L('جاهز.', 'Ready.') : L('محتاج الإعدادات الأول.', 'Needs config first.'), '');
+    if (els.setSbUrl && !els.setSbUrl.value) els.setSbUrl.value = api ? api.cfg().url : '';
+    if (els.setSbKey && !els.setSbKey.value) els.setSbKey.value = api ? api.cfg().anonKey : '';
+  }
+
+  async function cloudSignIn() {
+    const api = cloudApi();
+    if (!api) return null;
+    const email = (els.setSbEmail && els.setSbEmail.value || '').trim();
+    const pass = els.setSbPass && els.setSbPass.value || '';
+    setHint(els.setSbAuthOut, L('بدخّل…', 'Signing in…'), '');
+    const res = await api.signIn(email, pass);
+    if (!res.ok) {
+      const msg = res.reason === 'bad-credentials' ? L('الإيميل أو كلمة السر غلط.', 'Wrong email or password.')
+        : res.reason === 'not-configured' ? L('الإعدادات ناقصة.', 'Configuration missing.')
+        : res.reason === 'network' ? L('مفيش اتصال.', 'No connection.')
+        : L('الدخول فشل: ' + (res.message || res.reason), 'Sign-in failed: ' + (res.message || res.reason));
+      setHint(els.setSbAuthOut, msg, 'bad');
+      return res;
+    }
+    if (els.setSbPass) els.setSbPass.value = '';
+    renderCloudSettings();
+    toast(L('اتسجّل الدخول — هزامن في الخلفية.', 'Signed in — syncing in the background.'), 'ok');
+    void cloudSync('signin');
+    return res;
+  }
+
+  async function cloudSync(reason) {
+    const api = cloudApi();
+    if (!api || !api.configured() || !api.signedIn() || cloudBusy) return null;
+    cloudBusy = true;
+    if (els.setSbSyncOut) setHint(els.setSbSyncOut, L('بزامن…', 'Syncing…'), '');
+    try {
+      const res = await api.syncNow(state, { clientId: 'tab-' + Math.random().toString(36).slice(2, 8) });
+      if (!res.ok) {
+        const msg = res.reason === 'busy' ? L('تاب تاني بزامن دلوقتي.', 'Another tab is syncing.')
+          : res.reason === 'no-session' || res.reason === 'refresh-failed' ? L('محتاج تدخل تاني.', 'Sign in again.')
+          : res.reason === 'not-configured' ? L('الإعدادات ناقصة.', 'Configuration missing.')
+          : res.reason === 'network' ? L('مفيش اتصال — شغال من الكاش.', 'Offline — working from cache.')
+          : L('المزامنة فشلت: ' + (res.message || res.reason), 'Sync failed: ' + (res.message || res.reason));
+        setHint(els.setSbSyncOut, msg, res.reason === 'busy' ? '' : 'bad');
+        return res;
+      }
+      if (Array.isArray(res.entries)) {
+        state.entries = res.entries.map(F.migrateEntry);
+        save();
+        refreshCurrentView();
+      }
+      const bits = [L('رفعت ' + res.pushed, res.pushed + ' pushed'), L('نزّلت ' + res.pulled, res.pulled + ' pulled')];
+      if (res.added) bits.push(L('جديد ' + res.added, res.added + ' new'));
+      if (res.updated) bits.push(L('اتحدّث ' + res.updated, res.updated + ' updated'));
+      if (res.conflicts) bits.push(L('تعارضات ' + res.conflicts + ' (مسجلة)', res.conflicts + ' conflicts (logged)'));
+      setHint(els.setSbSyncOut, bits.join(' · ') + ' · ' + new Date().toLocaleTimeString(I18.locale()), res.conflicts ? 'warn' : 'good');
+      if (res.conflicts) toast(L('فيه ' + res.conflicts + ' تعارض — مسجلين ومفيش حاجة ضاعت.', res.conflicts + ' conflicts — logged, nothing lost.'), 'warn', 7000);
+      return res;
+    } finally {
+      cloudBusy = false;
+      renderCloudSettings();
+    }
+  }
+
+  function startCloudAuto() {
+    const api = cloudApi();
+    if (!api) return;
+    // مفيش مؤقتات ولا قنوات بين التابات غير لما تكون السحابة مظبوطة فعلاً
+    if (!api.configured()) return;
+    const tick = () => {
+      if (document.visibilityState === 'hidden') return;
+      void cloudSync('auto');
+    };
+    setTimeout(tick, 5000);
+    cloudTimer = setInterval(tick, 5 * 60 * 1000);
+    const ch = api.channel();
+    if (ch) {
+      ch.onmessage = (ev) => {
+        if (!ev || !ev.data || ev.data.type !== 'synced') return;
+        load();
+        refreshCurrentView();
+        toast(L('تاب تاني زامن — اتحدّثت البيانات هنا.', 'Another tab synced — data refreshed here.'), 'ok');
+      };
+    }
+  }
+
+  function bindV104() {
+    if (els.setSbSave) els.setSbSave.addEventListener('click', () => {
+      const api = cloudApi();
+      if (!api) return;
+      const next = api.setCfg({ url: (els.setSbUrl && els.setSbUrl.value || '').trim(), anonKey: (els.setSbKey && els.setSbKey.value || '').trim() });
+      renderCloudSettings();
+      setHint(els.setSbCfgOut, api.configured() ? L('اتحفظت ✓', 'Saved ✓') : L('العنوان أو المفتاح مش شكله صح.', 'The URL or key does not look right.'), api.configured() ? 'good' : 'bad');
+      if (next.url) startCloudAuto();
+    });
+    if (els.setSbSignIn) els.setSbSignIn.addEventListener('click', () => { void cloudSignIn(); });
+    if (els.setSbSignOut) els.setSbSignOut.addEventListener('click', () => {
+      const api = cloudApi();
+      if (api) api.signOut();
+      renderCloudSettings();
+      toast(L('اتسجل الخروج — الشغل المحلي زي ما هو.', 'Signed out — local work stays as is.'), 'ok');
+    });
+    if (els.setSbSync) els.setSbSync.addEventListener('click', () => { void cloudSync('manual'); });
+    startCloudAuto();
+  }
+
   /* ===== التشغيل ===== */
   async function boot() {
     if (F.setLocale) F.setLocale('ar-EG');
@@ -7019,6 +7143,7 @@
     bindV98();
     bindV99();
     bindV100();
+    bindV104();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -7199,6 +7324,10 @@
     askArchive: askArchive,
     askContext: askContext,
     suggestTagsForSaved: suggestTagsForSaved,
+    cloudSync: cloudSync,
+    cloudSignIn: cloudSignIn,
+    cloudStatusLine: cloudStatusLine,
+    startCloudAuto: startCloudAuto,
     bindV100: bindV100,
     setArchiveDays: setArchiveDays,
     archiveDays: archiveDays,
