@@ -1092,3 +1092,25 @@ test('السحابة: حذف التاج بيتمسح من القاعدة كما�
   await window.FRA_CLOUD.deleteTag('سفر');
   assert.equal(asked, 'سفر');
 });
+
+test('المصغرة: بطاقة من غير مصغرة محلية بتستخدم poster_url من الصف', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 'p1', title: 'ريل بمصغرة' })], prefs: {} } });
+  const e = app.state().entries[0];
+  assert.equal(app.posterFor(e), '', 'من غير مصغرة محلية ولا رابط = فاضي (البديل)');
+  e.posterUrl = 'https://i.ytimg.com/vi/abc/hqdefault.jpg';
+  assert.equal(app.posterFor(e), 'https://i.ytimg.com/vi/abc/hqdefault.jpg');
+  e.posterUrl = 'javascript:alert(1)';
+  assert.equal(app.posterFor(e), '', 'مش بناخد غير http(s)');
+});
+
+test('المصغرة: الصف بيتبعت ويرجع بـposter_url في نفس الشكل', async () => {
+  const { app, window } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const e = app.F.makeEntry({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'ت', tags: ['x'] }, new Date().toISOString());
+  e.posterUrl = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
+  const cloud = window.FRA_CLOUD_CORE || app.FRA_CLOUD_CORE;
+  const mapped = (cloud || {}).entryToRow ? cloud.entryToRow(e) : null;
+  assert.ok(mapped, 'entryToRow موجود');
+  assert.equal(mapped.poster_url, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+  const back = cloud.rowToEntry(Object.assign({ rev: 1 }, mapped));
+  assert.equal(back.posterUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+});

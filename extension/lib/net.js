@@ -125,14 +125,15 @@
     const info = root.FRA.normalizeUrl(input.url || '');
     if (!info || !info.ok) return { ok: false, reason: 'bad-url' };
     const now = new Date().toISOString();
+    const thumb = String(input.thumb || '');
     const entry = root.FRA.makeEntry({
       url: info.url,
       title: input.title || '',
       desc: input.desc || '',
       tags: Array.isArray(input.tags) ? input.tags : [],
-      poster: input.thumb || ''
     }, now);
     if (!entry) return { ok: false, reason: 'bad-url' };
+    entry.posterUrl = /^https?:\/\//i.test(thumb) && thumb.length < 2048 ? thumb : '';
     const row = root.FRA_CLOUD_CORE.entryToRow(entry);
     row.user_id = auth.session.user_id;
 

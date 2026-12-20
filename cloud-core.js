@@ -12,7 +12,7 @@
   const TABLES = ['reels', 'articles', 'tags', 'folders', 'sections', 'settings', 'tombstones'];
 
   /** الحقول اللي بتتزامن لكل صف */
-  const REEL_FIELDS = ['url', 'title', 'description', 'kind', 'tags', 'fav', 'watched', 'applied', 'watched_at', 'applied_at', 'keep_active', 'folder_id', 'section_id', 'comments', 'resources', 'highlights', 'history', 'transcript'];
+  const REEL_FIELDS = ['url', 'title', 'description', 'kind', 'tags', 'fav', 'watched', 'applied', 'watched_at', 'applied_at', 'keep_active', 'folder_id', 'section_id', 'comments', 'resources', 'highlights', 'history', 'transcript', 'poster_url'];
 
   function iso(v) {
     if (!v) return '';
@@ -45,6 +45,7 @@
       highlights: Array.isArray(e.highlights) ? e.highlights : [],
       history: Array.isArray(e.history) ? e.history : [],
       transcript: e.transcript || null,
+      poster_url: String(e.posterUrl || ''),
       article_meta: e.article ? { stored: true, updatedAt: e.article.updatedAt || '', title: e.article.title || '', words: e.article.words || 0 } : null,
       created_at: iso(e.createdAt) || new Date(0).toISOString(),
       updated_at: iso(e.updatedAt || e.createdAt) || new Date(0).toISOString(),
@@ -73,6 +74,7 @@
       highlights: Array.isArray(r.highlights) ? r.highlights : [],
       history: Array.isArray(r.history) ? r.history : [],
       transcript: r.transcript || undefined,
+      posterUrl: String(r.poster_url || ''),
       createdAt: iso(r.created_at),
       updatedAt: iso(r.updated_at),
       rev: Number(r.rev) || 0

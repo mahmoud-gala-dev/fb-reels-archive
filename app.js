@@ -112,6 +112,14 @@
   /* ===== الحالة ===== */
   let state = { entries: [], prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }, tagMeta: {}, folders: [], sections: [], trash: [], meta: {}, tombstones: [] };
   const posters = new Map();
+  /* v122: مصغرة الصف من القاعدة (poster_url) لو مفيش مصغرة محلية — عشان جهاز جديد يبان فيه الصور */
+  function posterFor(entry) {
+    if (!entry) return '';
+    const local = posters.get(entry.id);
+    if (local) return local;
+    const remote = String(entry.posterUrl || '');
+    return /^https?:\/\//i.test(remote) ? remote : '';
+  }
   const busy = new Set();
   let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '' };
   let viewIds = [];
@@ -1395,7 +1403,7 @@
   }
 
   function cardEl(entry) {
-    const poster = posters.get(entry.id);
+    const poster = posterFor(entry);
     const activeQuery = (route.view === 'search' ? sState.q : filter.query) || '';
     const where = activeQuery ? F.matchSource(entry, activeQuery) : '';
     const loading = busy.has(entry.id);
@@ -2033,7 +2041,7 @@
       b.dataset.rel = e.id;
       const thumb = document.createElement('span');
       thumb.className = 'rel-thumb';
-      const poster = posters.get(e.id);
+      const poster = posterFor(e);
       thumb.innerHTML = poster ? '<img src="' + poster + '" alt="" loading="lazy">' : ICON_FILM;
       const t = document.createElement('span');
       t.className = 'rel-title';
@@ -2051,7 +2059,7 @@
   function renderWatch(entry) {
     if (!entry) { navigateTo('#/'); return; }
     const idx = viewIds.indexOf(entry.id);
-    const poster = posters.get(entry.id);
+    const poster = posterFor(entry);
     els.watchEditor.hidden = true;
     const crumbSrc = sourceInfo(entry);
     const crumbEn = { youtube: 'YouTube', facebook: 'Facebook', other: 'Link' };
@@ -3397,7 +3405,7 @@
         const li = document.createElement('li');
         li.className = 'trash-row';
         li.dataset.id = e.id;
-        const poster = posters.get(e.id);
+        const poster = posterFor(e);
         const thumb = document.createElement(poster ? 'img' : 'span');
         thumb.className = 'trash-thumb';
         if (poster) { thumb.src = poster; thumb.alt = ''; }
@@ -7621,6 +7629,7 @@
     syncPreview: syncPreview,
     PWA: PWA,
     els: els,
+    posterFor: posterFor,
     F: F
   };
 
