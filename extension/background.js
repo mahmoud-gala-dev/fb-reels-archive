@@ -277,6 +277,27 @@ async function fetchMediaBytes(url, tabId, reqId) {
   return { ok: true, bytes: all, mime: res.headers.get('content-type') || 'video/mp4', size: loaded };
 }
 
+/* رسائل الإضافة بتمر JSON، فمينفعش نبعت Uint8Array زي ما هو — بنقطّعه base64 على دفعات */
+function b64(u8) {
+  let s = '';
+  const STEP = 0x8000;
+  for (let i = 0; i < u8.length; i += STEP) {
+    s += String.fromCharCode.apply(null, u8.subarray(i, i + STEP));
+  }
+  return btoa(s);
+}
+
+const MEDIA_CHUNK = 1024 * 1024;
+
+async function shipBytes(tabId, reqId, bytes) {
+  if (tabId == null || !bytes || !bytes.length) return false;
+  for (let off = 0; off < bytes.length; off += MEDIA_CHUNK) {
+    const part = bytes.subarray(off, off + MEDIA_CHUNK);
+    await chrome.tabs.sendMessage(tabId, { type: 'fra-media-chunk', reqId: reqId, data: b64(part) });
+  }
+  return true;
+}
+
 async function prepareMedia(url, tabId, reqId) {
   const info = await resolveFbMedia(url);
   if (!info.video) {
@@ -296,7 +317,15 @@ async function prepareMedia(url, tabId, reqId) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'fra-fetch-media') {
     const tabId = sender && sender.tab ? sender.tab.id : null;
-    prepareMedia(msg.url, tabId, msg.reqId).then(reply).catch((e) => reply({ ok: false, reason: 'fetch', message: String((e && e.message) || e) }));
+    prepareMedia(msg.url, tabId, msg.reqId).then(async (res) => {
+      if (!res || !res.ok) { reply(res || { ok: false, reason: 'unknown', message: '' }); return; }
+      try {
+        const shipped = await shipBytes(tabId, msg.reqId, res.bytes);
+        reply({ ok: true, chunked: shipped, mime: res.mime, size: res.size || (res.bytes ? res.bytes.length : 0), hasAudio: !!res.hasAudio, source: res.source || '' });
+      } catch (e) {
+        reply({ ok: false, reason: 'transfer', message: 'نقل الفيديو للصفحة فشل' });
+      }
+    }).catch((e) => reply({ ok: false, reason: 'fetch', message: String((e && e.message) || e) }));
     return true;
   }
   if (msg && msg.type === 'fra-app-session') {

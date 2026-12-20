@@ -2,36 +2,36 @@
    الملف ده بيتولّد من scripts/build.mjs — متعدّلوش بإيدك.
    استراتيجية: الشبكة الأول للأصول والصفحات (عشان أي ديبلوي جديد يوصل فورًا ومفيش JS قديم)،
    والكاش fallback وقت الأوفلاين. الصور الخارجية cache-first بسقف حجم. */
-const VERSION = 'v131';
+const VERSION = 'v132';
 const SHELL = 'fra-shell-' + VERSION;
 const IMGS = 'fra-img-v2';
 const OFFLINE = './offline.html';
 const IMG_MAX_ENTRIES = 160;
 const ASSETS = [
   "./",
-  "./index.html?v=131",
-  "./offline.html?v=131",
-  "./manifest-ar.webmanifest?v=131",
-  "./manifest-en.webmanifest?v=131",
-  "./styles.css?v=131",
-  "./app.js?v=131",
-  "./core.js?v=131",
-  "./cloud-core.js?v=131",
-  "./cloud.js?v=131",
-  "./supabase.config.js?v=131",
-  "./i18n.js?v=131",
-  "./vendor/flatpickr.min.js?v=131",
-  "./vendor/flatpickr.min.css?v=131",
-  "./vendor/flatpickr.ar.js?v=131",
-  "./vendor/tom-select.min.js?v=131",
-  "./vendor/tom-select.min.css?v=131",
-  "./vendor/sweetalert2.all.min.js?v=131",
-  "./icon.svg?v=131",
-  "./icon-96.png?v=131",
-  "./icon-192.png?v=131",
-  "./icon-512.png?v=131",
-  "./icon-maskable-512.png?v=131",
-  "./apple-touch-icon.png?v=131"
+  "./index.html?v=132",
+  "./offline.html?v=132",
+  "./manifest-ar.webmanifest?v=132",
+  "./manifest-en.webmanifest?v=132",
+  "./styles.css?v=132",
+  "./app.js?v=132",
+  "./core.js?v=132",
+  "./cloud-core.js?v=132",
+  "./cloud.js?v=132",
+  "./supabase.config.js?v=132",
+  "./i18n.js?v=132",
+  "./vendor/flatpickr.min.js?v=132",
+  "./vendor/flatpickr.min.css?v=132",
+  "./vendor/flatpickr.ar.js?v=132",
+  "./vendor/tom-select.min.js?v=132",
+  "./vendor/tom-select.min.css?v=132",
+  "./vendor/sweetalert2.all.min.js?v=132",
+  "./icon.svg?v=132",
+  "./icon-96.png?v=132",
+  "./icon-192.png?v=132",
+  "./icon-512.png?v=132",
+  "./icon-maskable-512.png?v=132",
+  "./apple-touch-icon.png?v=132"
 ];
 
 self.addEventListener('install', (event) => {
