@@ -2090,6 +2090,7 @@
     els.watchOpen.textContent = 'افتح على ' + sName + ' ↗';
     if (els.watchDescHead) els.watchDescHead.textContent = 'الوصف من ' + sName;
     els.watchStage.setAttribute('data-shape', F.isPortrait(entry) ? 'portrait' : 'landscape');
+    els.watchStage.classList.remove('is-own');
     els.watchFav.textContent = entry.fav ? '★ في المفضلة' : 'مفضلة';
     els.watchFav.setAttribute('aria-pressed', entry.fav ? 'true' : 'false');
     if (els.watchWatched) {
@@ -3130,6 +3131,8 @@
 
   let mediaWait = null;
   function mediaPrep(html) {
+    if (els.watchSkeleton) els.watchSkeleton.hidden = true;
+    if (els.watchStage) els.watchStage.classList.add('is-own');
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML = html;
   }
@@ -3161,6 +3164,7 @@
     const done = (data) => {
       if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
       const hasAudio = data.hasAudio !== false;
+      if (els.watchSkeleton) els.watchSkeleton.hidden = true;
       els.watchFrame.innerHTML =
         '<video class="stage-video" controls playsinline autoplay src="' + esc(data.blobUrl) + '"></video>' +
         '<div class="media-foot">' +
@@ -3224,6 +3228,7 @@
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
     const src = F.embedUrl(entry, { width: width, height: height, autoplay: false });
+    if (els.watchStage) els.watchStage.classList.remove('is-own');
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
   }
