@@ -2580,27 +2580,39 @@ body.is-focus main { padding-top: 12px; }
 /* ===== v105: كل الشاشات بعرض الصفحة الكامل — مفيش عمود ضيق في النص ===== */
 .art-wrap, .trash-wrap, .review-wrap, .add-page, .search-page, .topics-page { max-width: none; margin-inline: 0; }
 
-/* المشاهدة: المسرح 9:16 بياخد أطول ارتفاع متاح، والزوج (مسرح + جانب) بيتوسّط
-   في عرض الصفحة كله — فمفيش شريط فاضي على جنب واحد بس، والميديا مش بتتمدّد. */
+/* المشاهدة: المسرح بياخد عرض العمود كله وارتفاع الشاشة، والميديا 9:16 بتتوسّط جواه
+   بحواف سودا (زي أي مشغل محترم) بدل ما تتمدد أو تتقص. مفيش شريط فاضي على جنب. */
 @media (min-width: 1081px) {
   .watch-grid {
-    grid-template-columns: auto minmax(320px, 400px);
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
     align-items: start;
     gap: 22px;
   }
   .watch-stage {
-    height: clamp(380px, calc(100dvh - 190px), 880px);
-    width: auto;
-    aspect-ratio: 9 / 16;
+    width: 100%;
+    height: clamp(420px, calc(100dvh - 170px), 900px);
+    aspect-ratio: auto;
     max-height: none;
-    justify-self: end;
   }
-  .watch-stage[data-shape="landscape"] {
+  .watch-stage .stage-poster,
+  .watch-stage .stage-ph,
+  .watch-stage .stage-frame {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 9 / 16;
+  }
+  .watch-stage .stage-poster { object-fit: contain; }
+  .watch-stage .stage-frame iframe, .watch-stage .stage-frame video { width: 100%; height: 100%; }
+  .watch-stage[data-shape="landscape"] .stage-poster,
+  .watch-stage[data-shape="landscape"] .stage-ph,
+  .watch-stage[data-shape="landscape"] .stage-frame {
+    width: 100%;
     height: auto;
-    width: min(100%, 1100px);
     aspect-ratio: 16 / 9;
-    justify-self: stretch;
   }
   .watch-side { align-self: stretch; }
 }
