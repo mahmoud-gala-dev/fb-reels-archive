@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>أضف لأرشيف الريلز</title>
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 :root { --bg:#0f1117; --card:#171b26; --card2:#1e2432; --text:#e8ecf5; --muted:#98a1b6; --line:#2a3142; --accent:#3b82f6; --accent2:#60a5fa; --ok:#22c55e; --bad:#ef4444; }
 [data-theme="light"] { --bg:#f4f6fb; --card:#ffffff; --card2:#eef2f9; --text:#141a26; --muted:#5b6478; --line:#dbe2ee; --accent:#2563eb; --accent2:#1d4ed8; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size:14px; }
+body { margin:0; background:var(--bg); color:var(--text); font-family: "Tajawal", "Segoe UI", system-ui, sans-serif; font-size:14px; }
 .wrap { padding:14px; display:flex; flex-direction:column; gap:12px; }
 .head { display:flex; align-items:center; gap:8px; }
-.head h1 { margin:0; font-size:15px; font-weight:700; flex:1; }
+.head h1 { margin:0; font-size:15px; font-weight:700; flex:1; font-family: "Alexandria", "Tajawal", sans-serif; }
 .icon { width:32px; height:32px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; font-size:12px; }
 .thumb-box { position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:var(--card2); aspect-ratio:16/9; }
 .thumb-box img { width:100%; height:100%; object-fit:cover; display:block; }
@@ -31,7 +32,7 @@ input[type=text], input[type=email], input[type=password], input[type=url] { hei
 .hint[data-kind="ok"] { color:var(--ok); }
 .hint[data-kind="bad"] { color:var(--bad); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:10px; }
-.sec-title { font-size:11.5px; color:var(--muted); margin:0; }
+.sec-title { font-size:11.5px; color:var(--muted); margin:0; font-family: "Alexandria", "Tajawal", sans-serif; font-weight:400; }
 .foot { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--muted); }
 .foot a { color:var(--accent2); text-decoration:none; }
 [hidden] { display:none !important; }

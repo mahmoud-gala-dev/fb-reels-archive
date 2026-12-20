@@ -6,6 +6,7 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const EXT = path.join(ROOT, 'extension');
 const OUT = process.env.EXT_ZIP || '/downloads/fb-reels-archive-extension.zip';
+const REPO_ZIP = path.join(EXT, 'fb-reels-archive-extension.zip');
 
 const cfgSrc = readFileSync(path.join(ROOT, 'supabase.config.js'), 'utf8');
 const url = (cfgSrc.match(/url:\s*'([^']+)'/) || [])[1] || '';
@@ -19,16 +20,20 @@ writeFileSync(path.join(EXT, 'lib', 'config.js'),
 copyFileSync(path.join(ROOT, 'core.js'), path.join(EXT, 'lib', 'core.js'));
 copyFileSync(path.join(ROOT, 'cloud-core.js'), path.join(EXT, 'lib', 'cloud-core.js'));
 
-if (existsSync(OUT)) execFileSync('rm', ['-f', OUT]);
+for (const f of [OUT, REPO_ZIP]) if (existsSync(f)) execFileSync('rm', ['-f', f]);
 execFileSync('python3', ['-c', `
 import zipfile, os
 root = ${JSON.stringify(EXT)}
 out = ${JSON.stringify(OUT)}
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+    skip = {'fb-reels-archive-extension.zip'}
     for base, dirs, files in os.walk(root):
         for f in sorted(files):
+            if f in skip: continue
             p = os.path.join(base, f)
             z.write(p, os.path.relpath(p, root))
 print('zip:', out)
+import shutil
+shutil.copyfile(out, ${JSON.stringify(REPO_ZIP)})
 `], { stdio: 'inherit' });
 console.log('الإضافة اتبنت — الإصدار', JSON.parse(readFileSync(path.join(EXT, 'manifest.json'), 'utf8')).version);
