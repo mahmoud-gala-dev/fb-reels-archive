@@ -26,7 +26,7 @@ import zipfile, os
 root = ${JSON.stringify(EXT)}
 out = ${JSON.stringify(OUT)}
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-    skip = {'fb-reels-archive-extension.zip'}
+    skip = {'fb-reels-archive-extension.zip', 'install.html'}
     for base, dirs, files in os.walk(root):
         for f in sorted(files):
             if f in skip: continue
