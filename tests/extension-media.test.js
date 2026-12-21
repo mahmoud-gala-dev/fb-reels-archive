@@ -34,6 +34,8 @@ function loadBackground(fetchImpl) {
   return { ctx, sent, listeners, chrome };
 }
 
+const ARCHIVE = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/index.html#/';
+
 function ask(listeners, msg, sender) {
   return new Promise((resolve) => {
     const l = listeners[0];
@@ -74,7 +76,7 @@ test('الخلفية: بتقرا رابط التشغيل HD من صفحة الر
   const bytes = new Uint8Array(2 * 1024 * 1024 + 7);
   for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
   const { sent, listeners } = loadBackground(htmlFetch(html, bytes));
-  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://www.facebook.com/reel/1891917628490989', reqId: 'r1' }, { tab: { id: 7 } });
+  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://www.facebook.com/reel/1891917628490989', reqId: 'r1' }, { tab: { id: 7, url: ARCHIVE } });
   assert.equal(res.ok, true);
   assert.equal(res.chunked, true);
   assert.equal(res.hasAudio, true, 'mp4 مباشر يبقى معاه صوت');
@@ -89,7 +91,7 @@ test('الخلفية: بتقرا رابط التشغيل HD من صفحة الر
 
 test('الخلفية: لو مفيش رابط تشغيل بترجع no-source برسالة مفهومة', async () => {
   const { listeners } = loadBackground(async () => ({ status: 200, ok: true, text: async () => '<html>login wall</html>' }));
-  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://www.facebook.com/reel/1', reqId: 'r2' }, { tab: { id: 3 } });
+  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://www.facebook.com/reel/1', reqId: 'r2' }, { tab: { id: 3, url: ARCHIVE } });
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'no-source');
   assert.match(res.message, /مقدرتش/);
@@ -154,4 +156,20 @@ test('الصفحة: لو الدفعات ناقصة بتقول كده بدل ما
   assert.ok(err, 'رسالة خطأ ظاهرة');
   assert.equal(err.reason, 'transfer');
   assert.equal(posted.some((p) => p.type === 'fra-media-ready'), false);
+});
+
+test('الخلفية: رسالة ميديا من تاب مش تابع للأرشيف بترفض', async () => {
+  const { listeners } = loadBackground(htmlFetch('<html></html>', new Uint8Array(4)));
+  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://www.facebook.com/reel/1', reqId: 'r3' }, { tab: { id: 9, url: 'https://example.com/' } });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'forbidden');
+});
+
+test('الخلفية: رابط مش من نطاق مدعوم بيترفض قبل أي تنزيل', async () => {
+  let called = 0;
+  const { listeners } = loadBackground(async () => { called += 1; return { status: 200, ok: true, text: async () => '' }; });
+  const res = await ask(listeners, { type: 'fra-fetch-media', url: 'https://evil.example/x.mp4', reqId: 'r4' }, { tab: { id: 9, url: ARCHIVE } });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'bad-url');
+  assert.equal(called, 0, 'مفيش طلب اتعمل');
 });

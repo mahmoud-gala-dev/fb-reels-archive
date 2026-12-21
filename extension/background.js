@@ -253,9 +253,20 @@ async function prepareMedia(url, tabId, reqId) {
   return Object.assign({}, v, { hasAudio: true, source: 'progressive' });
 }
 
+/* v139: الميديا بتتطلب من تاب الأرشيف بس، وللنطاقات المسموحة بس —
+   كده أي صفحة تانية (أو سكربت اتزرع في صفحة) ما يقدرش يستخدم الإضافة كوسيط لجلب فيسبوك/يوتيوب. */
+const MEDIA_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(facebook\.com|fbcdn\.net|youtube\.com|youtu\.be)\/[^\s]*$/i;
+
+function fromArchiveTab(sender) {
+  const url = (sender && sender.tab && sender.tab.url) || '';
+  return /^https:\/\/mahmoud-gala-dev\.github\.io\/fb-reels-archive\//.test(url);
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.type === 'fra-fetch-media') {
     const tabId = sender && sender.tab ? sender.tab.id : null;
+    if (!fromArchiveTab(sender)) { reply({ ok: false, reason: 'forbidden', message: '' }); return true; }
+    if (!MEDIA_HOSTS.test(String(msg.url || ''))) { reply({ ok: false, reason: 'bad-url', message: '' }); return true; }
     prepareMedia(msg.url, tabId, msg.reqId).then(async (res) => {
       if (!res || !res.ok) { reply(res || { ok: false, reason: 'unknown', message: '' }); return; }
       try {

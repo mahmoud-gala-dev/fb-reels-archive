@@ -234,9 +234,10 @@
     const list = (tags || []).filter(Boolean);
     if (!list.length) return { ok: true };
     const rows = list.map((t) => ({ key: String(t), name: String(t), color: '', parent: '', hidden: false, pinned: false }));
+    // v139: ignore-duplicates — تاج موجود بالفعل بيفضل بلونه وحالته زي ما التطبيق سايبهم
     return await req('/rest/v1/tags?on_conflict=user_id,key', {
       method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
       body: rows,
       session: sess
     });
