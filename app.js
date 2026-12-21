@@ -7262,6 +7262,24 @@
     if (lab) lab.textContent = L(st.ar, st.en);
   }
 
+  /** v139: مسح الكاش المحلي لما حساب مختلف يدخل على نفس المتصفح.
+      الأرشيف كله في السحابة، فبعد المسح بنعيد التحميل والتطبيق بينزّل أرشيف الحساب الجديد. */
+  async function wipeForAccountSwitch() {
+    const keep = ['fra.sb.session.v1', 'fra.sb.owner.v1', 'fra.sb.cfg.v1', 'fra.sb.lock.v1', 'fra.lang'];
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.indexOf('fra.') === 0 && keep.indexOf(k) === -1) localStorage.removeItem(k);
+      });
+    } catch (e) { /* تجاهل */ }
+    try {
+      if (window.indexedDB) indexedDB.deleteDatabase(IDB_NAME);
+    } catch (e) { /* تجاهل */ }
+    thumbBlobs.clear();
+    posters.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) { /* تجاهل */ } });
+    posters.clear();
+    location.reload();
+  }
+
   function renderSignIn() {
     const api = cloudApi();
     const st = cloudState();
@@ -7325,6 +7343,11 @@
     if (!res || !res.ok) {
       setHint(els.siOut, signInError(res || { reason: 'unknown' }), 'bad');
       renderCloudChip();
+      return res;
+    }
+    if (res.switched) {
+      // v139: حساب تاني على نفس المتصفح — الكاش القديم يتشال قبل أي مزامنة
+      await wipeForAccountSwitch();
       return res;
     }
     if (els.siPass) els.siPass.value = '';

@@ -10,6 +10,7 @@
   const OUTBOX_KEY = 'fra.sb.outbox.v1';
   const BASE_KEY = 'fra.sb.base.v1';
   const LOCK_KEY = 'fra.sb.lock.v1';
+  const OWNER_KEY = 'fra.sb.owner.v1';
   const LOCK_MS = 25000;
   const CHANNEL = 'fra-cloud';
 
@@ -54,6 +55,15 @@
   function retryInMs() {
     if (!issue) return 0;
     return Math.max(0, Number(issue.nextAt || 0) - Date.now());
+  }
+
+  /* v139: صاحب الكاش المحلي. لو الحساب اللي دخل مختلف عن اللي كان، التطبيق بيمسح
+     الكاش القديم قبل أي مزامنة — عشان أرشيف حساب ما يظهرش لحساب تاني على نفس المتصفح. */
+  function owner() {
+    try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setOwner(id) {
+    try { if (id) localStorage.setItem(OWNER_KEY, String(id)); else localStorage.removeItem(OWNER_KEY); } catch (e) { /* تجاهل */ }
   }
 
   function session() { return read(SESSION_KEY, null); }
@@ -115,8 +125,11 @@
         user_id: (j.user && j.user.id) || '',
         email: (j.user && j.user.email) || email
       };
+      const prev = owner();
+      const switched = !!(prev && String(prev) !== String(s.user_id));
       setSession(s);
-      return { ok: true, session: s };
+      setOwner(s.user_id);
+      return { ok: true, session: s, switched: switched, previousUserId: switched ? prev : '' };
     } catch (e) {
       return { ok: false, reason: 'network', message: String((e && e.message) || e) };
     }
@@ -160,9 +173,12 @@
         user_id: (j.user && j.user.id) || s.user_id,
         email: (j.user && j.user.email) || s.email
       };
+      const prev = owner();
+      const switched = !!(prev && String(prev) !== String(next.user_id));
       setSession(next);
+      setOwner(next.user_id);
       clearIssue();
-      return { ok: true, session: next };
+      return { ok: true, session: next, switched: switched, previousUserId: switched ? prev : '' };
     }
   }
 
@@ -364,6 +380,7 @@
     markTouched: markTouched,
     deleteTag: deleteTag,
     dropTombstone: dropTombstone,
+    owner: owner,
     outbox: outbox,
     pendingCount: pendingCount,
     channel: channel,
