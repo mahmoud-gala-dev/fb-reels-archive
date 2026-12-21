@@ -1239,3 +1239,12 @@ test('يوتيوب: زرار الكتم بيبعت أوامر للمشغل عب�
   assert.ok(cmds.indexOf('mute') > -1, 'أمر كتم اتبعت');
   assert.ok(cmds.indexOf('unMute') > -1, 'أمر فتح الصوت اتبعت');
 });
+
+test('الحذف بيسجّل تومبستون عشان المزامنة ما ترجّعش الريل', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 'tb1', title: 'ريل' })], prefs: {} } });
+  app.deleteEntry('tb1');
+  assert.equal(app.state().tombstones.some((t) => t.id === 'tb1'), true, 'فيه تومبستون بعد الحذف');
+  app.restoreEntry('tb1');
+  assert.equal(app.state().entries.some((e) => e.id === 'tb1'), true);
+  assert.equal(app.state().tombstones.some((t) => t.id === 'tb1'), false, 'الاسترجاع بيشيل التومبستون');
+});

@@ -333,6 +333,15 @@
     return res.ok ? { ok: true } : { ok: false, reason: res.reason, message: res.message };
   }
 
+  /** شيل علامة الحذف من السحابة — لما الريل يرجع من السلة */
+  async function dropTombstone(id) {
+    if (!configured() || !id) return { ok: false, reason: 'not-configured' };
+    const auth = await ensureSession();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    const res = await call('/rest/v1/tombstones?reel_id=eq.' + encodeURIComponent(String(id)), { method: 'DELETE' });
+    return res.ok ? { ok: true } : { ok: false, reason: res.reason, message: res.message };
+  }
+
   function markTouched(id, fields) {
     const list = read(OUTBOX_KEY, []) || [];
     write(OUTBOX_KEY, C.outboxAdd(list, { id: id, fields: fields, at: new Date().toISOString() }));
@@ -354,6 +363,7 @@
     pullAll: pullAll,
     markTouched: markTouched,
     deleteTag: deleteTag,
+    dropTombstone: dropTombstone,
     outbox: outbox,
     pendingCount: pendingCount,
     channel: channel,

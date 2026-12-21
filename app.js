@@ -3514,6 +3514,8 @@
     const entry = findEntry(id);
     if (!entry) return;
     F.moveToTrash(state, id, new Date().toISOString());
+    // v139: الحذف لازم يتعلّم بتومبستون، وإلا المزامنة بتنزّل الريل تاني بعد دقيقة
+    addTombstone(id);
     save();
     updateTrashBadge();
     if (route.view === 'watch' && route.id === id) navigateTo('#/');
@@ -3521,6 +3523,7 @@
     else renderGrid();
     toast(L('اتحذف: ' + (entry.title || 'ريل') + ' — في السلة', 'Deleted: ' + (entry.title || 'reel') + ' — in the trash'), 'warn', 8000).action(L('تراجع', 'Undo'), () => {
       F.restoreFromTrash(state, id);
+      removeTombstone(id);
       save();
       updateTrashBadge();
       refreshCurrentView();
@@ -3579,6 +3582,7 @@
         restore.addEventListener('click', () => {
           const back = F.restoreFromTrash(state, e.id);
           if (!back) { toast(L('الريل ده رجع بالفعل.', 'That reel is already back.'), 'warn'); return; }
+          removeTombstone(e.id);
           save();
           updateTrashBadge();
           renderTrash();
@@ -3620,6 +3624,7 @@
     gone.forEach((row) => {
       const id = row.entry && row.entry.id;
       if (!id) return;
+      addTombstone(id);
       void setPoster(id, '');
       void idb.del(ART_STORE, id);
       void idb.del(SNAP_STORE, id);
@@ -3995,6 +4000,14 @@
   }
 
   /* ===== v88: مزامنة اتجاهين (38) ===== */
+  /** v139: تراجع عن الحذف — نشيل العلامة محليًا ومن السحابة كمان */
+  function removeTombstone(id) {
+    if (!id) return;
+    state.tombstones = (state.tombstones || []).filter((t) => String(t.id) !== String(id));
+    const api = cloudApi();
+    if (api && api.dropTombstone && api.signedIn && api.signedIn()) void api.dropTombstone(id);
+  }
+
   function addTombstone(id) {
     if (!id) return;
     state.tombstones = (state.tombstones || []).filter((t) => t.id !== id);
@@ -7708,7 +7721,7 @@
     storageState: storageState,
     addEntry: addEntry,
     deleteEntry: deleteEntry,
-    restoreEntry: (id) => { const e = F.restoreFromTrash(state, id); save(); return e; },
+    restoreEntry: (id) => { const e = F.restoreFromTrash(state, id); if (e) removeTombstone(id); save(); return e; },
     emptyTrash: emptyTrash,
     purgeOldTrash: purgeOldTrash,
     exportJson: exportJson,

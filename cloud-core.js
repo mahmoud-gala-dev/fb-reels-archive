@@ -220,9 +220,14 @@
   /** دمج نتيجة السحب في الحالة: الأحدث من ناحية updatedAt، والمحذوف مايرجعش */
   function applyPull(state, pulled, tombstones) {
     const s = state || {};
-    const entries = Array.isArray(s.entries) ? s.entries.slice() : [];
-    const byId = new Map(entries.map((e) => [String(e.id), e]));
     const dead = new Set((tombstones || s.tombstones || []).map((t) => String(t.id || t.reel_id)));
+    // v139: المحذوف على جهاز تاني لازم يتشال من هنا كمان، مش بس يتجاهل القادم
+    const removedIds = [];
+    const entries = (Array.isArray(s.entries) ? s.entries : []).filter((e) => {
+      if (e && dead.has(String(e.id))) { removedIds.push(String(e.id)); return false; }
+      return true;
+    });
+    const byId = new Map(entries.map((e) => [String(e.id), e]));
     let added = 0;
     let updated = 0;
     (pulled || []).forEach((row) => {
@@ -241,7 +246,7 @@
         updated += 1;
       }
     });
-    return { entries: entries, added: added, updated: updated };
+    return { entries: entries, added: added, updated: updated, removed: removedIds.length, removedIds: removedIds };
   }
 
   function outboxAdd(list, item) {

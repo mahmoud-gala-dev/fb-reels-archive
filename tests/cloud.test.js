@@ -119,3 +119,24 @@ test('outbox: بيتجمع لكل صف وبيتنضف بعد الرفع', () => 
   assert.equal(list.length, 2);
   assert.equal(C.outboxClear(list, ['a']).length, 1);
 });
+
+test('applyPull: الريل اللي اتحذف على جهاز تاني بيتشال من هنا كمان', () => {
+  const st = { entries: [{ id: 'a', title: 'حي' }, { id: 'b', title: 'محذوف' }], tombstones: [] };
+  const res = C.applyPull(st, [], [{ reel_id: 'b', deleted_at: '2026-12-20T00:00:00.000Z' }]);
+  assert.deepEqual(res.entries.map((e) => e.id), ['a']);
+  assert.equal(res.removed, 1);
+  assert.deepEqual(res.removedIds, ['b']);
+});
+
+test('applyPull: من غير تومبستون مفيش حذف محلي', () => {
+  const st = { entries: [{ id: 'a' }, { id: 'b' }], tombstones: [] };
+  const res = C.applyPull(st, [], []);
+  assert.equal(res.entries.length, 2);
+  assert.equal(res.removed, 0);
+});
+
+test('applyPull: التومبستون المحلي بيشيل الصف كمان', () => {
+  const st = { entries: [{ id: 'a' }, { id: 'b' }], tombstones: [{ id: 'b', deletedAt: '2026-12-20T00:00:00.000Z' }] };
+  const res = C.applyPull(st, [], null);
+  assert.deepEqual(res.entries.map((e) => e.id), ['a']);
+});
