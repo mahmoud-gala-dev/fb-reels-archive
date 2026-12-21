@@ -147,3 +147,8 @@ test('applyPull: الحذف المحلي ما بيرجعش لو الصف لسه 
   assert.deepEqual(res.entries.map((e) => e.id), ['a']);
   assert.equal(res.added, 0);
 });
+
+test('mapState: تاريخ الحذف بيتاخد من at كمان مش deletedAt بس', () => {
+  const m = C.mapState({ entries: [], tombstones: [{ id: 'x', at: '2026-12-21T09:00:00.000Z' }] }, 'u');
+  assert.equal(m.tombstones[0].deleted_at, '2026-12-21T09:00:00.000Z');
+});

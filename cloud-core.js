@@ -113,7 +113,8 @@
     });
     const folders = (Array.isArray(s.folders) ? s.folders : []).map((f) => ({ id: String(f.id), name: String(f.name || ''), created_at: iso(f.createdAt) || new Date(0).toISOString(), rev: Number(f.rev) || 0 }));
     const sections = (Array.isArray(s.sections) ? s.sections : []).map((f) => ({ id: String(f.id), name: String(f.name || ''), created_at: iso(f.createdAt) || new Date(0).toISOString(), rev: Number(f.rev) || 0 }));
-    const tombstones = (Array.isArray(s.tombstones) ? s.tombstones : []).map((t) => ({ reel_id: String(t.id), deleted_at: iso(t.deletedAt) || new Date(0).toISOString() }));
+    // v142: العلامة المحلية بتتخزن بـat مش deletedAt — من غير كده التاريخ بيطلع 1970
+    const tombstones = (Array.isArray(s.tombstones) ? s.tombstones : []).map((t) => ({ reel_id: String(t.id), deleted_at: iso(t.deletedAt || t.at) || new Date(0).toISOString() }));
     const settings = { prefs: s.prefs || {}, meta: s.meta || {}, rev: Number((s.meta && s.meta.cloudRev) || 0) };
     return { reels: reels, articles: articles, tags: tags, folders: folders, sections: sections, tombstones: tombstones, settings: settings, userId: userId || '' };
   }
