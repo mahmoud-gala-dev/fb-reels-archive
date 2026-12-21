@@ -142,8 +142,8 @@
     'صفحة قبل/بعد': 'Previous / next page',
     'رجوع': 'Back',
     'الكود على GitHub ↗': 'Code on GitHub ↗',
-    'مفيش سيرفر ولا حساب — كل حاجة محفوظة محليًا في متصفحك.': 'No server, no account — everything is stored locally in your browser.',
-    'كل ريل أو فيديو تحفظه في مكان واحد: اللينك، تعليقك، وتاجاتك — والبيانات كلها في متصفحك.': 'Every reel or video you save in one place: the link, your note and your tags — all of it stays in your browser.',
+    'بيتحفظ على السحابة بحسابك، وشغال أوفلاين من الكاش المحلي.': 'Saved to your account in the cloud, and works offline from the local cache.',
+    'كل ريل أو فيديو تحفظه في مكان واحد: اللينك، تعليقك، وتاجاتك — ونسخة على السحابة بترجع على أي جهاز.': 'Every reel or video you save in one place: the link, your note and your tags — with a cloud copy that comes back on any device.',
     'فوتر الأرشيف': 'Archive footer',
     'المفضلة بس': 'Favorites only'
   });
