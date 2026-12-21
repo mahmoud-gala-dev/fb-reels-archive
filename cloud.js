@@ -229,12 +229,15 @@
     return { ok: true, rows: out };
   }
 
-  async function upsert(table, rows, conflictTarget) {
+  async function upsert(table, rows, conflictTarget, opts) {
     if (!rows || !rows.length) return { ok: true, count: 0 };
+    const o = opts || {};
     const q = conflictTarget ? '?on_conflict=' + encodeURIComponent(conflictTarget) : '';
     const res = await call('/rest/v1/' + table + q, {
       method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      // v141: tombstones مالها سياسة UPDATE في RLS، فـmerge-duplicates بيرفض —
+      // العلامة مش بتتعدّل أصلًا، فإدخال بس (ignore) هو الصح
+      headers: { Prefer: o.ignore ? 'resolution=ignore-duplicates,return=minimal' : 'resolution=merge-duplicates,return=representation' },
       body: rows
     });
     return res.ok ? { ok: true, count: rows.length, rows: res.json } : { ok: false, status: res.status, reason: res.reason, message: res.message };
@@ -346,11 +349,11 @@
         ['tags', local.tags, 'user_id,key'],
         ['folders', local.folders, 'user_id,id'],
         ['sections', local.sections, 'user_id,id'],
-        ['tombstones', local.tombstones, 'user_id,reel_id'],
+        ['tombstones', local.tombstones, 'user_id,reel_id', { ignore: true }],
         ['settings', [Object.assign({}, local.settings, { user_id: auth.session.user_id })], 'user_id']
       ];
       for (const row of aux) {
-        const r = await upsert(row[0], row[1], row[2]);
+        const r = await upsert(row[0], row[1], row[2], row[3]);
         if (!r.ok) auxErrors.push({ table: row[0], reason: r.reason || 'error' });
       }
 
