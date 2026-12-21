@@ -220,7 +220,10 @@
   /** دمج نتيجة السحب في الحالة: الأحدث من ناحية updatedAt، والمحذوف مايرجعش */
   function applyPull(state, pulled, tombstones) {
     const s = state || {};
-    const dead = new Set((tombstones || s.tombstones || []).map((t) => String(t.id || t.reel_id)));
+    // التومبستون المحلي والبعيد بيتجمعوا: الحذف المحلي ما يترجعش حتى قبل ما يتزامن
+    const dead = new Set();
+    (s.tombstones || []).forEach((t) => dead.add(String(t.id || t.reel_id)));
+    (tombstones || []).forEach((t) => dead.add(String(t.id || t.reel_id)));
     // v139: المحذوف على جهاز تاني لازم يتشال من هنا كمان، مش بس يتجاهل القادم
     const removedIds = [];
     const entries = (Array.isArray(s.entries) ? s.entries : []).filter((e) => {

@@ -140,3 +140,10 @@ test('applyPull: التومبستون المحلي بيشيل الصف كمان'
   const res = C.applyPull(st, [], null);
   assert.deepEqual(res.entries.map((e) => e.id), ['a']);
 });
+
+test('applyPull: الحذف المحلي ما بيرجعش لو الصف لسه في السحابة', () => {
+  const st = { entries: [{ id: 'a' }], tombstones: [{ id: 'b', deletedAt: '2026-12-21T00:00:00.000Z' }] };
+  const res = C.applyPull(st, [{ id: 'b', title: 'لسه في السحابة', updated_at: '2026-12-21T00:00:00.000Z' }], []);
+  assert.deepEqual(res.entries.map((e) => e.id), ['a']);
+  assert.equal(res.added, 0);
+});
