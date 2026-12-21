@@ -237,7 +237,7 @@
       headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
       body: rows
     });
-    return res.ok ? { ok: true, count: rows.length, rows: res.json } : { ok: false, reason: res.reason, message: res.message };
+    return res.ok ? { ok: true, count: rows.length, rows: res.json } : { ok: false, status: res.status, reason: res.reason, message: res.message };
   }
 
   /** تحديث بشرط rev — لو الصف اتغيّر في مكان تاني، الرد فاضي = تعارض */
@@ -248,10 +248,26 @@
       headers: { Prefer: 'return=representation' },
       body: row
     });
-    if (!res.ok) return { ok: false, reason: res.reason, message: res.message };
+    if (!res.ok) return { ok: false, status: res.status, reason: res.reason, message: res.message };
     const rows = Array.isArray(res.json) ? res.json : [];
     if (!rows.length) return { ok: false, reason: 'stale-rev' };
     return { ok: true, row: rows[0] };
+  }
+
+  /** صف بنفس الرابط موجود بالفعل (بقايا ريل اتحذف أو اتحفظ من مكان تاني) —
+      بنشيله هو والتومبستون والمقالة بتاعته، وبنرفع الصف الجديد مكانه. */
+  async function replaceByUrl(row) {
+    const got = await call('/rest/v1/reels?select=id&url=eq.' + encodeURIComponent(row.url));
+    if (!got.ok || !Array.isArray(got.json) || !got.json.length) return false;
+    for (const old of got.json) {
+      if (String(old.id) === String(row.id)) continue;
+      const del = await call('/rest/v1/reels?id=eq.' + encodeURIComponent(old.id), { method: 'DELETE' });
+      if (!del.ok) return false;
+      await call('/rest/v1/tombstones?reel_id=eq.' + encodeURIComponent(old.id), { method: 'DELETE' });
+      await call('/rest/v1/articles?reel_id=eq.' + encodeURIComponent(old.id), { method: 'DELETE' });
+    }
+    const retry = await upsert('reels', [row], 'id');
+    return retry.ok;
   }
 
   /**
@@ -287,38 +303,69 @@
 
       const pushed = [];
       const conflicts = [];
+      const deadIds = new Set((remote.rows.tombstones || []).map((t) => String(t.reel_id || t.id)));
       for (const item of plan.push) {
+        const id = String(item.row.id);
+        // محذوف على جهاز تاني: ما نرجّعهوش للسحابة تاني
+        if (deadIds.has(id)) continue;
         if (item.reason === 'insert') {
           const res = await upsert('reels', [item.row], 'id');
-          if (res.ok) pushed.push(item.row.id);
-          else return { ok: false, reason: res.reason, message: res.message, stage: 'insert' };
-        } else {
-          const res = await updateIfRev('reels', item.row, item.expectedRev);
-          if (res.ok) pushed.push(item.row.id);
-          else if (res.reason === 'stale-rev') conflicts.push({ id: item.row.id, fields: C.diffFields(item.row, item.row) });
-          else return { ok: false, reason: res.reason, message: res.message, stage: 'update' };
+          if (res.ok) { pushed.push(id); continue; }
+          // v139: نفس الرابط لسه في القاعدة (اتحذف قبل كده) — بنستبدله بدل ما المزامنة تفشل للأبد
+          if (res.status === 409 || res.status === 400) {
+            if (await replaceByUrl(item.row)) { pushed.push(id); continue; }
+          }
+          return { ok: false, reason: res.reason, message: res.message, stage: 'insert' };
         }
+        const res = await updateIfRev('reels', item.row, item.expectedRev);
+        if (res.ok) { pushed.push(id); continue; }
+        if (res.reason !== 'stale-rev') return { ok: false, reason: res.reason, message: res.message, stage: 'update' };
+        // v139: الصف اتغيّر بعد ما قريناه — بنقراه تاني، بندمج بالحقول، وبنحاول مرة واحدة
+        const got = await call('/rest/v1/reels?id=eq.' + encodeURIComponent(id) + '&select=*');
+        const remoteRow = got.ok && Array.isArray(got.json) ? got.json[0] : null;
+        if (!remoteRow) {
+          const ins = await upsert('reels', [item.row], 'id');
+          if (ins.ok) { pushed.push(id); continue; }
+          return { ok: false, reason: ins.reason, message: ins.message, stage: 'insert' };
+        }
+        const m = C.mergeConflict(item.row, remoteRow, touched[id] || [], baseReels[id] || null);
+        const retry = await updateIfRev('reels', m.merged, Number(remoteRow.rev));
+        if (retry.ok) {
+          pushed.push(id);
+          if (m.conflicts.length) conflicts.push({ id: id, fields: m.conflicts, local: item.row, remote: remoteRow });
+          continue;
+        }
+        conflicts.push({ id: id, fields: m.conflicts.length ? m.conflicts : C.diffFields(item.row, remoteRow), local: item.row, remote: remoteRow });
       }
 
-      // جداول مساعدة: upsert كامل (صغيرة ومفيش فيها تعارض حقيقي)
-      await upsert('articles', local.articles, 'user_id,reel_id');
-      await upsert('tags', local.tags, 'user_id,key');
-      await upsert('folders', local.folders, 'user_id,id');
-      await upsert('sections', local.sections, 'user_id,id');
-      await upsert('tombstones', local.tombstones, 'user_id,reel_id');
-      if (local.settings) await upsert('settings', [Object.assign({}, local.settings, { user_id: auth.session.user_id })], 'user_id');
+      // جداول مساعدة: upsert كامل (صغيرة ومفيش فيها تعارض حقيقي).
+      // v139: أخطاؤها بتتجمّع وتتبلّغ بدل ما تختفي في السكوت.
+      const auxErrors = [];
+      const aux = [
+        ['articles', local.articles, 'user_id,reel_id'],
+        ['tags', local.tags, 'user_id,key'],
+        ['folders', local.folders, 'user_id,id'],
+        ['sections', local.sections, 'user_id,id'],
+        ['tombstones', local.tombstones, 'user_id,reel_id'],
+        ['settings', [Object.assign({}, local.settings, { user_id: auth.session.user_id })], 'user_id']
+      ];
+      for (const row of aux) {
+        const r = await upsert(row[0], row[1], row[2]);
+        if (!r.ok) auxErrors.push({ table: row[0], reason: r.reason || 'error' });
+      }
 
-      if (plan.conflicts.length) {
-        await call('/rest/v1/conflicts', {
-          method: 'POST',
-          body: plan.conflicts.map((c) => ({ reel_id: c.id, local_row: c.local, remote_row: c.remote }))
-        });
+      const conflictRows = plan.conflicts.map((c) => ({ reel_id: c.id, local_row: c.local, remote_row: c.remote }))
+        .concat(conflicts.map((c) => ({ reel_id: c.id, local_row: c.local, remote_row: c.remote })));
+      if (conflictRows.length) {
+        const cr = await call('/rest/v1/conflicts', { method: 'POST', body: conflictRows });
+        if (!cr.ok) auxErrors.push({ table: 'conflicts', reason: cr.reason || 'error' });
       }
 
       const pulled = C.applyPull(state, plan.pull, remote.rows.tombstones);
       write(OUTBOX_KEY, C.outboxClear(outbox, pushed));
+      // v139: الأساس بيتكتب من الحالة بعد السحب كمان، عشان اللي نزل ما يترفعش تاني من غير داعي
       const baseNext = { reels: {}, at: new Date().toISOString() };
-      local.reels.forEach((r) => { baseNext.reels[String(r.id)] = r; });
+      pulled.entries.forEach((e) => { const r = C.entryToRow(e); baseNext.reels[String(r.id)] = r; });
       write(BASE_KEY, baseNext);
 
       const ch = channel();
@@ -330,8 +377,11 @@
         pulled: plan.pull.length,
         added: pulled.added,
         updated: pulled.updated,
-        conflicts: plan.conflicts.length,
+        removed: pulled.removed || 0,
+        removedIds: pulled.removedIds || [],
+        conflicts: conflictRows.length,
         entries: pulled.entries,
+        auxErrors: auxErrors,
         // v117: كل الجداول المساعدة زي ما هي في السحابة — المستدعي بياخد منها اللي ناقص عنده بس
         remoteState: C.rowsToState(remote.rows)
       };

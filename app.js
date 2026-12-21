@@ -7420,6 +7420,13 @@
         artsGot += 1;
       }
     }
+    if (artsGot || Object.keys(arts).length) {
+      // v139: المقالة اللي نزلت من السحابة تتعلّق بالريل فورًا — كانت مش بتظهر في المكتبة غير بعد إعادة تحميل
+      const stored = await idb.all(ART_STORE);
+      const rows = [];
+      stored.forEach((a, id) => rows.push({ id: id, article: a }));
+      if (rows.length) F.attachArticles(state, rows);
+    }
     const tags = remote.tagMeta || {};
     Object.keys(tags).forEach((k) => {
       const row = tags[k] || {};
@@ -7484,6 +7491,12 @@
       }
       if (Array.isArray(res.entries)) {
         state.entries = res.entries.map(F.migrateEntry);
+        (res.removedIds || []).forEach((id) => {
+          // v139: الريل اللي اتحذف على جهاز تاني بيتشال مع مصغرته ومقالته هنا كمان
+          void setPoster(id, '');
+          void idb.del(ART_STORE, id);
+          void idb.del(SNAP_STORE, id);
+        });
         save();
         refreshCurrentView();
       }
@@ -7496,9 +7509,13 @@
       const bits = [L('رفعت ' + res.pushed, res.pushed + ' pushed'), L('نزّلت ' + res.pulled, res.pulled + ' pulled')];
       if (res.added) bits.push(L('جديد ' + res.added, res.added + ' new'));
       if (res.updated) bits.push(L('اتحدّث ' + res.updated, res.updated + ' updated'));
+      if (res.removed) bits.push(L('اتشال ' + res.removed, res.removed + ' removed'));
       if (res.conflicts) bits.push(L('تعارضات ' + res.conflicts + ' (مسجلة)', res.conflicts + ' conflicts (logged)'));
-      setHint(els.setSbSyncOut, bits.join(' · ') + ' · ' + new Date().toLocaleTimeString(I18.locale()), res.conflicts ? 'warn' : 'good');
+      const auxBad = Array.isArray(res.auxErrors) ? res.auxErrors : [];
+      if (auxBad.length) bits.push(L('جداول ما اترفعتش: ' + auxBad.map((x) => x.table).join('، '), 'tables not uploaded: ' + auxBad.map((x) => x.table).join(', ')));
+      setHint(els.setSbSyncOut, bits.join(' · ') + ' · ' + new Date().toLocaleTimeString(I18.locale()), res.conflicts || auxBad.length ? 'warn' : 'good');
       if (res.conflicts) toast(L('فيه ' + res.conflicts + ' تعارض — مسجلين ومفيش حاجة ضاعت.', res.conflicts + ' conflicts — logged, nothing lost.'), 'warn', 7000);
+      if (auxBad.length) toast(L('المزامنة نجحت للريلز، بس ' + auxBad.map((x) => x.table).join('، ') + ' ما اترفعتش — هحاول تاني في المزامنة الجاية.', 'Reels synced, but these tables failed to upload: ' + auxBad.map((x) => x.table).join(', ') + ' — retrying next sync.'), 'warn', 8000);
       return res;
     } finally {
       cloudBusy = false;
