@@ -916,6 +916,52 @@
     return { entries: list, added, skipped };
   }
 
+  /**
+   * دمج اتحاد (union) بالـid بين الأرشيف المحلي والنسخة السحابية.
+   * مفيش حذف من أي ناحية: المحلي اللي مش في السحابة بيفضل زي ما هو،
+   * والسحابي اللي مش موجود محليًا بيتضاف. ولو الـid موجود في الاتنين،
+   * الأحدث تعديلًا هو اللي بيفوز (والسحابة عند التعادل) من غير أي إعادة تسمية.
+   * ولو السحابة فيها نفس الرابط بـid تاني، بنتخطاه عشان مفيش تكرار في الواجهة.
+   */
+  function mergeById(local, remote) {
+    const list = (local || []).filter(Boolean).slice();
+    const byId = new Map();
+    const urls = new Set();
+    list.forEach((e) => {
+      if (e.id) byId.set(String(e.id), e);
+      if (e.url) urls.add(e.url);
+    });
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+    (remote || []).forEach((raw) => {
+      if (!raw) { skipped += 1; return; }
+      const id = raw.id ? String(raw.id) : '';
+      const cur = id ? byId.get(id) : null;
+      if (cur) {
+        const lt = Date.parse(cur.updatedAt || cur.createdAt || '') || 0;
+        const rt = Date.parse(raw.updatedAt || raw.createdAt || '') || 0;
+        if (rt > lt) {
+          const merged = Object.assign({}, cur, raw);
+          const idx = list.indexOf(cur);
+          if (idx >= 0) list[idx] = merged;
+          else list.push(merged);
+          byId.set(id, merged);
+          updated += 1;
+        } else {
+          skipped += 1;
+        }
+        return;
+      }
+      if (raw.url && urls.has(raw.url)) { skipped += 1; return; }
+      list.push(raw);
+      if (id) byId.set(id, raw);
+      if (raw.url) urls.add(raw.url);
+      added += 1;
+    });
+    return { entries: list, added: added, updated: updated, skipped: skipped };
+  }
+
   /** أفاتار محلي بالكامل: حروف أولى + لون ثابت مشتق من الاسم */
   function avatarFor(name) {
     const raw = String(name == null ? '' : name).trim();
@@ -2359,6 +2405,7 @@
     statsFor,
     makeEntry,
     mergeEntries,
+    mergeById,
     migrateEntry,
     migrateState,
     addComment,

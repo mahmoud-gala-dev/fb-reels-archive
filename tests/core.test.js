@@ -1027,3 +1027,37 @@ test('onThisDay/monthBuckets/monthRange', () => {
   assert.equal(buckets[0].count, 2);
   assert.equal(F.monthRange('2026-02').before, '2026-02-28');
 });
+
+/* ===== دمج الدخول مع السحابة: اتحاد بالـid (v143) ===== */
+test('mergeById: الريل اللي على الجهاز بس بيفضل موجود بعد السحب', () => {
+  const local = [{ id: 'a', url: 'https://www.facebook.com/reel/1', title: 'محلي', updatedAt: '2026-12-20T10:00:00.000Z' }];
+  const remote = [{ id: 'b', url: 'https://www.facebook.com/reel/2', title: 'سحابي', updatedAt: '2026-12-21T10:00:00.000Z' }];
+  const r = F.mergeById(local, remote);
+  assert.equal(r.entries.length, 2);
+  assert.deepEqual(r.entries.map((e) => e.id).sort(), ['a', 'b']);
+  assert.equal(r.added, 1);
+});
+
+test('mergeById: ريل موجود في السحابة بس بيتضاف من غير ما يمسح المحلي', () => {
+  const local = [];
+  const remote = [{ id: 'c', url: 'https://www.facebook.com/reel/3', title: 'من السحابة', updatedAt: '2026-12-22T10:00:00.000Z' }];
+  const r = F.mergeById(local, remote);
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].title, 'من السحابة');
+  assert.equal(r.added, 1);
+});
+
+test('mergeById: نفس الـid في الاتنين — الأحدث بيفوز ومفيش تكرار', () => {
+  const local = [{ id: 'd', url: 'https://www.facebook.com/reel/4', title: 'قديم محلي', updatedAt: '2026-12-20T10:00:00.000Z', tags: ['قديم'] }];
+  const newer = [{ id: 'd', url: 'https://www.facebook.com/reel/4', title: 'معدّل على جهاز تاني', updatedAt: '2026-12-23T10:00:00.000Z', tags: ['جديد'] }];
+  const r = F.mergeById(local, newer);
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].title, 'معدّل على جهاز تاني');
+  assert.deepEqual(r.entries[0].tags, ['جديد']);
+  assert.equal(r.updated, 1);
+
+  // والعكس: المحلي الأحدث بيفضل زي ما هو
+  const r2 = F.mergeById(newer, local);
+  assert.equal(r2.entries.length, 1);
+  assert.equal(r2.entries[0].title, 'معدّل على جهاز تاني');
+});

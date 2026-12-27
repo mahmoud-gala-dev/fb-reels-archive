@@ -7490,8 +7490,25 @@
         return res;
       }
       if (Array.isArray(res.entries)) {
-        state.entries = res.entries.map(F.migrateEntry);
+        const incoming = res.entries.map(F.migrateEntry);
+        // قبل أي سحب من السحابة: نسخة محلية تلقائية عشان أي سحب غلط يترجع
+        // (نسخة واحدة كل ١٠ دقايق كفاية، والنسخ الدوارة بتحتفظ بآخر ٥).
+        const lastSnap = Date.parse((state.meta && state.meta.lastAutoSnapshotAt) || '') || 0;
+        if (state.entries.length && Date.now() - lastSnap > 10 * 60 * 1000) {
+          try { await autoSnapshotNow('pre-cloud'); } catch (e) { /* النسخة مش بتوقف المزامنة */ }
+        }
+        // دمج اتحاد بالـid: مفيش استبدال صامت ومفيش حذف من أي ناحية
+        const mergedEntries = F.mergeById(state.entries, incoming);
+        const keptIds = new Set(mergedEntries.entries.map((e) => String(e.id)));
+        const before = state.entries.length;
+        state.entries = mergedEntries.entries;
+        if (mergedEntries.added || mergedEntries.updated) {
+          state.meta = state.meta || {};
+          state.meta.lastCloudMerge = { at: new Date().toISOString(), added: mergedEntries.added, updated: mergedEntries.updated, localOnly: Math.max(0, before - (incoming.length - mergedEntries.added)) };
+        }
         (res.removedIds || []).forEach((id) => {
+          // اللي لسه موجود محليًا بعد الدمج مش بنمسح صورته ولا مقاله
+          if (keptIds.has(String(id))) return;
           // v139: الريل اللي اتحذف على جهاز تاني بيتشال مع مصغرته ومقالته هنا كمان
           void setPoster(id, '');
           void idb.del(ART_STORE, id);
