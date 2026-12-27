@@ -7497,8 +7497,11 @@
         if (state.entries.length && Date.now() - lastSnap > 10 * 60 * 1000) {
           try { await autoSnapshotNow('pre-cloud'); } catch (e) { /* النسخة مش بتوقف المزامنة */ }
         }
-        // دمج اتحاد بالـid: مفيش استبدال صامت ومفيش حذف من أي ناحية
+        // دمج اتحاد بالـid: مفيش استبدال صامت ومفيش حذف من أي ناحية،
+        // ما عدا اللي اتحذف فعلاً على جهاز تاني (res.removedIds) فبنسحبه زي ما هو.
+        const removed = new Set((res.removedIds || []).map(String));
         const mergedEntries = F.mergeById(state.entries, incoming);
+        mergedEntries.entries = mergedEntries.entries.filter((e) => !removed.has(String(e.id)));
         const keptIds = new Set(mergedEntries.entries.map((e) => String(e.id)));
         const before = state.entries.length;
         state.entries = mergedEntries.entries;
