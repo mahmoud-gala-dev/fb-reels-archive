@@ -177,8 +177,9 @@ test('صفحة الدخول: مسار مستقل، حالة البوابة، و�
   window.FRA_CLOUD.configured = () => true;
   app.renderSignIn();
   assert.equal(doc.getElementById('cloudStateChip').dataset.state, 'local');
-  // على البوابة النص بيقول إن مفيش حاجة ظاهرة قبل الدخول، مش «محلي بس»
-  assert.match(doc.getElementById('siState').textContent, /سجّل الدخول الأول/);
+  // على البوابة النص بيقول إن اللي على الجهاز هيتدمج مع السحابة (v145)، مش «محلي بس»
+  assert.match(doc.getElementById('siState').textContent, /سجّل الدخول/);
+  assert.match(doc.getElementById('siState').textContent, /هيتدمجوا|مش هيتشالوا/);
 
   window.FRA_CLOUD.signIn = async () => ({ ok: false, reason: 'bad-credentials' });
   doc.getElementById('siEmail').value = 'someone@example.com';
@@ -1248,3 +1249,4 @@ test('الحذف بيسجّل تومبستون عشان المزامنة ما ت
   assert.equal(app.state().entries.some((e) => e.id === 'tb1'), true);
   assert.equal(app.state().tombstones.some((t) => t.id === 'tb1'), false, 'الاسترجاع بيشيل التومبستون');
 });
+

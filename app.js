@@ -7295,9 +7295,12 @@
     }
     if (gateMode && els.siState) {
       els.siState.dataset.state = 'gate';
+      const localCount = (state.entries || []).length;
       els.siState.textContent = st.key === 'unconfigured'
         ? L('مش مظبوط — عنوان المشروع أو المفتاح العام ناقص.', 'Not set up — the project URL or anon key is missing.')
-        : L('سجّل الدخول الأول — مفيش أي حاجة من الأرشيف ظاهرة قبل كده.', 'Sign in first — nothing from the archive opens before that.');
+        : localCount
+          ? L('سجّل الدخول — عندك ' + localCount + ' ريل محفوظين على الجهاز ده، وهيتدمجوا مع السحابة عند الدخول ومش هيتشالوا.', 'Sign in — ' + localCount + ' reel(s) are saved on this device; they merge with the cloud on sign-in and nothing is removed.')
+          : L('سجّل الدخول الأول — مفيش أي حاجة من الأرشيف ظاهرة قبل كده.', 'Sign in first — nothing from the archive opens before that.');
     }
     const signed = !!(api && api.signedIn());
     if (els.siBack) els.siBack.hidden = gateMode && !signed;
@@ -7505,6 +7508,10 @@
         const keptIds = new Set(mergedEntries.entries.map((e) => String(e.id)));
         const before = state.entries.length;
         state.entries = mergedEntries.entries;
+        const localOnly = mergedEntries.entries.filter((e) => !incoming.some((r) => String(r.id) === String(e.id))).length;
+        if (localOnly) {
+          toast(L('الدمج خلص — ' + localOnly + ' ريل على الجهاز مكانوش على السحابة، فضلوا زي ما هم.', 'Merge done — ' + localOnly + ' reel(s) on this device were not in the cloud; they stayed as they are.'), 'ok', 7000);
+        }
         if (mergedEntries.added || mergedEntries.updated) {
           state.meta = state.meta || {};
           state.meta.lastCloudMerge = { at: new Date().toISOString(), added: mergedEntries.added, updated: mergedEntries.updated, localOnly: Math.max(0, before - (incoming.length - mergedEntries.added)) };
