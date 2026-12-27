@@ -1250,3 +1250,25 @@ test('الحذف بيسجّل تومبستون عشان المزامنة ما ت
   assert.equal(app.state().tombstones.some((t) => t.id === 'tb1'), false, 'الاسترجاع بيشيل التومبستون');
 });
 
+
+test('صفحة البحث: الكتابة في الخانة بترشّح النتايج وبتظهر في العدّاد', async () => {
+  const { app, doc, window } = await bootApp({
+    storage: {
+      entries: [
+        entry({ id: 's1', title: 'ريل الفضاء', tags: ['فضاء'], comments: [{ id: 'c1', text: 'محطة الفضاء الدولية' }] }),
+        entry({ id: 's2', title: 'كيكة الشوكولاتة', tags: ['طبخ'], comments: [{ id: 'c2', text: 'وصفة سهلة' }] })
+      ],
+      prefs: {}
+    }
+  });
+  app.navigateTo('#/search');
+  await new Promise((r) => setTimeout(r, 120));
+  const sq = doc.getElementById('sq');
+  assert.ok(sq, 'خانة البحث موجودة');
+  sq.value = 'فضاء';
+  sq.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 120));
+  const count = doc.getElementById('sqCount').textContent;
+  assert.match(count, /^1 نتيجة/);
+  assert.match(count, /فضاء/);
+});
