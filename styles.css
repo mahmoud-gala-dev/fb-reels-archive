@@ -2817,7 +2817,8 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 /* أدوات المشغل: جوه iframe فيسبوك مفيش سرعة ولا تقديم — زر واحد وجملة واحدة */
 .stage-tools.is-fb { gap: 6px 10px; padding: 7px 10px; border-radius: 12px; flex-wrap: nowrap; }
 .stage-tools.is-fb #stCinema, .stage-tools.is-fb #stFull { display: none; }
-.stage-tools.is-fb .st-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-tools.is-fb .st-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.stage-tools.is-fb .st-actions { flex-wrap: nowrap; }
 @media (max-width: 700px) {
   .stage-tools.is-fb { flex-wrap: wrap; }
   .stage-tools.is-fb .st-hint { white-space: normal; }
