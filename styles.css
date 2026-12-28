@@ -2786,7 +2786,7 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 @media (min-width: 1081px) {
   .watch-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); gap: 20px; }
   .watch-stage {
-    width: 100%; height: clamp(460px, calc(100dvh - 150px), 1000px);
+    width: 100%; height: clamp(460px, calc(100dvh - 190px), 1000px);
     aspect-ratio: auto; max-height: none; justify-self: stretch;
   }
   .watch-stage[data-shape="landscape"] { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: calc(100dvh - 150px); }
@@ -2815,7 +2815,13 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 }
 
 /* أدوات المشغل: جوه iframe فيسبوك مفيش سرعة ولا تقديم — زر واحد وجملة واحدة */
-.stage-tools.is-fb { gap: 6px 10px; padding: 7px 10px; border-radius: 12px; }
+.stage-tools.is-fb { gap: 6px 10px; padding: 7px 10px; border-radius: 12px; flex-wrap: nowrap; }
+.stage-tools.is-fb #stCinema, .stage-tools.is-fb #stFull { display: none; }
+.stage-tools.is-fb .st-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) {
+  .stage-tools.is-fb { flex-wrap: wrap; }
+  .stage-tools.is-fb .st-hint { white-space: normal; }
+}
 .stage-tools.is-fb .st-hint {
   flex: 1 1 auto; order: -1; font-size: 10.8px; color: rgba(232, 236, 244, .78); margin: 0; line-height: 1.5;
 }
