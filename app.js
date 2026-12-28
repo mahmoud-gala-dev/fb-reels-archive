@@ -2142,7 +2142,7 @@
       els.watchPh.hidden = busy.has(entry.id);
     }
     const _caps = mediaCaps(entry);
-    const _has = !!(_caps.src || F.embedUrl(entry));
+    const _has = _caps.kind !== 'none';
     const _fb = _caps.kind === 'facebook';
     els.watchPlay.querySelector('.stage-play-label').textContent = !_has
       ? 'مش متاح جوه المشغل'
@@ -2316,7 +2316,11 @@
     // فبنفتحه من غير autoplay: أول ضغطة تشغيل جوه المشغل = صوت شغال.
     const src = F.embedUrl(entry, { autoplay: !(info && info.isFacebook) });
     if (info && info.isYouTube && src) return { kind: 'youtube', rate: true, loop: true, mute: true, src: src, raw: url };
-    if (info && info.isFacebook && src) return { kind: 'facebook', rate: false, loop: false, mute: false, src: src, raw: url };
+    if (info && info.isFacebook) {
+      // v148: رابط مشاركة/مختصر محتاج يتحول لرابط أصلي الأول — لسه مدعوم، بس src فاضي لحد التحويل
+      const target = F.fbEmbedTarget(entry.url);
+      if (target.ok) return { kind: 'facebook', rate: false, loop: false, mute: false, src: src, raw: url, needsResolve: !!target.needsResolve };
+    }
     return { kind: 'none', rate: false, loop: false, mute: false, src: '', raw: url || '' };
   }
 
@@ -3242,6 +3246,165 @@
     els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
   }
 
+  /* ===== v148: مشغل فيسبوك لروابط المشاركة + رسايل متفرقة =====
+     سبب العطل اللي كان بيخلي كل الفيديوهات تقول «الفيديو غير متوفر»:
+     المشغل (plugins/video.php) بيرفض روابط المشاركة/المختصرة (share/r، share/v، fb.watch)
+     وبيرجع صفحة «الفيديو غير متوفر» حتى لو الريل عام وشغال على فيسبوك.
+     الحل: نحوّل الرابط لرابط أصلي (reel/<id> أو watch/?v=<id>) قبل ما نبني المشغل،
+     وبنفرّق بين «الرابط مختصر» و«الفيديو نفسه مش متاح». */
+  const FB_RESOLVE_KEY = 'fra.fb.resolve.v1';
+  const FB_PROBE_KEY = 'fra.fb.probe.v1';
+  const FB_RESOLVE_TTL = 30 * 24 * 60 * 60 * 1000;
+  const FB_PROBE_TTL = 6 * 60 * 60 * 1000;
+  let fbPlayToken = 0;
+
+  function fbCacheAll(key) {
+    try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function fbCacheGet(key, id, ttl) {
+    const row = fbCacheAll(key)[id];
+    if (!row || typeof row !== 'object') return '';
+    if (ttl && Date.now() - (Number(row.at) || 0) > ttl) return '';
+    return String(row.v || '');
+  }
+  function fbCacheSet(key, id, value) {
+    const all = fbCacheAll(key);
+    all[id] = { v: String(value || ''), at: Date.now() };
+    const ids = Object.keys(all);
+    if (ids.length > 200) {
+      ids.sort((a, b) => (Number(all[a].at) || 0) - (Number(all[b].at) || 0));
+      ids.slice(0, ids.length - 200).forEach((k) => { delete all[k]; });
+    }
+    try { localStorage.setItem(key, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+  function fbCacheDrop(key, id) {
+    const all = fbCacheAll(key);
+    delete all[id];
+    try { localStorage.setItem(key, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+
+  /* رابط مشاركة/مختصر → الرابط الأصلي. jina بيمشي ورا التحويلات وبيكتب النهاية في «Final URL:» */
+  async function fbResolveShare(shortUrl) {
+    try {
+      const res = await fetch('https://r.jina.ai/' + shortUrl, { headers: { 'X-Return-Format': 'markdown' } });
+      if (!res.ok) return '';
+      const txt = await res.text();
+      const m = txt.match(/^Final URL:\s*(\S+)/m) || txt.match(/^URL Source:\s*(\S+)/m);
+      if (!m) return '';
+      const target = F.fbEmbedTarget(m[1]);
+      return target.ok && target.href ? target.href : '';
+    } catch (e) {
+      logError('fb-resolve', 'fetch failed');
+      return '';
+    }
+  }
+
+  /* هل المشغل هيلاقي فيديو للرابط ده؟ بنسأل نفس صفحة المشغل ونبص جواها.
+     لو الرد فيه بيانات فيديو (prefetch cache) يبقى هيلعب؛ قشرة فاضية = مش متاح. */
+  async function fbProbeEmbeddable(href) {
+    const known = fbCacheGet(FB_PROBE_KEY, href, FB_PROBE_TTL);
+    if (known === 'ok' || known === 'no') return known;
+    const plugin = F.embedUrl({ url: href }, { width: 400, height: 700, autoplay: false });
+    if (!plugin) return 'unknown';
+    try {
+      const res = await fetch('https://r.jina.ai/' + plugin, { headers: { 'X-Return-Format': 'html' } });
+      if (!res.ok) return 'unknown';
+      const html = await res.text();
+      if (html.length < 2000) return 'unknown';
+      const playable = /VideoDashPrefetchCache|"video_id"\s*:/.test(html);
+      fbCacheSet(FB_PROBE_KEY, href, playable ? 'ok' : 'no');
+      return playable ? 'ok' : 'no';
+    } catch (e) {
+      return 'unknown';
+    }
+  }
+
+  /* لوحة بديلة جوه المسرح: سبب واضح + زرار يفتح على فيسبوك */
+  function fbPanel(state, entry) {
+    if (!els.watchFrame) return;
+    const openUrl = (entry && entry.url) || '';
+    const copy = state === 'resolving'
+      ? {
+        t: L('بندوّر على الرابط الأصلي للفيديو…', 'Looking up the original video link…'),
+        d: L('الرابط اللي محفوظ رابط مشاركة مختصر، ومشغل فيسبوك مش بيعرضه على طول.', 'The saved link is a short share link, and Facebook\u2019s player does not accept it directly.'),
+        retry: false
+      }
+      : state === 'short'
+        ? {
+          t: L('الرابط ده رابط مشاركة مختصر', 'This is a short share link'),
+          d: L('مشغل فيسبوك بيرفض روابط share/‏fb.watch جوه أي صفحة، حتى لو الفيديو عام. افتحه على فيسبوك، أو الصق الرابط الأصلي (facebook.com/reel/… أو watch?v=…) من «تعديل».', 'Facebook\u2019s player rejects share/fb.watch links inside any page, even for public videos. Open it on Facebook, or paste the original link (facebook.com/reel/… or watch?v=…) from Edit.'),
+          retry: true
+        }
+        : {
+          t: L('الفيديو مش متاح للعرض', 'This video cannot be embedded'),
+          d: L('فيسبوك مش بيرجّع فيديو للرابط ده: ممكن يكون خاص، أو اتحذف، أو صاحبه قافل التضمين. الرابط نفسه بيفتح على فيسبوك.', 'Facebook returns no video for this link: it may be private, deleted, or embedding-disabled by its owner. The link itself opens on Facebook.'),
+          retry: true
+        };
+    if (els.watchSkeleton) els.watchSkeleton.hidden = true;
+    if (els.stageTools) els.stageTools.hidden = true;
+    if (els.watchStage) els.watchStage.classList.remove('is-own');
+    els.watchFrame.hidden = false;
+    els.watchFrame.innerHTML =
+      '<div class="fb-panel is-' + esc(state) + '" role="status" aria-live="polite">' +
+      '<svg class="fb-panel-art" aria-hidden="true"><use href="#art-monitor"/></svg>' +
+      '<p class="fb-panel-t">' + esc(copy.t) + '</p>' +
+      '<p class="fb-panel-d">' + esc(copy.d) + '</p>' +
+      '<div class="fb-panel-row">' +
+      (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
+      (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
+      '</div></div>';
+    const retry = document.getElementById('fbPanelRetry');
+    if (retry) {
+      retry.addEventListener('click', () => {
+        const target = F.fbEmbedTarget(entry && entry.url);
+        if (target.needsResolve) fbCacheDrop(FB_RESOLVE_KEY, F.normalizeUrl(entry.url).url);
+        else fbCacheDrop(FB_PROBE_KEY, target.href);
+        const box = els.watchStage.getBoundingClientRect();
+        void playFbEmbed(entry, Math.round(box.width || 360), Math.round(box.height || 640));
+      });
+    }
+  }
+
+  function fbMount(entry, href, width, height) {
+    const src = F.embedUrl({ url: href }, { href: href, width: width, height: height, autoplay: false });
+    if (!src) { fbPanel('short', entry); return; }
+    if (els.watchSkeleton) els.watchSkeleton.hidden = true;
+    if (els.watchStage) els.watchStage.classList.remove('is-own');
+    toolsToTop(false);
+    els.watchFrame.hidden = false;
+    els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    if (els.stageTools) { els.stageTools.hidden = false; applyTools(mediaCaps(entry)); }
+  }
+
+  async function playFbEmbed(entry, width, height) {
+    if (!entry || !els.watchFrame) return;
+    const token = ++fbPlayToken;
+    const target = F.fbEmbedTarget(entry.url);
+    if (!target.ok) {
+      toast(L('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على فيسبوك.', 'This link cannot play in the page — open it on Facebook.'), 'warn', 6000);
+      return;
+    }
+    const info = F.normalizeUrl(entry.url);
+    let href = target.href;
+    if (target.needsResolve) {
+      const cached = fbCacheGet(FB_RESOLVE_KEY, info.url, FB_RESOLVE_TTL);
+      if (cached) href = cached;
+      else {
+        fbPanel('resolving', entry);
+        const got = await fbResolveShare(info.url);
+        if (token !== fbPlayToken) return;
+        if (!got) { fbPanel('short', entry); return; }
+        fbCacheSet(FB_RESOLVE_KEY, info.url, got);
+        href = got;
+      }
+    }
+    if (token !== fbPlayToken) return;
+    fbMount(entry, href, width, height);
+    const verdict = await fbProbeEmbeddable(href);
+    if (token !== fbPlayToken) return;
+    if (verdict === 'no') fbPanel('unavailable', entry);
+  }
+
   function watchPlay() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -3251,7 +3414,7 @@
     const caps = mediaCaps(entry);
     // الضغطة دي تفعيل مستخدم، فبنفتح فيسبوك بـautoplay=true — أقرب طريقة للصوت من غير ما يفتح مكتوم
     const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
-    if (!src) { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
+    if (!src && caps.kind !== 'facebook') { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
     if (els.stageTools) els.stageTools.hidden = false;
     els.watchFrame.hidden = false;
@@ -3262,7 +3425,7 @@
       els.watchPoster.hidden = true;
       els.watchPh.hidden = true;
       if (fraExtPresent()) { playFbMedia(entry); return; }
-      mediaFallback(entry);
+      void playFbEmbed(entry, width, height);
       return;
     }
     if (caps.kind === 'file') {

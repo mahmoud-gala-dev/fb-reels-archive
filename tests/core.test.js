@@ -116,6 +116,55 @@ test('embedUrl: مشغل فيسبوك للريل، وفاضي لغير الفي�
   assert.equal(F.embedUrl({ url: 'https://example.com/v' }), '');
 });
 
+test('fbEmbedTarget: كل أشكال روابط فيسبوك بتبقى رابط مشغل أصلي', () => {
+  // أشكال فيها معرّف رقمي: بنبني منها رابط أصلي على طول
+  const reel = F.fbEmbedTarget('https://m.facebook.com/reel/1863947697952668/?s=copy&fbclid=zz');
+  assert.equal(reel.ok, true);
+  assert.equal(reel.needsResolve, false);
+  assert.equal(reel.href, 'https://www.facebook.com/reel/1863947697952668');
+
+  const watch = F.fbEmbedTarget('https://www.facebook.com/watch/?v=1863947697952668');
+  assert.equal(watch.href, 'https://www.facebook.com/watch/?v=1863947697952668');
+  assert.equal(watch.needsResolve, false);
+
+  const videos = F.fbEmbedTarget('https://web.facebook.com/somepage/videos/1234567890/');
+  assert.equal(videos.href, 'https://www.facebook.com/watch/?v=1234567890');
+  assert.equal(videos.needsResolve, false);
+
+  const bareV = F.fbEmbedTarget('https://www.facebook.com/?v=1234567890');
+  assert.equal(bareV.href, 'https://www.facebook.com/watch/?v=1234567890');
+
+  // روابط المشاركة/المختصرة: معرّف مش رقمي → لازم تتحول لرابط أصلي الأول
+  ['https://www.facebook.com/share/r/1AbCdEfGhIjK/', 'https://www.facebook.com/share/v/1AbCdEfGhIjK/', 'https://fb.watch/abcdEFG123/', 'https://fb.me/abcdEFG123'].forEach((u) => {
+    const t = F.fbEmbedTarget(u);
+    assert.equal(t.ok, true, u);
+    assert.equal(t.needsResolve, true, u);
+    assert.equal(t.href, '', u);
+  });
+
+  // مش فيديو خالص
+  assert.equal(F.fbEmbedTarget('https://www.facebook.com/photo?fbid=1').ok, false);
+  assert.equal(F.fbEmbedTarget('https://example.com/reel/1').ok, false);
+});
+
+test('embedUrl: رابط المشاركة مبيتبنيش غير بعد ما يتحول، والرابط الأصلي بيتبني صح', () => {
+  // من غير تحويل: مفيش رابط مشغل خالص (بدل ما نبعت رابط المشغل بيرفضه ويقول «غير متوفر»)
+  assert.equal(F.embedUrl({ url: 'https://www.facebook.com/share/r/1AbCdEfGhIjK/' }), '');
+  assert.equal(F.embedUrl({ url: 'https://fb.watch/abcdEFG123/' }), '');
+
+  // بعد التحويل: المشغل بياخد الرابط الأصلي
+  const fixed = F.embedUrl({ url: 'https://www.facebook.com/share/r/1AbCdEfGhIjK/' }, { href: 'https://www.facebook.com/reel/1863947697952668' });
+  const params = new URL(fixed).searchParams;
+  assert.equal(params.get('href'), 'https://www.facebook.com/reel/1863947697952668');
+
+  // watch?v= بيفضل زي ما هو، والمقاسات مبتنزلش تحت 220 (حد فيسبوك)
+  const small = new URL(F.embedUrl({ url: 'https://www.facebook.com/watch/?v=1234567890' }, { width: 200, height: 120, autoplay: false })).searchParams;
+  assert.equal(small.get('href'), 'https://www.facebook.com/watch/?v=1234567890');
+  assert.equal(small.get('width'), '220');
+  assert.equal(small.get('height'), '220');
+  assert.equal(small.get('autoplay'), 'false');
+});
+
 test('isPortrait: الريل طولي والفيديو أفقي', () => {
   assert.equal(F.isPortrait({ url: 'https://www.facebook.com/reel/1/' }), true);
   assert.equal(F.isPortrait({ url: 'https://www.facebook.com/watch/?v=5' }), false);

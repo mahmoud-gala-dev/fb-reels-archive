@@ -305,6 +305,20 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .stage-frame { position: absolute; inset: 0; z-index: 3; background: #000; }
 .stage-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
 
+/* v148: لوحة بديلة جوه المسرح — لما مشغل فيسبوك يرفض الرابط (رابط مشاركة أو فيديو مش متاح) */
+.fb-panel {
+  position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; padding: 24px 20px;
+  text-align: center; background: linear-gradient(160deg, #171d29, #0b0f16); color: #e8eefc;
+}
+.fb-panel-art { width: 60px; height: 60px; color: var(--accent); opacity: .9; }
+.fb-panel-t { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; }
+.fb-panel-d { margin: 0; font-size: 12.5px; line-height: 1.75; color: #9aa8c4; max-width: 36ch; }
+.fb-panel-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+.fb-panel.is-resolving .fb-panel-art { animation: fb-pulse 1.2s ease-in-out infinite; }
+@keyframes fb-pulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fb-panel.is-resolving .fb-panel-art { animation: none; opacity: .8; } }
+
 .stage-play {
   position: relative; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 10px;
   background: transparent; border: 0; color: #fff; cursor: pointer; font-family: inherit;

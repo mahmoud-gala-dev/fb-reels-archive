@@ -249,6 +249,34 @@
     }
   }
 
+  /** الرابط اللي مشغل فيسبوك (plugins/video.php) بيقبله فعلًا.
+
+      اتأكدت منه على سيرفر فيسبوك نفسه (ديسمبر 2026):
+      - `facebook.com/reel/<id>` و `facebook.com/watch/?v=<id>` → الرد بيرجع فيه بيانات الفيديو
+        (prefetch cache فيه لينكات الستريم)، يعني المشغل هيشتغل.
+      - `facebook.com/share/r/<token>` و `share/v/<token>` و `fb.watch/<token>` → الرد بيرجع
+        قشرة فاضية من غير أي بيانات فيديو، مهما كان التوكن صحيح، والمشغل بيعرض «الفيديو غير متوفر».
+        يعني فيسبوك مش بيمشي ورا تحويلات روابط المشاركة جوه المشغل — لازم تتحول لرابط أصلي الأول.
+
+      بيرجع { ok, href, form, id, needsResolve }:
+      - href جاهز للمشغل، أو فاضي لو الرابط محتاج تحويل (needsResolve) أو مش فيديو (form: unsupported). */
+  function fbEmbedTarget(url) {
+    const info = normalizeUrl(url);
+    if (!info || !info.ok || !info.isFacebook) return { ok: false, href: '', form: 'none', id: '', needsResolve: false };
+    if (info.kind === 'other' || info.kind === 'photo' || info.kind === 'story') {
+      return { ok: false, href: '', form: 'unsupported', id: info.id || '', needsResolve: false };
+    }
+    const id = String(info.id || '');
+    // روابط المشاركة/المختصرة: التوكن مش معرّف فيديو، فمينفعش نبني منه رابط
+    if (info.note === 'short-link' || !/^\d{6,}$/.test(id)) {
+      return { ok: true, href: '', form: 'short', id: id, needsResolve: true };
+    }
+    const href = info.kind === 'reel'
+      ? 'https://www.facebook.com/reel/' + id
+      : 'https://www.facebook.com/watch/?v=' + id;
+    return { ok: true, href: href, form: info.kind, id: id, needsResolve: false };
+  }
+
   /** رابط مشغل فيسبوك الرسمي (plugins/video.php) */
   function embedUrl(entry, opts) {
     const o = opts || {};
@@ -260,12 +288,17 @@
     if (info.isTikTok) return 'https://www.tiktok.com/embed/v2/' + info.id;
     if (info.isX) return '';
     if (!info.isFacebook) return '';
-    if (info.kind === 'other' || info.kind === 'photo' || info.kind === 'story') return '';
+    const target = fbEmbedTarget(entry && entry.url);
+    if (!target.ok) return '';
+    const href = String(o.href || target.href || '');
+    if (!href) return ''; // رابط مشاركة لسه ما اتحولش — من غير الرابط الأصلي المشغل بيقول «غير متوفر»
+    const width = Math.round(Number(o.width) || 400);
+    const height = Math.round(Number(o.height) || 700);
     const params = new URLSearchParams();
-    params.set('href', info.url);
+    params.set('href', href);
     params.set('show_text', 'false');
-    params.set('width', String(o.width || 400));
-    params.set('height', String(o.height || 700));
+    params.set('width', String(width > 0 ? Math.max(220, width) : 400));
+    params.set('height', String(height > 0 ? Math.max(220, height) : 700));
     params.set('autoplay', o.autoplay === false ? 'false' : 'true');
     params.set('lazy', 'false');
     return 'https://www.facebook.com/plugins/video.php?' + params.toString();
@@ -2377,6 +2410,7 @@
     mergeTag,
     deriveTitle,
     embedUrl,
+    fbEmbedTarget,
     ytThumb,
     sourceOf,
     isPortrait,
