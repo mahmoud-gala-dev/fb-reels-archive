@@ -2300,11 +2300,16 @@
     if (entry.desc) { els.watchDescBlock.hidden = false; els.watchDesc.textContent = entry.desc; els.watchDesc.setAttribute('data-raw', '1'); }
     else els.watchDescBlock.hidden = true;
 
-    // التنقّل
-    const i = viewIds.indexOf(entry.id);
-    els.watchPos.textContent = viewIds.length ? (i + 1) + ' من ' + viewIds.length : '';
+    // التنقّل (v156: القائمة بتتحسب وقت الحاجة — الريفريش على صفحة ريل مايملاهاش)
+    const navs = navIds(entry);
+    const i = navs.indexOf(entry.id);
+    els.watchPos.textContent = watchPosText(navs, i);
     els.watchPrev.disabled = i <= 0;
-    els.watchNext.disabled = i === -1 || i >= viewIds.length - 1;
+    els.watchNext.disabled = i === -1 || i >= navs.length - 1;
+    els.watchPrev.title = i <= 0 ? (navs.length > 1 ? 'ده أول ريل في القائمة' : 'مفيش ريلز تانية في القائمة') : 'الريل اللي قبله';
+    els.watchNext.title = i === -1
+      ? 'الريل ده مش جوه القائمة الحالية — ارجع للشبكة'
+      : (i >= navs.length - 1 ? 'ده آخر ريل في القائمة' : 'الريل اللي بعده');
     if (pendingEditId && pendingEditId === entry.id) {
       pendingEditId = '';
       openEdit(entry.id);
@@ -3866,9 +3871,31 @@
     }
   }
 
+  /** v156: قائمة التنقّل — لو الذاكرة فاضية أو الريل مش جواها (ريفريش/فلتر) بنحسبها من العرض الحالي */
+  function navIds(entry) {
+    const id = (entry && entry.id) || route.id;
+    if (viewIds.length && viewIds.indexOf(id) !== -1) return viewIds;
+    const ids = currentView().map((e) => e.id);
+    if (ids.indexOf(id) !== -1 || !viewIds.length) viewIds = ids;
+    return viewIds;
+  }
+
+  function watchPosText(navs, i) {
+    if (!navs.length) return 'مفيش ريلز في القائمة';
+    if (i === -1) return 'مش جوه القائمة الحالية';
+    const base = (i + 1) + ' من ' + navs.length;
+    if (navs.length === 1) return base + ' · مفيش ريلز تانية في القائمة';
+    if (i === 0) return base + ' · أول ريل';
+    if (i === navs.length - 1) return base + ' · آخر ريل';
+    return base;
+  }
+
   function stepWatch(delta) {
-    const next = F.stepId(viewIds, route.id, delta);
-    if (next && next !== route.id) navigateTo('#/watch/' + next);
+    const entry = findEntry(route.id);
+    const ids = navIds(entry);
+    const next = F.stepId(ids, route.id, delta);
+    if (next && next !== route.id) { navigateTo('#/watch/' + next); return; }
+    if (ids.length <= 1) toast(L('مفيش ريلز تانية في القائمة الحالية.', 'No other reels in this list.'), 'warn', 3000);
   }
 
   /* ===== إدارة التاجات ===== */
