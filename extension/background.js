@@ -181,8 +181,11 @@ async function resolveFbMedia(url) {
     grab(/"browser_native_hd_url":"([^"]+)"/) || grab(/"browser_native_sd_url":"([^"]+)"/) ||
     grab(/<meta[^>]+property="og:video:url"[^>]+content="([^"]+)"/) || grab(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/);
   const audio = grab(/"audio_playable_url":"([^"]+)"/);
+  // فيسبوك بقى بيقدّم الريل كـDASH: مسار فيديو لوحده (tag=dash_…) + مسار صوت منفصل.
+  // الرابط اللي بنجيبه من غير صوت، فلازم نقول ده بصراحة بدل ما المشغل يطلع ساكت.
+  const dashOnly = /dash/i.test(video) && !audio;
   const progressive = /progressive|\.mp4/i.test(video) && !/dash/i.test(video);
-  return { status: res.status, video: video, audio: audio, progressive: progressive, htmlLength: html.length };
+  return { status: res.status, video: video, audio: audio, progressive: progressive, dashOnly: dashOnly, htmlLength: html.length };
 }
 
 async function fetchMediaBytes(url, tabId, reqId) {
@@ -250,7 +253,8 @@ async function prepareMedia(url, tabId, reqId) {
   }
   const v = await fetchMediaBytes(info.video, tabId, reqId);
   if (!v.ok) return v;
-  return Object.assign({}, v, { hasAudio: true, source: 'progressive' });
+  // dashOnly = المسار اللي جبناه فيديو بس (DASH) — الصوت مسار تاني مش بنجيبه
+  return Object.assign({}, v, { hasAudio: !info.dashOnly, source: info.dashOnly ? 'video-only' : 'progressive' });
 }
 
 /* v139: الميديا بتتطلب من تاب الأرشيف بس، وللنطاقات المسموحة بس —

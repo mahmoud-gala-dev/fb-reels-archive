@@ -3199,7 +3199,7 @@
       els.watchFrame.innerHTML =
         '<video class="stage-video" controls playsinline autoplay src="' + esc(data.blobUrl) + '"></video>' +
         '<div class="media-foot">' +
-        (hasAudio ? '' : '<p class="media-warn">الفيديو ده اتجاب من غير مسار صوت منفصل — الصوت مش مضمون.</p>') +
+        (hasAudio ? '' : '<p class="media-warn">فيسبوك بيبعت الريل كمسار فيديو من غير صوت (الصوت مسار منفصل) — الفيديو ده شغال من غير صوت. افتحه على فيسبوك لو محتاج تسمعه.</p>') +
         '<button type="button" class="btn ghost small" id="mediaDl">⬇ نزّل الفيديو</button>' +
         '</div>';
       const dl = document.getElementById('mediaDl');
