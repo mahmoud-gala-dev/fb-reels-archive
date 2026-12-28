@@ -1385,3 +1385,16 @@ test('v154: لو الإضافة متسطّبة بس مش بترد، الرسال
   assert.ok(doc.getElementById('mediaFallback'), 'زرار «افتح المشغل العادي» موجود');
   assert.equal(app.fraExtPresent(), false, 'الإضافة اتعلّمت إنها ميتة، فالمرة الجاية المشغل العادي على طول');
 });
+
+test('التنقّل: نتايج البحث هي القائمة اللي بيتمشي فيها السابق/التالي', async () => {
+  const storage = {
+    entries: [entry({ id: 's1', title: 'ريل القمر' }), entry({ id: 's2', title: 'ريل الشمس' }), entry({ id: 's3', title: 'حاجة تانية' })],
+    prefs: {}
+  };
+  const { app, doc } = await bootApp({ storage });
+  app.navigateTo('#/search?q=' + encodeURIComponent('ريل'));
+  await new Promise((r) => setTimeout(r, 120));
+  app.navigateTo('#/watch/s1');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.match(doc.getElementById('watchPos').textContent, /من 2/);
+});

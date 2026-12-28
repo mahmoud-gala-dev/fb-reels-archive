@@ -1001,6 +1001,8 @@
 
     renderSearchFacets();
     const list = searchView();
+    // v156: التنقّل جوه صفحة الريل يتبع نتايج البحث نفسها
+    viewIds = list.map((e) => e.id);
     const box = document.getElementById('searchResults');
     box.dataset.view = sState.view;
     box.innerHTML = '';
