@@ -3395,6 +3395,12 @@
     }
   }
 
+  /* v158: عدد المحاولات بالعربي الصح (٢ = صيغتين، ٣-١٠ = صيغ) */
+  function fbTriesText(n) {
+    if (n === 2) return 'جرّبت صيغتين للرابط — الاتنين رجّعوا نفس النتيجة.';
+    return 'جرّبت ' + n + ' صيغ للرابط — كلها رجّعت نفس النتيجة.';
+  }
+
   /* لوحة بديلة جوه المسرح: سبب واضح + زرار يفتح على فيسبوك */
   function fbPanel(state, entry, pick) {
     if (!els.watchFrame) return;
@@ -3432,7 +3438,7 @@
       '<p class="fb-panel-t">' + esc(copy.t) + '</p>' +
       '<p class="fb-panel-d">' + esc(copy.d) + '</p>' +
       (pick && pick.tried && pick.tried.length > 1
-        ? '<p class="fb-panel-d fb-panel-tries">' + esc(L('جرّبت ' + pick.tried.length + ' صيغة للرابط — كلها رجّعت نفس النتيجة.', 'Tried ' + pick.tried.length + ' link variants — all gave the same result.')) + '</p>'
+        ? '<p class="fb-panel-d fb-panel-tries">' + esc(L(fbTriesText(pick.tried.length), 'Tried ' + pick.tried.length + ' link variants — all gave the same result.')) + '</p>'
         : '') +
       '<div class="fb-panel-row">' +
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
