@@ -8067,6 +8067,10 @@
     PWA: PWA,
     els: els,
     posterFor: posterFor,
+    playFbEmbed: playFbEmbed,
+    fbPanel: fbPanel,
+    fbResolveShare: fbResolveShare,
+    fbProbeEmbeddable: fbProbeEmbeddable,
     F: F
   };
 
