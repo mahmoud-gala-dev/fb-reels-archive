@@ -50,7 +50,7 @@ function loadContent(opts) {
       key: (i) => Object.keys(store)[i],
     },
     URL: { createObjectURL: () => 'blob:x' },
-    Blob, Uint8Array, atob, btoa, JSON, Date, Number, String, Object, Math, console, Promise, setTimeout,
+    Blob, Uint8Array, atob, btoa, JSON, Date, Number, String, Object, Math, console, Promise, setTimeout, setInterval: () => 0, clearTimeout: () => {},
   };
   ctx.self = ctx;
   ctx.globalThis = ctx;

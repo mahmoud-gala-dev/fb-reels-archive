@@ -1191,6 +1191,11 @@ test('مشغل فيسبوك مع الإضافة: بيطلب الميديا وي�
   await new Promise((r) => setTimeout(r, 80));
   let asked = null;
   window.addEventListener('message', (ev) => {
+    // v154: الإضافة بترد على الـping الأول
+    if (ev.data && ev.data.type === 'fra-ping') {
+      window.postMessage({ type: 'fra-pong', reqId: ev.data.reqId }, '*');
+      return;
+    }
     if (ev.data && ev.data.type === 'fra-media-request') {
       asked = ev.data;
       // نرد زي ما الـcontent script بيعمل
@@ -1199,7 +1204,7 @@ test('مشغل فيسبوك مع الإضافة: بيطلب الميديا وي�
     }
   });
   doc.getElementById('watchPlay').click();
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, 400));
   assert.ok(asked, 'الطلب اتبعت للإضافة');
   assert.match(asked.url, /facebook\.com\/reel\/1891917628490989/);
   const video = doc.querySelector('#watchFrame video');
@@ -1215,12 +1220,16 @@ test('مشغل فيسبوك مع الإضافة: فشل الجلب بيقول ا
   app.navigateTo('#/watch/f4');
   await new Promise((r) => setTimeout(r, 80));
   window.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'fra-ping') {
+      window.postMessage({ type: 'fra-pong', reqId: ev.data.reqId }, '*');
+      return;
+    }
     if (ev.data && ev.data.type === 'fra-media-request') {
       window.postMessage({ type: 'fra-media-error', reqId: ev.data.reqId, reason: 'no-source', message: '' }, '*');
     }
   });
   doc.getElementById('watchPlay').click();
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, 500));
   const box = doc.querySelector('#watchFrame .media-prep');
   assert.ok(box, 'رسالة الفشل ظاهرة');
   assert.match(box.textContent, /مقدرتش/);
@@ -1360,4 +1369,19 @@ test('اللقطات: بتفضل محفوظة بعد إعادة التحميل (
   const rows = second.app.shotsList('a1');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].name, 'لقطة تفضل');
+});
+
+test('v154: لو الإضافة متسطّبة بس مش بترد، الرسالة تيجي بسرعة بسبب واضح (مش 45 ثانية)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f9', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  doc.documentElement.setAttribute('data-fra-ext', '1'); // الإضافة «موجودة» في الـDOM
+  app.navigateTo('#/watch/f9');
+  await new Promise((r) => setTimeout(r, 80));
+  doc.getElementById('watchPlay').click();
+  // مفيش أي رد على الـping — لازم تظهر رسالة «مش متصلة» بعد ~1.2 ثانية
+  await new Promise((r) => setTimeout(r, 1700));
+  const prep = doc.querySelector('#watchFrame .media-prep');
+  assert.ok(prep, 'لوحة الحالة ظهرت');
+  assert.match(prep.textContent, /مش متصلة بالصفحة/);
+  assert.ok(doc.getElementById('mediaFallback'), 'زرار «افتح المشغل العادي» موجود');
+  assert.equal(app.fraExtPresent(), false, 'الإضافة اتعلّمت إنها ميتة، فالمرة الجاية المشغل العادي على طول');
 });

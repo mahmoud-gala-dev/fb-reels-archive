@@ -3148,8 +3148,35 @@
   }
 
   /* ===== v131: مشغل كامل للريل عبر الإضافة (blob + <video controls>) ===== */
+  let extDead = false;
   function fraExtPresent() {
-    return document.documentElement.getAttribute('data-fra-ext') === '1';
+    return document.documentElement.getAttribute('data-fra-ext') === '1' && !extDead;
+  }
+
+  /* v154: الإضافة ممكن تكون متسطّبة بس مش بترد (الكونتنت سكريبت مات بعد تحديث الإضافة،
+     أو الإضافة اتشالت من غير ريفريش). بنسألها «إنت موجودة؟» قبل ما نستناها 45 ثانية. */
+  const EXT_PING_MS = 1200;
+  const EXT_FIRST_REPLY_MS = 5000;
+
+  function extPing() {
+    return new Promise((resolve) => {
+      const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let settled = false;
+      const onMsg = (ev) => {
+        const d = ev.data;
+        if (!d || d.type !== 'fra-pong' || d.reqId !== id) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        resolve(true);
+      };
+      window.addEventListener('message', onMsg);
+      try { window.postMessage({ type: 'fra-ping', reqId: id }, '*'); } catch (e) { /* تجاهل */ }
+      setTimeout(() => {
+        if (settled) return;
+        window.removeEventListener('message', onMsg);
+        resolve(false);
+      }, EXT_PING_MS);
+    });
   }
 
   let mediaWait = null;
@@ -3181,6 +3208,7 @@
     const t = els.watchFrame.querySelector('.media-prep-t');
     const fail = (msg) => {
       if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
+      if (firstWatch) { clearTimeout(firstWatch); firstWatch = 0; }
       mediaPrep('<div class="media-prep is-bad">' +
         '<p class="media-prep-t">' + esc(msg) + '</p>' +
         '<div class="media-prep-row">' +
@@ -3221,9 +3249,17 @@
       }
     };
     if (mediaWait) window.removeEventListener('message', mediaWait);
+    let gotReply = false;
+    let firstWatch = 0;
     mediaWait = (ev) => {
       const d = ev.data;
-      if (!d || d.reqId !== reqId) return;
+      if (!d) return;
+      if (d.type === 'fra-pong' || d.type === 'fra-ext-present') { extDead = false; return; }
+      if (d.reqId !== reqId) return;
+      if (!gotReply) {
+        gotReply = true;
+        if (firstWatch) { clearTimeout(firstWatch); firstWatch = 0; }
+      }
       if (d.type === 'fra-media-progress') {
         if (d.stage === 'resolve' && t) t.textContent = 'بدوّر على رابط الفيديو…';
         if (d.stage === 'download') {
@@ -3237,21 +3273,31 @@
       }
       if (d.type === 'fra-media-ready') { done(d); return; }
       if (d.type === 'fra-media-error') {
-        const why = d.reason === 'no-source' ? 'مقدرتش ألاقي رابط الفيديو في الصفحة (ممكن الريل يكون خاص).'
+        const why = d.reason === 'no-source' ? 'مقدرتش ألاقي رابط الفيديو في الصفحة (ممكن الريل يكون خاص أو محذوف).'
           : d.reason === 'too-large' ? 'الفيديو كبير أوي (أكبر من 140 ميجا).'
           : d.reason === 'http-403' || d.reason === 'http-401' ? 'فيسبوك رفض تنزيل الفيديو — افتح الريل في تاب فيسبوك مرة وسيب الجلسة شغالة.'
-          : d.reason === 'bridge' ? 'الإضافة مش بترد — أعد تحميل تاب الأرشيف.'
+          : d.reason === 'context' ? 'الإضافة اتحدّثت والصفحة دي قديمة — اعمل ريفريش للصفحة (F5) وجرب تاني.'
+          : d.reason === 'timeout' || d.reason === 'bridge' ? 'الإضافة مش بترد — اقفل تاب الأرشيف وافتحه تاني.'
           : 'مقدرتش أجيب الفيديو' + (d.message ? ': ' + d.message : '');
         fail(why);
       }
     };
-    window.addEventListener('message', mediaWait);
-    window.postMessage({ type: 'fra-media-request', url: entry.url, reqId: reqId }, '*');
-    setTimeout(() => {
-      if (!mediaWait) return;
-      if (!els.watchFrame.querySelector('.media-prep')) return;
-      fail('الإضافة مجابتش رد في 45 ثانية — جرّب تاني أو افتح المشغل العادي.');
-    }, 45000);
+    // 1) نتأكد إن الإضافة موجودة فعلًا (١.٢ ثانية بالكتير) قبل ما نستنى أي رد
+    void extPing().then((alive) => {
+      if (!alive) {
+        extDead = true;
+        fail('الإضافة مش متصلة بالصفحة — اعمل ريفريش للصفحة (F5) بعد تسطيبها، أو اتأكد إنها متسطّبة ومفعّلة من chrome://extensions.');
+        return;
+      }
+      extDead = false;
+      window.addEventListener('message', mediaWait);
+      window.postMessage({ type: 'fra-media-request', url: entry.url, reqId: reqId }, '*');
+      // 2) أول رد لازم ييجي في ٥ ثواني، وإلا نقول السبب بسرعة بدل ما نعلّقه ٤٥ ثانية
+      firstWatch = setTimeout(() => {
+        if (gotReply) return;
+        fail('الإضافة موجودة بس مش بترد — اقفل تاب الأرشيف وافتحه تاني (أو شيل الإضافة وأعد تحميلها).');
+      }, EXT_FIRST_REPLY_MS);
+    });
   }
 
   function mediaFallback(entry) {

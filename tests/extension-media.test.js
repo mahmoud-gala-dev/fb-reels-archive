@@ -117,7 +117,7 @@ function loadContent(sendMessageImpl) {
     chrome, window: win, document: { documentElement: { setAttribute: () => {} } },
     location: { origin: 'https://mahmoud-gala-dev.github.io', pathname: '/fb-reels-archive/index.html' },
     URL: { createObjectURL: (b) => { blobs.push(b); return 'blob:fake-' + blobs.length; } },
-    Blob, Uint8Array, atob, btoa, JSON, localStorage: { getItem: () => null, length: 0, key: () => null }, String, Number, Date, console, Promise, setTimeout,
+    Blob, Uint8Array, atob, btoa, JSON, localStorage: { getItem: () => null, length: 0, key: () => null }, String, Number, Date, console, Promise, setTimeout, setInterval: () => 0, clearTimeout: () => {},
   };
   ctx.self = ctx;
   ctx.globalThis = ctx;
@@ -172,4 +172,12 @@ test('الخلفية: رابط مش من نطاق مدعوم بيترفض قبل
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'bad-url');
   assert.equal(called, 0, 'مفيش طلب اتعمل');
+});
+
+test('v154: الإضافة بترد على «إنت موجودة؟» بـpong فورًا', async () => {
+  const h = loadContent({ sendMessageImpl: () => new Promise(() => {}) });
+  h.win.postMessage({ type: 'fra-ping', reqId: 'p1' });
+  const pong = h.posted.find((m) => m && m.type === 'fra-pong');
+  assert.ok(pong, 'الرد رجع');
+  assert.equal(pong.reqId, 'p1');
 });

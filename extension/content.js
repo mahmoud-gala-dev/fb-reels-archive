@@ -6,11 +6,15 @@
   const GUARD = self.FRA_SESSION;
   const KEY = GUARD.KEY;
 
-  // بنعلن وجود الإضافة للصفحة
-  try {
-    document.documentElement.setAttribute('data-fra-ext', '1');
-    window.postMessage({ type: 'fra-ext-present' }, location.origin);
-  } catch (e) { /* تجاهل */ }
+  // بنعلن وجود الإضافة للصفحة، وبنكرر الإعلان — الصفحة بتفتكر الإضافة حيّة بآخر إعلان شافته
+  function announce() {
+    try {
+      document.documentElement.setAttribute('data-fra-ext', '1');
+      window.postMessage({ type: 'fra-ext-present' }, location.origin);
+    } catch (e) { /* تجاهل */ }
+  }
+  announce();
+  setInterval(announce, 4000);
 
   // دفعات الميديا: بنجمّعها هنا وبعدين نعمل blob في أصل الصفحة
   const inbox = {};
@@ -54,7 +58,7 @@
     try { chrome.runtime.sendMessage({ type: 'fra-session-cleared' }).catch(() => {}); } catch (e) { /* تجاهل */ }
   }
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.type !== 'fra-app-signed-out') return;
+    if (!ev.data || ev.data.type !== 'fra-app-signed-out') return;
     tellCleared();
   });
   window.addEventListener('storage', (ev) => {
@@ -62,12 +66,33 @@
   });
 
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.type !== 'fra-media-request') return;
-    const reqId = ev.data.reqId;
-    const url = ev.data.url;
+    const d = ev.data;
+    if (!d) return;
+    // v154: «إنت موجودة؟» — الصفحة بتسأل الأول قبل ما تستنى دقيقة كاملة على الفاضي.
+    // ملاحظة: مقارنة ev.source بـwindow مش موثوقة جوه الـisolated world، فبنعتمد على شكل الرسالة بس.
+    if (d.type === 'fra-ping') {
+      window.postMessage({ type: 'fra-pong', reqId: d.reqId }, location.origin);
+      return;
+    }
+    if (d.type !== 'fra-media-request') return;
+    const reqId = d.reqId;
+    const url = d.url;
     window.postMessage({ type: 'fra-media-progress', reqId: reqId, stage: 'resolve', loaded: 0, total: 0 }, location.origin);
-    chrome.runtime.sendMessage({ type: 'fra-fetch-media', url: url, reqId: reqId })
+    // لو الإضافة اتحدّثت والصفحة قديمة، sendMessage بيرمي فورًا ومحدش بيرد — بنحوّل ده لرسالة واضحة
+    let sent = null;
+    try {
+      sent = chrome.runtime.sendMessage({ type: 'fra-fetch-media', url: url, reqId: reqId });
+    } catch (e) {
+      window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: 'context', message: String((e && e.message) || e) }, location.origin);
+      return;
+    }
+    // سقف زمني: لو مفيش رد خالص، بنقول للصفحة بدل ما تعلّق
+    const guard = setTimeout(() => {
+      window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: 'timeout', message: '' }, location.origin);
+    }, 4500);
+    Promise.resolve(sent)
       .then((res) => {
+        clearTimeout(guard);
         if (!res || !res.ok) {
           takeParts(reqId);
           window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: (res && res.reason) || 'unknown', message: (res && res.message) || '' }, location.origin);
@@ -93,7 +118,10 @@
         window.postMessage({ type: 'fra-media-ready', reqId: reqId, blobUrl: URL.createObjectURL(blob), mime: res.mime || 'video/mp4', size: blob.size, hasAudio: !!res.hasAudio, source: res.source || '' }, location.origin);
       })
       .catch((e) => {
-        window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: 'bridge', message: String((e && e.message) || e) }, location.origin);
+        clearTimeout(guard);
+        const msg = String((e && e.message) || e);
+        const ctx = /context invalidated|Extension context/i.test(msg);
+        window.postMessage({ type: 'fra-media-error', reqId: reqId, reason: ctx ? 'context' : 'bridge', message: msg }, location.origin);
       });
   });
 })();
