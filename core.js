@@ -277,6 +277,33 @@
     return { ok: true, href: href, form: info.kind, id: id, needsResolve: false };
   }
 
+  /* v158: صيغ الرابط اللي بنجرّبها قبل ما نقول «مش متاح» —
+     كل صيغة معاها سبب (why) بيتسجل في تقرير المحاولات ويظهر للمستخدم مختصرًا.
+     الترتيب = الأفضل أولًا: reel، بعدها watch?v=، وبعدها نفس الرابط من غير باراميترات تتبع. */
+  const FB_TRACK_PARAMS = ['fbclid', 'mibextid', 'rdid', 'share_url', '_rdr', 'ref', 'refsrc', 'sfnsn', 'acontext', 'eav', 'extid', 'paipv', 'hc_ref', 'notif_id', 'notif_t', '__tn__'];
+
+  function fbStripTracking(raw) {
+    try {
+      const u = new URL(String(raw || ''));
+      FB_TRACK_PARAMS.forEach((k) => u.searchParams.delete(k));
+      return u.toString();
+    } catch (e) { return ''; }
+  }
+
+  function fbHrefVariants(url) {
+    const out = [];
+    const push = (href, why) => { if (href && out.every((c) => c.href !== href)) out.push({ href: href, why: why }); };
+    const info = normalizeUrl(url);
+    if (!info || !info.ok || !info.isFacebook) return out;
+    const id = String(info.id || '');
+    if (/^\d{6,}$/.test(id)) {
+      push('https://www.facebook.com/reel/' + id, 'reel');
+      push('https://www.facebook.com/watch/?v=' + id, 'watch');
+    }
+    push(fbStripTracking(info.url), 'stripped');
+    return out;
+  }
+
   /** رابط مشغل فيسبوك الرسمي (plugins/video.php) */
   function embedUrl(entry, opts) {
     const o = opts || {};
@@ -2435,6 +2462,8 @@
     deriveTitle,
     embedUrl,
     fbEmbedTarget,
+    fbHrefVariants,
+    fbStripTracking,
     shotKey,
     shotsFor,
     searchShots,

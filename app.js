@@ -3373,13 +3373,17 @@
 
   /* هل المشغل هيلاقي فيديو للرابط ده؟ بنسأل نفس صفحة المشغل ونبص جواها.
      لو الرد فيه بيانات فيديو (prefetch cache) يبقى هيلعب؛ قشرة فاضية = مش متاح. */
-  async function fbProbeEmbeddable(href) {
-    const known = fbCacheGet(FB_PROBE_KEY, href, FB_PROBE_TTL);
-    if (known === 'ok' || known === 'no') return known;
+  async function fbProbeEmbeddable(href, opts) {
+    const fresh = !!(opts && opts.fresh);
+    if (!fresh) {
+      const known = fbCacheGet(FB_PROBE_KEY, href, FB_PROBE_TTL);
+      if (known === 'ok' || known === 'no') return known;
+    }
     const plugin = F.embedUrl({ url: href }, { width: 400, height: 700, autoplay: false });
     if (!plugin) return 'unknown';
     try {
-      const res = await fetch('https://r.jina.ai/' + plugin, { headers: { 'X-Return-Format': 'html' } });
+      // x-no-cache: jina أحيانًا بيكاش قشرة فاضية، وساعتها بنقول «مش متاح» غلط
+      const res = await fetch('https://r.jina.ai/' + plugin, { headers: { 'X-Return-Format': 'html', 'x-no-cache': fresh ? 'true' : 'false' } });
       if (!res.ok) return 'unknown';
       const html = await res.text();
       if (html.length < 2000) return 'unknown';
@@ -3392,7 +3396,7 @@
   }
 
   /* لوحة بديلة جوه المسرح: سبب واضح + زرار يفتح على فيسبوك */
-  function fbPanel(state, entry) {
+  function fbPanel(state, entry, pick) {
     if (!els.watchFrame) return;
     const openUrl = (entry && entry.url) || '';
     const copy = state === 'resolving'
@@ -3401,6 +3405,12 @@
         d: L('الرابط اللي محفوظ رابط مشاركة مختصر، ومشغل فيسبوك مش بيعرضه على طول.', 'The saved link is a short share link, and Facebook\u2019s player does not accept it directly.'),
         retry: false
       }
+      : state === 'nolink'
+        ? {
+          t: L('الريل ده مش متسجّل عليه رابط', 'This reel has no saved link'),
+          d: L('مفيش لينك محفوظ للريل ده، فمفيش حاجة نعرضها. ضيف الرابط من «تعديل» أو احذف الريل.', 'There is no saved link for this reel, so there is nothing to play. Add the link from Edit, or delete the reel.'),
+          retry: false
+        }
       : state === 'short'
         ? {
           t: L('الرابط ده رابط مشاركة مختصر', 'This is a short share link'),
@@ -3421,16 +3431,30 @@
       '<svg class="fb-panel-art" aria-hidden="true"><use href="#art-monitor"/></svg>' +
       '<p class="fb-panel-t">' + esc(copy.t) + '</p>' +
       '<p class="fb-panel-d">' + esc(copy.d) + '</p>' +
+      (pick && pick.tried && pick.tried.length > 1
+        ? '<p class="fb-panel-d fb-panel-tries">' + esc(L('جرّبت ' + pick.tried.length + ' صيغة للرابط — كلها رجّعت نفس النتيجة.', 'Tried ' + pick.tried.length + ' link variants — all gave the same result.')) + '</p>'
+        : '') +
       '<div class="fb-panel-row">' +
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
+      (openUrl ? '<button type="button" class="btn ghost small" id="fbPanelCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
       (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
       '</div></div>';
+    // v158: «انسخ الرابط» — ينسخ الرابط المحفوظ زي ما هو (عشان المستخدم يبعته بضغطة)
+    const copyBtn = document.getElementById('fbPanelCopy');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyText(openUrl);
+        toast(ok ? L('اتنسخ الرابط — ابعته زي ما هو.', 'Link copied — send it as it is.') : L('المتصفح منع النسخ — علّم على الرابط وانسخه يدوي.', 'The browser blocked copying — select the link and copy it manually.'), ok ? 'ok' : 'warn', 4000);
+      });
+    }
     const retry = document.getElementById('fbPanelRetry');
     if (retry) {
       retry.addEventListener('click', () => {
         const target = F.fbEmbedTarget(entry && entry.url);
         if (target.needsResolve) fbCacheDrop(FB_RESOLVE_KEY, F.normalizeUrl(entry.url).url);
-        else fbCacheDrop(FB_PROBE_KEY, target.href);
+        // v158: نصفّر نتيجة كل صيغ الرابط، مش الصيغة الأصلية بس
+        F.fbHrefVariants(entry && entry.url).forEach((c) => fbCacheDrop(FB_PROBE_KEY, c.href));
+        if (target.href) fbCacheDrop(FB_PROBE_KEY, target.href);
         const box = els.watchStage.getBoundingClientRect();
         void playFbEmbed(entry, Math.round(box.width || 360), Math.round(box.height || 640));
       });
@@ -3448,9 +3472,32 @@
     if (els.stageTools) { els.stageTools.hidden = false; applyTools(mediaCaps(entry)); }
   }
 
+  /* v158: بنجرّب كل صيغ الرابط المعروفة قبل ما نقول «مش متاح»، وبعدها محاولة واحدة
+     بدون كاش. verdict: ok | no | unknown | aborted — وكل محاولة بتتسجل في tried بسببها. */
+  async function fbPickPlayable(entry, seedHref, token) {
+    const tried = [];
+    const cands = F.fbHrefVariants(entry && entry.url).slice();
+    if (seedHref && cands.every((c) => c.href !== seedHref)) cands.unshift({ href: seedHref, why: 'resolved' });
+    for (const c of cands) {
+      const v = await fbProbeEmbeddable(c.href);
+      if (token !== fbPlayToken) return { verdict: 'aborted', href: seedHref, tried: tried };
+      tried.push({ href: c.href, why: c.why, verdict: v });
+      if (v === 'ok') return { verdict: 'ok', href: c.href, tried: tried };
+    }
+    const first = cands[0];
+    if (!first) return { verdict: 'unknown', href: seedHref, tried: tried };
+    const again = await fbProbeEmbeddable(first.href, { fresh: true });
+    if (token !== fbPlayToken) return { verdict: 'aborted', href: seedHref, tried: tried };
+    tried.push({ href: first.href, why: first.why + '+fresh', verdict: again });
+    if (again === 'ok') return { verdict: 'ok', href: first.href, tried: tried };
+    if (again === 'unknown') return { verdict: 'unknown', href: seedHref, tried: tried };
+    return { verdict: 'no', href: seedHref, tried: tried };
+  }
+
   async function playFbEmbed(entry, width, height) {
     if (!entry || !els.watchFrame) return;
     const token = ++fbPlayToken;
+    if (!entry.url || !String(entry.url).trim()) { fbPanel('nolink', entry); return; }
     const target = F.fbEmbedTarget(entry.url);
     if (!target.ok) {
       toast(L('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على فيسبوك.', 'This link cannot play in the page — open it on Facebook.'), 'warn', 6000);
@@ -3472,9 +3519,14 @@
     }
     if (token !== fbPlayToken) return;
     fbMount(entry, href, width, height);
-    const verdict = await fbProbeEmbeddable(href);
-    if (token !== fbPlayToken) return;
-    if (verdict === 'no') fbPanel('unavailable', entry);
+    const pick = await fbPickPlayable(entry, href, token);
+    if (token !== fbPlayToken || pick.verdict === 'aborted') return;
+    if (pick.verdict === 'ok') {
+      if (pick.href !== href) fbMount(entry, pick.href, width, height);
+      return;
+    }
+    // unknown = مقدرناش نتأكد — نسيب المشغل ظاهر ومش بنقول «مش متاح» بالغلط
+    if (pick.verdict === 'no') fbPanel('unavailable', entry, pick);
   }
 
   /* ============================================================
@@ -3819,6 +3871,8 @@
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
     const caps = mediaCaps(entry);
+    // v158: مفيش رابط محفوظ أصلاً — نقولها صريحة بدل الرسالة العامة
+    if (!entry.url || !String(entry.url).trim()) { fbPanel('nolink', entry); return; }
     // الضغطة دي تفعيل مستخدم، فبنفتح فيسبوك بـautoplay=true — أقرب طريقة للصوت من غير ما يفتح مكتوم
     const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
     if (!src && caps.kind !== 'facebook') { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }

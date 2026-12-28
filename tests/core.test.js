@@ -1141,3 +1141,20 @@ test('اللقطات: مفاتيح وربط بالريل وترتيب وبحث �
   assert.equal(nb2.prev.id, 's2');
   assert.equal(F.shotNeighbors(e1, 'nope').index, -1);
 });
+
+test('v158: صيغ الرابط اللي بنجرّبها قبل «مش متاح»', () => {
+  const F = require('../core.js');
+  const reel = F.fbHrefVariants('https://www.facebook.com/reel/1234567890?fbclid=abc&mibextid=xyz');
+  assert.equal(reel[0].href, 'https://www.facebook.com/reel/1234567890');
+  assert.equal(reel[0].why, 'reel');
+  assert.equal(reel[1].href, 'https://www.facebook.com/watch/?v=1234567890');
+  assert.equal(reel[1].why, 'watch');
+  // كل الصيغ نضيفة من باراميترات التتبع (المكرر بيتشال تلقائيًا)
+  reel.forEach((c) => assert.ok(!/fbclid|mibextid/.test(c.href), 'باراميترات التتبع اتشالت: ' + c.href));
+  assert.ok(reel.every((c) => c.why), 'كل صيغة معاها سبب');
+  // رابط مشاركة مختصر: مفيش معرّف، فبنرجّع الصيغة المنقّاة بس
+  const share = F.fbHrefVariants('https://www.facebook.com/share/r/AbCdEf123/?mibextid=xyz');
+  assert.ok(share.length >= 1);
+  assert.equal(share[0].why, 'stripped');
+  assert.equal(F.fbHrefVariants('https://example.com/x').length, 0);
+});

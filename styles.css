@@ -317,6 +317,7 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .fb-panel-t { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.5; }
 .fb-panel-d { margin: 0; font-size: 12.5px; line-height: 1.75; color: #9aa8c4; max-width: 36ch; }
 .fb-panel-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+.fb-panel-tries { font-size: 11.5px; opacity: .75; }
 .fb-panel.is-resolving .fb-panel-art { animation: fb-pulse 1.2s ease-in-out infinite; }
 @keyframes fb-pulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .fb-panel.is-resolving .fb-panel-art { animation: none; opacity: .8; } }

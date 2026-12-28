@@ -1398,3 +1398,67 @@ test('التنقّل: نتايج البحث هي القائمة اللي بيت�
   await new Promise((r) => setTimeout(r, 80));
   assert.match(doc.getElementById('watchPos').textContent, /من 2/);
 });
+
+/* v158: لوحة «مش متاح» — استرجاع تلقائي + زرار نسخ الرابط + حالات واضحة */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const HTML_WITH_VIDEO = '<html><body>' + 'x'.repeat(2500) + 'VideoDashPrefetchCache "video_id": 123</body></html>';
+const HTML_EMPTY = '<html><body>' + 'y'.repeat(2500) + '</body></html>';
+
+test('v158: كل صيغ الرابط رجّعت فاضي → «مش متاح» + «انسخ الرابط» بينسخ المحفوظ زي ما هو', async () => {
+  const saved = 'https://www.facebook.com/reel/1891917628490989?fbclid=zzz';
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u1', url: saved })], prefs: {} } });
+  const asked = [];
+  window.fetch = async (u) => { asked.push(String(u)); return { ok: true, text: async () => HTML_EMPTY }; };
+  let copied = '';
+  Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+  app.navigateTo('#/watch/u1');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(600);
+  const panel = doc.querySelector('#watchFrame .fb-panel');
+  assert.ok(panel, 'لوحة الفشل ظهرت');
+  assert.match(panel.textContent, /مش متاح للعرض/);
+  assert.match(panel.textContent, /جرّبت/);
+  assert.ok(asked.length >= 3, 'جرّب أكتر من صيغة للرابط: ' + asked.length);
+  const copyBtn = doc.getElementById('fbPanelCopy');
+  assert.ok(copyBtn, 'زرار نسخ الرابط موجود');
+  copyBtn.click();
+  await wait(60);
+  assert.equal(copied, saved, 'بينسخ الرابط المحفوظ زي ما هو');
+});
+
+test('v158: لو الصيغة التانية فيها فيديو، المشغل بيفتح عليها بدل ما يقول مش متاح', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u2', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  window.fetch = async (u) => ({ ok: true, text: async () => (String(u).includes('watch%2F%3Fv') || String(u).includes('watch/?v') ? HTML_WITH_VIDEO : HTML_EMPTY) });
+  app.navigateTo('#/watch/u2');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(700);
+  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش لوحة فشل');
+  const iframe = doc.querySelector('#watchFrame iframe');
+  assert.ok(iframe, 'المشغل موجود');
+  assert.match(decodeURIComponent(iframe.getAttribute('src')), /watch\/\?v=1891917628490989/, 'اتحوّل لصيغة watch اللي فيها فيديو');
+});
+
+test('v158: لو مقدرناش نتأكد (الشبكة فشلت) منقولش «مش متاح»', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u3', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
+  window.fetch = async () => { throw new Error('offline'); };
+  app.navigateTo('#/watch/u3');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(500);
+  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش ادعاء كاذب بالفشل');
+  assert.ok(doc.querySelector('#watchFrame iframe'), 'المشغل سايب زي ما هو');
+});
+
+test('v158: ريل من غير رابط — رسالة صريحة بدل الرسالة العامة', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'u4', url: 'https://www.facebook.com/reel/111222333' })], prefs: {} } });
+  app.state().entries[0].url = '';
+  app.navigateTo('#/watch/u4');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(60);
+  const panel = doc.querySelector('#watchFrame .fb-panel');
+  assert.ok(panel, 'لوحة «مفيش رابط» ظهرت');
+  assert.match(panel.textContent, /مش متسجّل عليه رابط|مفيش لينك محفوظ/);
+});
