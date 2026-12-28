@@ -2777,3 +2777,99 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .media-foot .btn { background:rgba(5,7,12,.8); border:1px solid rgba(255,255,255,.18); color:#eef2f9; backdrop-filter:blur(10px); box-shadow:0 6px 18px rgba(0,0,0,.4); }
 .media-warn { position:absolute; top:calc(100% + 6px); inset-inline-end:0; width:max-content; max-width:min(320px, 88vw); }
 .media-warn { margin:0; font-size:11.5px; color:#d08a2a; }
+
+/* ============================================================
+   v150 — المشغل بقى هو الصفحة: مسرح كبير + أدوات نضيفة
+   ============================================================ */
+.watch { padding: 18px; gap: 14px; }
+
+@media (min-width: 1081px) {
+  .watch-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); gap: 20px; }
+  .watch-stage {
+    width: 100%; height: clamp(460px, calc(100dvh - 150px), 1000px);
+    aspect-ratio: auto; max-height: none; justify-self: stretch;
+  }
+  .watch-stage[data-shape="landscape"] { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: calc(100dvh - 150px); }
+  .watch-stage .stage-poster,
+  .watch-stage .stage-ph,
+  .watch-stage .stage-frame {
+    inset: 0; transform: none; width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto;
+  }
+  .watch-stage .stage-poster { object-fit: contain; }
+  .watch-stage[data-shape="landscape"] .stage-poster,
+  .watch-stage[data-shape="landscape"] .stage-ph,
+  .watch-stage[data-shape="landscape"] .stage-frame { width: 100%; height: 100%; aspect-ratio: auto; }
+  .watch-side { align-self: stretch; }
+}
+
+@media (max-width: 1080px) {
+  .watch-stage, .watch-stage[data-shape="portrait"] {
+    width: 100%; height: clamp(420px, calc(100dvh - 200px), 820px);
+    aspect-ratio: auto; max-height: none; justify-self: stretch;
+  }
+  .watch-stage[data-shape="landscape"] { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: none; }
+  .watch-stage .stage-poster,
+  .watch-stage .stage-ph,
+  .watch-stage .stage-frame { inset: 0; transform: none; width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; }
+  .watch-stage .stage-poster { object-fit: contain; }
+}
+
+/* أدوات المشغل: جوه iframe فيسبوك مفيش سرعة ولا تقديم — زر واحد وجملة واحدة */
+.stage-tools.is-fb { gap: 6px 10px; padding: 7px 10px; border-radius: 12px; }
+.stage-tools.is-fb .st-hint {
+  flex: 1 1 auto; order: -1; font-size: 10.8px; color: rgba(232, 236, 244, .78); margin: 0; line-height: 1.5;
+}
+.stage-tools.is-fb .st-actions { margin-inline-start: 0; }
+.stage-tools.is-fb .st-open {
+  background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
+}
+.stage-tools.is-fb .st-open:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
+.watch-side h2 { font-size: 20px; line-height: 1.55; }
+.watch-side { gap: 14px; }
+
+/* ============================================================
+   v151 — لقطات الشاشة: جاليري لكل ريل + جاليري عام + مستعرض
+   ============================================================ */
+.shots-block { margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.shots-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.shots-head h3 { margin: 0; font-size: 15px; }
+.shots-count { font-size: 12px; color: var(--muted); }
+.shots-actions { margin-inline-start: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.shots-note { margin: 8px 0 10px; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+.shots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.shots-grid.wide { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.shots-empty { margin: 4px 0; font-size: 12px; color: var(--muted); }
+.shot-tile {
+  position: relative; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  background: #05070c; cursor: pointer; aspect-ratio: 16 / 10; display: block;
+}
+.shot-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-tile:hover { border-color: var(--accent); }
+.shot-meta {
+  position: absolute; inset-inline-end: 4px; bottom: 4px; font-size: 9.5px; padding: 1px 5px;
+  border-radius: 999px; background: rgba(5, 7, 12, .72); color: #e8ecf4;
+}
+.watch-stage.is-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+
+.shots-page { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.shots-page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.shots-page-head h2 { margin: 0; font-size: 20px; }
+.shots-tools { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.shots-search {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card);
+}
+.shots-search input { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; width: min(260px, 45vw); outline: none; }
+#shotsFilter { padding: 7px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; }
+
+.shot-viewer {
+  position: fixed; inset: 0; z-index: 120; background: rgba(3, 5, 9, .94);
+  display: flex; flex-direction: column; gap: 10px; padding: 12px;
+}
+.shot-viewer[hidden] { display: none; }
+.shot-viewer-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: #eef2f9; }
+.shot-viewer-bar strong { font-size: 14px; }
+.shot-viewer-meta { font-size: 11.5px; color: #9aa8c4; }
+.shot-viewer-acts { margin-inline-start: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.shot-viewer-acts .btn { background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); color: #eef2f9; }
+.shot-viewer img { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 10px; background: #000; }

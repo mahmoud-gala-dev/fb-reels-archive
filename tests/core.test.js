@@ -1110,3 +1110,34 @@ test('mergeById: نفس الـid في الاتنين — الأحدث بيفوز
   assert.equal(r2.entries.length, 1);
   assert.equal(r2.entries[0].title, 'معدّل على جهاز تاني');
 });
+
+test('parseRoute: صفحة كل اللقطات', () => {
+  assert.equal(F.parseRoute('#/shots').view, 'shots');
+  assert.equal(F.parseRoute('#/watch/x1').view, 'watch');
+});
+
+test('اللقطات: مفاتيح وربط بالريل وترتيب وبحث وتنقّل', () => {
+  assert.equal(F.shotKey('e1', 's9'), 'e1:s9');
+  const rows = [
+    { id: 's1', entryId: 'e1', name: 'لقطة الفجر', entryTitle: 'ريل الفضاء', at: 100 },
+    { id: 's2', entryId: 'e1', name: 'صورة تانية', entryTitle: 'ريل الفضاء', at: 300 },
+    { id: 's3', entryId: 'e2', name: 'حاجة تانية', entryTitle: 'ريل كيكة', at: 200 }
+  ];
+  const e1 = F.shotsFor(rows, 'e1');
+  assert.deepEqual(e1.map((r) => r.id), ['s2', 's1'], 'الأحدث الأول وبس ريل e1');
+  assert.equal(F.shotsFor(rows, 'e2').length, 1);
+
+  // بحث عربي متسامح مع الهمزات/التاء المربوطة
+  assert.equal(F.searchShots(rows, 'الفضاء').length, 2);
+  assert.equal(F.searchShots(rows, 'كيكه')[0].id, 's3');
+  assert.equal(F.searchShots(rows, '').length, 3);
+
+  const nb = F.shotNeighbors(e1, 's2');
+  assert.equal(nb.index, 0);
+  assert.equal(nb.prev, null);
+  assert.equal(nb.next.id, 's1');
+  const nb2 = F.shotNeighbors(e1, 's1');
+  assert.equal(nb2.next, null);
+  assert.equal(nb2.prev.id, 's2');
+  assert.equal(F.shotNeighbors(e1, 'nope').index, -1);
+});

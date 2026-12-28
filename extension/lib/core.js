@@ -304,6 +304,29 @@
     return 'https://www.facebook.com/plugins/video.php?' + params.toString();
   }
 
+  /* ===== v151: لقطات الشاشة — منطق نقي (مفاتيح، فلترة، تنقّل) ===== */
+  function shotKey(entryId, id) { return String(entryId || '') + ':' + String(id || ''); }
+
+  /** لقطات ريل واحد، الأحدث الأول */
+  function shotsFor(rows, entryId) {
+    return (rows || []).filter((r) => r && r.entryId === entryId).sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  /** بحث في اللقطات بالاسم أو عنوان الريل */
+  function searchShots(rows, q) {
+    const list = (rows || []).slice().sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+    const needle = normArabic(q);
+    if (!needle) return list;
+    return list.filter((r) => normArabic(r.name || '').includes(needle) || normArabic(r.entryTitle || '').includes(needle));
+  }
+
+  /** اللقطة اللي قبل واللي بعد — للتنقّل بالسهم جوه المستعرض */
+  function shotNeighbors(rows, id) {
+    const list = rows || [];
+    const i = list.findIndex((r) => r && r.id === id);
+    return { index: i, prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null };
+  }
+
   function isPortrait(entry) {
     const info = normalizeUrl(entry && entry.url);
     return info.kind === 'reel' || info.kind === 'share' || info.kind === 'story' || info.kind === 'shorts' || info.kind === 'igreel' || info.kind === 'ttvideo';
@@ -546,6 +569,7 @@
     if (/^\/review(\?|$)/.test(raw)) return { view: 'review', id: '' };
     if (/^\/articles(\?|$)/.test(raw)) return { view: 'articles', id: '' };
     if (/^\/topics(\?|$)/.test(raw)) return { view: 'topics', id: '' };
+    if (/^\/shots(\?|$)/.test(raw)) return { view: 'shots', id: '' };
     if (/^\/signin(\?|$)/.test(raw)) return { view: 'signin', id: '' };
     return { view: 'grid', id: '' };
   }
@@ -2411,6 +2435,10 @@
     deriveTitle,
     embedUrl,
     fbEmbedTarget,
+    shotKey,
+    shotsFor,
+    searchShots,
+    shotNeighbors,
     ytThumb,
     sourceOf,
     isPortrait,

@@ -36,7 +36,7 @@ async function bootApp(opts) {
   const w = dom.window;
 
   // كل اختبار بيبدأ بمخازن نضيفة (fake-indexeddb مشترك على مستوى العملية)
-  await clearStores();
+  if (!o.noClear) await clearStores();
   w.indexedDB = indexedDB;
   w.IDBKeyRange = IDBKeyRange;
   // WebCrypto حقيقي في الاختبارات (jsdom مفيهوش subtle) — عشان مسارات التشفير تتختبر فعلاً

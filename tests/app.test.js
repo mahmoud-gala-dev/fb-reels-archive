@@ -1171,9 +1171,15 @@ test('مشغل فيسبوك من غير الإضافة: إطار عادي + رس
   const iframe = doc.querySelector('#watchFrame iframe');
   assert.ok(iframe, 'المشغل العادي اتفتح');
   assert.match(iframe.getAttribute('src'), /autoplay=false/);
-  const note = doc.getElementById('stLockNote');
-  assert.equal(note.hidden, false);
-  assert.match(note.textContent, /إضافة كروم/);
+  // v150: جوه iframe فيسبوك مفيش سرعة/تقديم — مفيش أزرار ميتة، وفيه جملة واحدة + «افتح على فيسبوك»
+  assert.equal(doc.getElementById('stLockNote').hidden, true, 'مفيش ملاحظة سرعة مكررة');
+  const hint = doc.getElementById('stHint');
+  assert.equal(hint.hidden, false);
+  assert.match(hint.textContent, /السرعة والتقديم/);
+  assert.equal(doc.querySelectorAll('#stageTools .st-chip:not([hidden])').length, 0, 'أزرار السرعة متشالة');
+  const open = doc.getElementById('stOpen');
+  assert.equal(open.hidden, false);
+  assert.match(open.textContent, /افتح على فيسبوك/);
   assert.equal(doc.getElementById('stSoundRetry').hidden, false, 'مع الإضافة الغايبة زر «شغّل الصوت تاني» هو طريق الصوت الوحيد، فلازم يبان');
 });
 
@@ -1271,4 +1277,87 @@ test('صفحة البحث: الكتابة في الخانة بترشّح الن�
   const count = doc.getElementById('sqCount').textContent;
   assert.match(count, /^1 نتيجة/);
   assert.match(count, /فضاء/);
+});
+
+/* ===== v151: لقطات الشاشة ===== */
+const { Blob: NodeBlob } = require('node:buffer');
+const pngBlob = (tag) => new NodeBlob([Buffer.from('fake-png-' + tag)], { type: 'image/png' });
+
+test('اللقطات: إضافة صورة بتربط بالريل وتظهر في جاليري صفحته', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1', title: 'ريل فضاء' })], prefs: {} } });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const rec = await app.addShot('a1', pngBlob('one'), 'لقطة أولى');
+  assert.ok(rec && rec.id);
+  assert.equal(rec.entryId, 'a1');
+  assert.equal(app.shotsList('a1').length, 1);
+  assert.equal(app.shotsList('other').length, 0);
+  app.renderShots();
+  const tiles = doc.querySelectorAll('#shotsGrid .shot-tile');
+  assert.equal(tiles.length, 1);
+  assert.match(doc.getElementById('shotsCount').textContent, /لقطة واحدة/);
+});
+
+test('اللقطات: اللصق بيضيف صورة للريل المفتوح', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const file = new window.File([Buffer.from('pasted')], 'shot.png', { type: 'image/png' });
+  const ev = new window.Event('paste', { bubbles: true, cancelable: true });
+  ev.clipboardData = { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] };
+  doc.dispatchEvent(ev);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.shotsList('a1').length, 1);
+  app.renderShots();
+  assert.equal(doc.querySelectorAll('#shotsGrid .shot-tile').length, 1);
+});
+
+test('اللقطات: الحذف بيشيلها من الجاليري', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const rec = await app.addShot('a1', pngBlob('del'), 'هتتحذف');
+  app.renderShots();
+  assert.equal(doc.querySelectorAll('#shotsGrid .shot-tile').length, 1);
+  await app.deleteShot(rec.id);
+  app.renderShots();
+  assert.equal(app.shotsList('a1').length, 0);
+  assert.equal(doc.querySelectorAll('#shotsGrid .shot-tile').length, 0);
+});
+
+test('اللقطات: المستعرض بيتنقّل بين الصور', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  await app.addShot('a1', pngBlob('1'), 'أولى');
+  await new Promise((r) => setTimeout(r, 5));
+  await app.addShot('a1', pngBlob('2'), 'تانية');
+  await new Promise((r) => setTimeout(r, 5));
+  await app.addShot('a1', pngBlob('3'), 'تالتة');
+  const list = app.shotsList('a1');
+  assert.equal(list.length, 3);
+  app.openShotViewer(list[0].id, list);
+  assert.equal(doc.getElementById('shotViewer').hidden, false);
+  assert.equal(doc.getElementById('shotViewerName').textContent, list[0].name);
+  app.shotStep(1);
+  assert.equal(app.shotView().id, list[1].id);
+  assert.equal(doc.getElementById('shotViewerName').textContent, list[1].name);
+  app.shotStep(-1);
+  assert.equal(app.shotView().id, list[0].id);
+  // أول صورة: مفيش «السابق»
+  assert.equal(doc.getElementById('shotViewerPrev').disabled, true);
+});
+
+test('اللقطات: بتفضل محفوظة بعد إعادة التحميل (IndexedDB)', async () => {
+  const first = await bootApp({ storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  first.app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const rec = await first.app.addShot('a1', pngBlob('keep'), 'لقطة تفضل');
+  assert.ok(rec);
+  await new Promise((r) => setTimeout(r, 60));
+  // إقلاع جديد من غير تفريغ المخازن — زي ما المستخدم بيعمل ريفريش
+  const second = await bootApp({ noClear: true, storage: { entries: [entry({ id: 'a1' })], prefs: {} } });
+  const rows = second.app.shotsList('a1');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, 'لقطة تفضل');
 });

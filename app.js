@@ -6,7 +6,7 @@
   const LS_KEY = 'fra.v3';
   const LS_KEY_OLD = 'fra.v2';
   const IDB_NAME = 'fra-posters';
-  const IDB_VERSION = 6;
+  const IDB_VERSION = 7;
   const IDB_STORE = 'thumbs';
   const IDB_LEGACY = 'posters';
   const ART_STORE = 'articles';
@@ -14,6 +14,7 @@
   const BAK_STORE = 'autobak';
   const VER_STORE = 'artvers';
   const TR_STORE = 'transcripts';
+  const SHOT_STORE = 'shots';
   const IDX_STORE = 'idx';
   const MAX_THUMBS = 300;
   const MAX_BYTES = 50 * 1024 * 1024;
@@ -133,6 +134,7 @@
   /* ===== تخزين المصغرات ===== */
   // ===== تخزين المصغرات كـ Blob في IndexedDB (نسخة 2) =====
   const thumbBlobs = new Map(); // id -> {blob, at, size}
+  const shotRows = new Map(); // 'entryId:shotId' -> {id, entryId, name, at, size, w, h, blob}
 
   const idb = (function () {
     let dbp = null;
@@ -151,6 +153,7 @@
             if (!db.objectStoreNames.contains(VER_STORE)) db.createObjectStore(VER_STORE);
             if (!db.objectStoreNames.contains(TR_STORE)) db.createObjectStore(TR_STORE);
             if (!db.objectStoreNames.contains(IDX_STORE)) db.createObjectStore(IDX_STORE);
+            if (!db.objectStoreNames.contains(SHOT_STORE)) db.createObjectStore(SHOT_STORE);
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -831,6 +834,8 @@
     if (els.viewAdd) els.viewAdd.hidden = route.view !== 'add';
     if (els.viewSearch) els.viewSearch.hidden = route.view !== 'search';
     if (els.viewSignin) els.viewSignin.hidden = route.view !== 'signin';
+    const vShots = document.getElementById('view-shots');
+    if (vShots) vShots.hidden = route.view !== 'shots';
     if (route.view === 'watch') renderWatch(entry);
     else if (route.view === 'article') {
       const ae = findEntry(route.id);
@@ -842,6 +847,7 @@
     else if (route.view === 'review') renderReview();
     else if (route.view === 'articles') renderArticles();
     else if (route.view === 'topics') renderTopics();
+    else if (route.view === 'shots') renderShotsPage();
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -870,6 +876,7 @@
 
   function refreshCurrentView() {
     if (route.view === 'watch') renderWatch(findEntry(route.id));
+    else if (route.view === 'shots') renderShotsPage();
     else if (route.view === 'add') renderAddPage();
     else if (route.view === 'search') {
       if (route.q) {
@@ -2109,7 +2116,7 @@
         : capsNow.kind === 'file'
           ? L('الملف ده بيتشغل بأدوات المتصفح — السرعة والتكرار شغالين.', 'This file plays natively — speed and loop work.')
           : capsNow.kind === 'facebook'
-            ? L('مشغل فيسبوك مش بيسمح بتغيير السرعة من برّه — افتح على فيسبوك لو محتاج.', 'Facebook\'s player does not take speed changes from outside — open it on Facebook if you need that.')
+            ? L('السرعة والتقديم جوه مشغل فيسبوك مش متاحين من برّه — افتحه على فيسبوك لو محتاج.', 'Speed and seeking are not available outside Facebook\u2019s own player — open it on Facebook if you need them.')
             : L('الرابط ده مش متاح جوه المشغل — استخدم «افتح على المصدر».', 'This link cannot play in the page — use "Open on the source".');
       els.stHint.textContent = hint;
       els.stHint.hidden = false;
@@ -2173,6 +2180,7 @@
         });
       });
     }
+    renderShots();
     renderRelated(entry);
     renderResources(entry);
     renderTranscript(entry);
@@ -2332,21 +2340,26 @@
   function applyTools(caps) {
     if (!els.stageTools) return;
     const rateOk = !!(caps && caps.rate);
+    const isFb = caps && caps.kind === 'facebook';
+    // v150: جوه iframe فيسبوك مفيش سرعة ولا تقديم من الصفحة الأم (cross-origin)،
+    // فمبنعرضش أزرار ميتة — بنعرض «افتح على فيسبوك» وجملة واحدة بتشرح ليه.
+    const fbIframe = !!isFb && !fraExtPresent();
     const lockNote = document.getElementById('stLockNote');
     const openLink = document.getElementById('stOpen');
+    const rateBox = els.stageTools.querySelector('.st-rate');
+    const rateLabel = els.stageTools.querySelector('.st-label');
+    if (els.stageTools) els.stageTools.classList.toggle('is-fb', fbIframe);
+    if (rateLabel) rateLabel.hidden = fbIframe;
     $$('.st-chip').forEach((c) => {
+      c.hidden = fbIframe;
       c.disabled = !rateOk;
       c.setAttribute('aria-disabled', rateOk ? 'false' : 'true');
     });
-    const rateBox = els.stageTools.querySelector('.st-rate');
-    if (rateBox) rateBox.classList.toggle('is-locked', !rateOk);
-    const isFb = caps && caps.kind === 'facebook';
+    if (rateBox) rateBox.classList.toggle('is-locked', !rateOk || fbIframe);
     if (lockNote) {
-      lockNote.hidden = rateOk && !isFb;
+      lockNote.hidden = fbIframe ? true : !isFb && rateOk;
       lockNote.textContent = isFb
-        ? (fraExtPresent()
-          ? L('المشغل الكامل شغال — شريط تقديم وصوت ونزّل الفيديو.', 'Full player active — seek bar, sound and video download.')
-          : L('المشغل الكامل (شريط تقديم + نزّل الفيديو) محتاج إضافة كروم — نزّلها من فوتر الأرشيف.', 'The full player (seek bar + download) needs the Chrome extension — get it from the archive footer.'))
+        ? L('المشغل الكامل شغال — التقديم والسرعة من شريط الفيديو.', 'Full player active — seek and speed come from the video bar.')
         : (rateOk ? '' : 'السرعة من داخل المشغل');
     }
     const snd = document.getElementById('stSoundRetry');
@@ -2354,15 +2367,21 @@
     ['stLoop', 'stMute'].forEach((id) => {
       const b = document.getElementById(id);
       if (!b) return;
+      b.hidden = fbIframe;
       const ok = id === 'stLoop' ? !!(caps && caps.loop) : !!(caps && caps.mute);
       b.disabled = !ok;
       b.setAttribute('aria-disabled', ok ? 'false' : 'true');
       if (!ok) b.setAttribute('aria-pressed', 'false');
     });
     if (openLink) {
-      const need = !rateOk && caps && caps.raw;
+      const need = fbIframe || (!rateOk && caps && caps.raw);
       openLink.hidden = !need;
-      if (need) openLink.href = caps.raw;
+      if (need) {
+        openLink.href = (caps && caps.raw) || '#';
+        openLink.textContent = isFb
+          ? L('افتح على فيسبوك ↗', 'Open on Facebook ↗')
+          : L('افتح في تاب جديد ↗', 'Open in a new tab ↗');
+      }
     }
   }
 
@@ -3403,6 +3422,341 @@
     const verdict = await fbProbeEmbeddable(href);
     if (token !== fbPlayToken) return;
     if (verdict === 'no') fbPanel('unavailable', entry);
+  }
+
+  /* ============================================================
+     v151: لقطات الشاشة — كلها محلية (IndexedDB)، مفيش أي رفع لأي سيرفر
+     ============================================================ */
+  let shotView = { list: [], id: '' };
+
+  function shotObjectUrl(rec) {
+    if (!rec) return '';
+    if (!rec.__url && rec.blob) rec.__url = URL.createObjectURL(rec.blob);
+    return rec.__url || '';
+  }
+
+  function shotsList(entryId) {
+    const rows = Array.from(shotRows.values()).filter((r) => r && r.blob && (!entryId || r.entryId === entryId));
+    return rows.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  function shotFilesFromData(dt) {
+    const out = [];
+    if (!dt) return out;
+    Array.from(dt.items || []).forEach((it) => {
+      if (it && it.kind === 'file' && /^image\//.test(it.type || '')) {
+        const f = it.getAsFile();
+        if (f) out.push(f);
+      }
+    });
+    if (!out.length && dt.files) {
+      Array.from(dt.files).forEach((f) => { if (/^image\//.test(f.type || '')) out.push(f); });
+    }
+    return out;
+  }
+
+  async function addShot(entryId, blob, name) {
+    if (!entryId || !blob || !/^image\//.test(blob.type || '')) return null;
+    const entry = findEntry(entryId);
+    let w = 0;
+    let h = 0;
+    try {
+      if (window.createImageBitmap) {
+        const bm = await window.createImageBitmap(blob);
+        w = bm.width || 0;
+        h = bm.height || 0;
+        if (bm.close) bm.close();
+      }
+    } catch (e) { /* الأبعاد اختيارية */ }
+    const id = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const rec = {
+      id: id,
+      entryId: entryId,
+      entryTitle: (entry && entry.title) || '',
+      name: String(name || 'لقطة').slice(0, 120),
+      at: Date.now(),
+      size: blob.size || 0,
+      w: w,
+      h: h,
+      blob: blob
+    };
+    shotRows.set(F.shotKey(entryId, id), rec);
+    await idb.set(SHOT_STORE, F.shotKey(entryId, id), rec);
+    return rec;
+  }
+
+  async function addShotFiles(entryId, files) {
+    if (!entryId || !files || !files.length) return 0;
+    let n = 0;
+    for (const f of files) {
+      const nm = f && f.name && !/^image\.(png|jpe?g)$/i.test(f.name) ? f.name : 'صورة ملصوقة';
+      const rec = await addShot(entryId, f, nm);
+      if (rec) n += 1;
+    }
+    if (n) {
+      renderShots();
+      renderShotsPage();
+      toast(n === 1 ? L('اتضافت صورة للريل.', 'Image added to the reel.') : L('اتضافت ' + n + ' صور.', n + ' images added.'), 'ok');
+    } else {
+      toast(L('الملف ده مش صورة.', 'That file is not an image.'), 'warn', 5000);
+    }
+    return n;
+  }
+
+  /* التقاط تاب: الطريقة الوحيدة اللي بتشتغل مع iframe فيسبوك (cross-origin) */
+  async function captureShot(entryId) {
+    const id = entryId || (route && route.id) || '';
+    if (!id) return null;
+    const md = navigator.mediaDevices;
+    if (!md || typeof md.getDisplayMedia !== 'function') {
+      toast(L('المتصفح ده مش بيدعم التقاط تاب — الصق صورة أو ارفعها بدل كده.', 'This browser cannot capture a tab — paste or upload an image instead.'), 'warn', 7000);
+      return null;
+    }
+    let stream = null;
+    try {
+      stream = await md.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      try { await video.play(); } catch (e) { /* بعض المتصفحات بتحتاج ضغطة */ }
+      await new Promise((r) => setTimeout(r, 600));
+      const w = video.videoWidth || 1280;
+      const h = video.videoHeight || 720;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+      const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+      if (!blob) throw new Error('no-blob');
+      const name = 'لقطة ' + new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      const rec = await addShot(id, blob, name);
+      if (rec) {
+        renderShots();
+        renderShotsPage();
+        toast(L('اتحفظت اللقطة على الجهاز.', 'Screenshot saved on this device.'), 'ok');
+      }
+      return rec;
+    } catch (e) {
+      const nm = (e && e.name) || '';
+      if (nm === 'NotAllowedError' || nm === 'AbortError') toast(L('اتلغى الالتقاط.', 'Capture cancelled.'), 'warn', 3000);
+      else toast(L('مقدرتش ألتقط — جرّب اللصق (Ctrl+V) أو ارفع صورة.', 'Could not capture — try pasting (Ctrl+V) or uploading an image.'), 'warn', 6000);
+      return null;
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    }
+  }
+
+  function shotTile(rec, list) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'shot-tile';
+    b.dataset.id = rec.id;
+    b.title = rec.name || 'لقطة';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = rec.name || 'لقطة';
+    img.src = shotObjectUrl(rec);
+    const meta = document.createElement('span');
+    meta.className = 'shot-meta';
+    meta.textContent = F.formatBytes(rec.size || 0);
+    b.appendChild(img);
+    b.appendChild(meta);
+    b.addEventListener('click', () => openShotViewer(rec.id, list));
+    return b;
+  }
+
+  function renderShots() {
+    const grid = document.getElementById('shotsGrid');
+    if (!grid) return;
+    const rows = route && route.id ? shotsList(route.id) : [];
+    const count = document.getElementById('shotsCount');
+    if (count) count.textContent = rows.length ? (rows.length === 1 ? 'لقطة واحدة' : rows.length + ' لقطات') : '';
+    grid.innerHTML = '';
+    if (!rows.length) {
+      const p = document.createElement('p');
+      p.className = 'shots-empty';
+      p.textContent = 'لسه مفيش لقطات للريل ده — «التقط لقطة»، أو الصق صورة (Ctrl+V)، أو اسحبها على المشغل.';
+      grid.appendChild(p);
+      return;
+    }
+    rows.forEach((rec) => grid.appendChild(shotTile(rec, rows)));
+  }
+
+  function renderShotsPage() {
+    const grid = document.getElementById('shotsAllGrid');
+    if (!grid) return;
+    const all = shotsList();
+    const railCount = document.getElementById('railShotsCount');
+    if (railCount) railCount.textContent = String(all.length);
+    const sel = document.getElementById('shotsFilter');
+    if (sel) {
+      const cur = sel.value;
+      const ids = [];
+      all.forEach((r) => { if (!ids.some((x) => x.entryId === r.entryId)) ids.push({ entryId: r.entryId, title: r.entryTitle || r.entryId }); });
+      sel.innerHTML = '<option value="">كل الريلز</option>' + ids.map((x) => '<option value="' + esc(x.entryId) + '">' + esc(x.title) + '</option>').join('');
+      sel.value = ids.some((x) => x.entryId === cur) ? cur : '';
+    }
+    const q = (document.getElementById('shotsSearch') || {}).value || '';
+    const entryId = sel ? sel.value : '';
+    const rows = F.searchShots(entryId ? all.filter((r) => r.entryId === entryId) : all, q);
+    grid.innerHTML = '';
+    rows.forEach((rec) => grid.appendChild(shotTile(rec, rows)));
+    const empty = document.getElementById('shotsAllEmpty');
+    if (empty) empty.hidden = rows.length > 0;
+  }
+
+  function openShotViewer(id, list) {
+    shotView = { list: list && list.length ? list : shotsList(route && route.id), id: id };
+    const box = document.getElementById('shotViewer');
+    if (!box) return;
+    box.hidden = false;
+    document.body.classList.add('is-modal');
+    paintShotViewer();
+    const close = document.getElementById('shotViewerClose');
+    if (close) close.focus();
+  }
+
+  function paintShotViewer() {
+    const box = document.getElementById('shotViewer');
+    const rec = shotView.list.find((r) => r && r.id === shotView.id);
+    if (!box || !rec) { closeShotViewer(); return; }
+    const img = document.getElementById('shotViewerImg');
+    if (img) { img.src = shotObjectUrl(rec); img.alt = rec.name || 'لقطة'; }
+    const nm = document.getElementById('shotViewerName');
+    if (nm) nm.textContent = rec.name || 'لقطة';
+    const nb = F.shotNeighbors(shotView.list, rec.id);
+    const meta = document.getElementById('shotViewerMeta');
+    if (meta) {
+      meta.textContent = [
+        F.formatDate(new Date(rec.at).toISOString()),
+        F.formatBytes(rec.size || 0),
+        rec.w && rec.h ? rec.w + '×' + rec.h : '',
+        nb.index >= 0 ? (nb.index + 1) + ' / ' + shotView.list.length : ''
+      ].filter(Boolean).join(' · ');
+    }
+    const prev = document.getElementById('shotViewerPrev');
+    const next = document.getElementById('shotViewerNext');
+    if (prev) prev.disabled = !nb.prev;
+    if (next) next.disabled = !nb.next;
+  }
+
+  function closeShotViewer() {
+    const box = document.getElementById('shotViewer');
+    if (box) box.hidden = true;
+    shotView = { list: [], id: '' };
+    if (!document.getElementById('settingsModal') || document.getElementById('settingsModal').hidden) document.body.classList.remove('is-modal');
+  }
+
+  function shotStep(dir) {
+    const nb = F.shotNeighbors(shotView.list, shotView.id);
+    const target = dir > 0 ? nb.next : nb.prev;
+    if (!target) return;
+    shotView.id = target.id;
+    paintShotViewer();
+  }
+
+  async function deleteShot(id) {
+    const rec = Array.from(shotRows.values()).find((r) => r && r.id === id);
+    if (!rec) return false;
+    shotRows.delete(F.shotKey(rec.entryId, rec.id));
+    if (rec.__url) URL.revokeObjectURL(rec.__url);
+    await idb.del(SHOT_STORE, F.shotKey(rec.entryId, rec.id));
+    renderShots();
+    renderShotsPage();
+    return true;
+  }
+
+  function downloadShot(rec) {
+    if (!rec || !rec.blob) return;
+    const url = shotObjectUrl(rec);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (rec.name || 'shot').replace(/[\\/:*?"<>|]+/g, '-') + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function wireShots() {
+    const cap = document.getElementById('shotCapture');
+    if (cap) cap.addEventListener('click', () => { void captureShot(route && route.id); });
+    const pick = document.getElementById('shotPick');
+    const file = document.getElementById('shotFile');
+    if (pick && file) {
+      pick.addEventListener('click', () => file.click());
+      file.addEventListener('change', async () => {
+        const files = Array.from(file.files || []);
+        file.value = '';
+        if (files.length && route && route.id) await addShotFiles(route.id, files);
+      });
+    }
+    const allBtn = document.getElementById('shotAll');
+    if (allBtn) allBtn.addEventListener('click', () => navigateTo('#/shots'));
+    const railShots = document.getElementById('railShots');
+    if (railShots) railShots.addEventListener('click', () => navigateTo('#/shots'));
+
+    const vBox = document.getElementById('shotViewer');
+    if (vBox) {
+      vBox.addEventListener('click', (ev) => { if (ev.target === vBox) closeShotViewer(); });
+      const close = document.getElementById('shotViewerClose');
+      if (close) close.addEventListener('click', () => closeShotViewer());
+      const prev = document.getElementById('shotViewerPrev');
+      if (prev) prev.addEventListener('click', () => shotStep(-1));
+      const next = document.getElementById('shotViewerNext');
+      if (next) next.addEventListener('click', () => shotStep(1));
+      const dl = document.getElementById('shotViewerDownload');
+      if (dl) dl.addEventListener('click', () => downloadShot(shotView.list.find((r) => r && r.id === shotView.id)));
+      const del = document.getElementById('shotViewerDelete');
+      if (del) del.addEventListener('click', async () => {
+        const rec = shotView.list.find((r) => r && r.id === shotView.id);
+        if (!rec) return;
+        const nb = F.shotNeighbors(shotView.list, rec.id);
+        const goTo = nb.next || nb.prev;
+        await deleteShot(rec.id);
+        if (goTo) { shotView = { list: shotView.list.filter((r) => r.id !== rec.id), id: goTo.id }; paintShotViewer(); }
+        else closeShotViewer();
+        toast(L('اتحذفت اللقطة.', 'Screenshot deleted.'), 'ok', 2500);
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (vBox.hidden) return;
+        if (ev.key === 'Escape') { ev.preventDefault(); closeShotViewer(); }
+        else if (ev.key === 'ArrowRight') { ev.preventDefault(); shotStep(-1); }
+        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); shotStep(1); }
+      });
+    }
+
+    // لصق أي صورة من الكليبورد على الريل المفتوح
+    document.addEventListener('paste', (ev) => {
+      if (!route || route.view !== 'watch' || !route.id) return;
+      const files = shotFilesFromData(ev.clipboardData);
+      if (!files.length) return;
+      ev.preventDefault();
+      void addShotFiles(route.id, files);
+    });
+
+    // سحب وإفلات صورة على المشغل
+    const stage = document.getElementById('watchStage');
+    if (stage) {
+      ['dragenter', 'dragover'].forEach((t) => stage.addEventListener(t, (ev) => {
+        if (!shotFilesFromData(ev.dataTransfer).length) return;
+        ev.preventDefault();
+        stage.classList.add('is-drop');
+      }));
+      ['dragleave', 'dragend'].forEach((t) => stage.addEventListener(t, () => stage.classList.remove('is-drop')));
+      stage.addEventListener('drop', (ev) => {
+        const files = shotFilesFromData(ev.dataTransfer);
+        stage.classList.remove('is-drop');
+        if (!files.length) return;
+        ev.preventDefault();
+        if (route && route.view === 'watch' && route.id) void addShotFiles(route.id, files);
+      });
+    }
+
+    const sSearch = document.getElementById('shotsSearch');
+    if (sSearch) sSearch.addEventListener('input', () => renderShotsPage());
+    const sFilter = document.getElementById('shotsFilter');
+    if (sFilter) sFilter.addEventListener('change', () => renderShotsPage());
   }
 
   function watchPlay() {
@@ -7805,6 +8159,13 @@
     void maybeAutoSnapshot();
     els.onlyFav.checked = !!state.prefs.onlyFav;
     els.sort.value = state.prefs.sort || 'new';
+    wireShots();
+    renderShotsPage();
+    // 0) لقطات الشاشة (v151) — Blob في IndexedDB، مربوطة بالريل
+    try {
+      const shots = await idb.all(SHOT_STORE);
+      shots.forEach((v, k) => { if (v && v.blob) shotRows.set(k, v); });
+    } catch (e) { /* تجاهل */ }
     // 1) المصغرات المحفوظة كـBlob
     const stored = await idb.all(IDB_STORE);
     stored.forEach((v, k) => {
@@ -8069,6 +8430,16 @@
     posterFor: posterFor,
     playFbEmbed: playFbEmbed,
     fbPanel: fbPanel,
+    shotsList: shotsList,
+    addShot: addShot,
+    addShotFiles: addShotFiles,
+    captureShot: captureShot,
+    deleteShot: deleteShot,
+    renderShots: renderShots,
+    renderShotsPage: renderShotsPage,
+    openShotViewer: openShotViewer,
+    shotStep: shotStep,
+    shotView: () => shotView,
     fbResolveShare: fbResolveShare,
     fbProbeEmbeddable: fbProbeEmbeddable,
     F: F

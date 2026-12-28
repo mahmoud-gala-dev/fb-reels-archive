@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="149">
+<meta name="app-version" content="150">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=149">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=149">
-<link rel="stylesheet" href="styles.css?v=149">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=150">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=150">
+<link rel="stylesheet" href="styles.css?v=150">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -170,7 +170,9 @@
           <button type="button" class="rail-sec-head rail-grp-head" data-sec-toggle="views" aria-expanded="true" aria-controls="railViews">
             <span class="rail-sec-label">الوجهات</span><svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
-          <div class="rail-sec-body"><div id="railViews"></div></div>
+          <div class="rail-sec-body"><div id="railViews"></div>
+            <button type="button" id="railShots" class="rail-item"><span class="rail-ico" aria-hidden="true">▣</span><span class="rail-item-label">كل اللقطات</span><span class="count" id="railShotsCount">0</span></button>
+          </div>
         </section>
         <section class="rail-sec" data-sec="sources" id="railSourcesTitle">
           <button type="button" class="rail-sec-head rail-grp-head" data-sec-toggle="sources" aria-expanded="true" aria-controls="railSources">
@@ -765,6 +767,21 @@
             </aside>
           </div>
 
+          <section class="shots-block" id="shotsBlock" aria-labelledby="shotsTitle">
+            <div class="shots-head">
+              <h3 id="shotsTitle">لقطات الريل</h3>
+              <span class="shots-count" id="shotsCount"></span>
+              <div class="shots-actions">
+                <button type="button" id="shotCapture" class="btn primary small">⛶ التقط لقطة</button>
+                <button type="button" id="shotPick" class="btn ghost small">ارفع صورة</button>
+                <button type="button" id="shotAll" class="btn ghost small">كل اللقطات</button>
+                <input type="file" id="shotFile" accept="image/*" multiple hidden>
+              </div>
+            </div>
+            <p class="shots-note">كل اللقطات محفوظة على الجهاز ده بس — مفيش أي حاجة بتتبعت لأي سيرفر. الصق صورة (Ctrl+V) أو اسحبها على المشغل.</p>
+            <div class="shots-grid" id="shotsGrid"></div>
+          </section>
+
           <section class="comments" aria-labelledby="commentsTitle">
             <header class="cmt-header">
               <h3 id="commentsTitle">التعليقات</h3>
@@ -857,6 +874,23 @@
             <h3 id="relatedTitle">فيديوهات لها علاقة</h3>
             <div class="related-grid" id="relatedList"></div>
           </section>
+        </div>
+      </section>
+      <section id="view-shots" class="view" hidden>
+        <div class="shots-page">
+          <header class="shots-page-head">
+            <h2>كل اللقطات</h2>
+            <div class="shots-tools">
+              <label class="shots-search">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+                <input id="shotsSearch" type="search" placeholder="ابحث باسم اللقطة أو عنوان الريل…" autocomplete="off" aria-label="بحث في اللقطات">
+              </label>
+              <select id="shotsFilter" aria-label="فلترة بالريل"></select>
+            </div>
+          </header>
+          <p class="shots-note">لقطاتك كلها على الجهاز ده بس — مفيش أي حاجة بتتبعت لأي سيرفر.</p>
+          <div class="shots-grid wide" id="shotsAllGrid"></div>
+          <p class="shots-empty" id="shotsAllEmpty" hidden>مفيش لقطات لسه — افتح أي ريل واضغط «التقط لقطة».</p>
         </div>
       </section>
       <section id="view-article" class="view" hidden>
@@ -960,6 +994,20 @@
           </div>
         </div>
       </section>
+      <div class="shot-viewer" id="shotViewer" hidden role="dialog" aria-modal="true" aria-label="عرض اللقطة">
+        <div class="shot-viewer-bar">
+          <strong id="shotViewerName">لقطة</strong>
+          <span id="shotViewerMeta" class="shot-viewer-meta"></span>
+          <div class="shot-viewer-acts">
+            <button type="button" id="shotViewerPrev" class="btn ghost small" aria-label="السابق">‹</button>
+            <button type="button" id="shotViewerNext" class="btn ghost small" aria-label="التالي">›</button>
+            <button type="button" id="shotViewerDownload" class="btn ghost small">⬇ تنزيل</button>
+            <button type="button" id="shotViewerDelete" class="btn ghost small danger">احذف</button>
+            <button type="button" id="shotViewerClose" class="btn ghost small" aria-label="اقفل">✕</button>
+          </div>
+        </div>
+        <img id="shotViewerImg" alt="">
+      </div>
     </main>
   </div>
 
@@ -1266,15 +1314,15 @@
   </div>
 </div>
 
-<script defer src="vendor/sweetalert2.all.min.js?v=149"></script>
-<script src="core.js?v=149"></script>
-<script src="supabase.config.js?v=149"></script>
-<script src="cloud-core.js?v=149"></script>
-<script src="cloud.js?v=149"></script>
-<script defer src="vendor/flatpickr.min.js?v=149"></script>
-<script defer src="vendor/flatpickr.ar.js?v=149"></script>
-<script defer src="vendor/tom-select.min.js?v=149"></script>
-<script src="i18n.js?v=149"></script>
-<script src="app.js?v=149"></script>
+<script defer src="vendor/sweetalert2.all.min.js?v=150"></script>
+<script src="core.js?v=150"></script>
+<script src="supabase.config.js?v=150"></script>
+<script src="cloud-core.js?v=150"></script>
+<script src="cloud.js?v=150"></script>
+<script defer src="vendor/flatpickr.min.js?v=150"></script>
+<script defer src="vendor/flatpickr.ar.js?v=150"></script>
+<script defer src="vendor/tom-select.min.js?v=150"></script>
+<script src="i18n.js?v=150"></script>
+<script src="app.js?v=150"></script>
 </body>
 </html>
