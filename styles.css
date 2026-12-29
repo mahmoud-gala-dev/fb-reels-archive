@@ -325,8 +325,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   position: absolute; top: 8px; inset-inline: 8px; z-index: 6; max-height: 72%; overflow: auto;
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
   border: 1px solid rgba(255, 179, 71, .35); border-radius: 12px;
-  background: rgba(12, 16, 24, .94); color: #e8eefc; text-align: start;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+  background: #0c1018; color: #e8eefc; text-align: start;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .6);
 }
 .fb-hint-t { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; }
 .fb-hint-d { margin: 0; font-size: 11.5px; line-height: 1.7; color: #9aa8c4; }
