@@ -2953,3 +2953,16 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 /* ===== v167: التشغيل المباشر — أزرار الاحتياطي فوق فيديو المشغل بتاعنا ===== */
 .direct-foot { top: 10px; inset-inline-end: 10px; }
 .direct-foot .btn { font-size: 11.5px; padding: 5px 9px; }
+
+/* v168: زرار تشغيل فوق الفيديو لو المتصفح منع التشغيل التلقائي بالصوت */
+.direct-play {
+  position: absolute; inset: 0; margin: auto; width: 116px; height: 116px;
+  display: grid; place-items: center; gap: 2px; z-index: 9;
+  border: 0; border-radius: 50%; cursor: pointer; color: #fff; font-family: inherit;
+  background: rgba(8, 12, 20, .74); backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+.direct-play[hidden] { display: none; }
+.direct-play-ico { font-size: 26px; line-height: 1; margin-inline-start: 4px; }
+.direct-play-t { font-size: 12.5px; font-weight: 700; }
+.direct-play:hover { background: rgba(8, 12, 20, .86); }

@@ -3675,6 +3675,10 @@
       '<video class="stage-video" controls playsinline autoplay preload="metadata"' +
       (poster ? ' poster="' + esc(poster) + '"' : '') +
       ' src="' + esc(src) + '"></video>' +
+      '<button type="button" class="direct-play" id="fbDirectPlay" hidden>' +
+      '<span class="direct-play-ico" aria-hidden="true">▶</span>' +
+      '<span class="direct-play-t">' + L('تشغيل', 'Play') + '</span>' +
+      '</button>' +
       '<div class="media-foot direct-foot">' +
       '<button type="button" class="btn ghost small" id="fbDirectEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' +
       (openUrl ? '<a class="btn ghost small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
@@ -3702,12 +3706,22 @@
     });
     vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
     vid.addEventListener('error', () => { if (o.onError) o.onError(); }, { once: true });
-    // الضغطة اللي فتحت المشغل = تفعيل مستخدم؛ لو المتصفح رفض التشغيل التلقائي
-    // بنسيب شريط الفيديو ظاهر (المستخدم يدوس تشغيل)، مش بنبلع الخطأ.
-    try {
-      const p = vid.play();
-      if (p && p.catch) p.catch(() => { /* محتاج ضغطة تشغيل — الشريط موجود */ });
-    } catch (e) { /* تجاهل */ }
+    // v168: لو المتصفح رفض التشغيل التلقائي (سياسة الصوت في كروم)، بنعرض زرار تشغيل
+    // كبير فوق الفيديو — ضغطة واحدة وبيشتغل بالصوت، بدل ما يفضل واقف على أول فريم.
+    const playBtn = document.getElementById('fbDirectPlay');
+    const hidePlayBtn = () => { if (playBtn) playBtn.hidden = true; };
+    const start = () => {
+      let p = null;
+      try { p = vid.play(); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(() => { if (playBtn) playBtn.hidden = false; });
+      if (!p) { if (playBtn) playBtn.hidden = false; }
+    };
+    if (playBtn) {
+      playBtn.addEventListener('click', () => { hidePlayBtn(); vid.muted = false; start(); });
+    }
+    vid.addEventListener('playing', hidePlayBtn);
+    vid.addEventListener('play', hidePlayBtn);
+    start();
   }
 
   async function playFbDirect(entry, width, height) {
