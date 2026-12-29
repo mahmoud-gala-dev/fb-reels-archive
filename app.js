@@ -3492,7 +3492,7 @@
     box.setAttribute('role', 'status');
     box.innerHTML =
       '<p class="fb-hint-t">' + L('فيسبوك مش بيرجّع فيديو للرابط ده', 'Facebook returns no video for this link') + '</p>' +
-      '<p class="fb-hint-d">' + L('ممكن يكون خاص، أو اتحذف، أو صاحبه قافل التضمين. لو الفيديو اللي تحت شغال، تجاهل الرسالة دي.', 'It may be private, deleted, or embedding-disabled by its owner. If the video below plays, ignore this message.') + '</p>' +
+      '<p class="fb-hint-d">' + L('ممكن يكون خاص، أو اتحذف، أو التضمين مقفول. لو الفيديو اللي تحت شغال، تجاهل الرسالة دي.', 'It may be private, deleted, or embedding-disabled. If the video below plays, ignore this message.') + '</p>' +
       '<div class="fb-hint-row">' +
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbHintCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
