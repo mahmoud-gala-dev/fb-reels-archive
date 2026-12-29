@@ -2917,9 +2917,17 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   background: color-mix(in srgb, var(--card) 72%, transparent);
   box-shadow: 0 1px 0 color-mix(in srgb, #fff 4%, transparent) inset;
 }
+/* v167: شرائح بعرض ثابت صغير — مش بتتمدّد على عرض الصندوق لما التاجات قليلة،
+   وبتلتف في صفوف مستوية، والاسم الطويل بيتقصّر بـ«…» بدل ما يكسر الصف. */
 .tagbar-row #tagBar {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-  gap: 6px; width: 100%; flex: none; align-items: stretch;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  width: 100%; flex: none; align-items: center; justify-content: flex-start;
+}
+.tagbar-row #tagBar .chip {
+  flex: 0 0 104px; width: 104px; max-width: 104px; min-width: 0;
+}
+.tagbar-row #tagBar .chip > span:not(.tag-dot):not(.count) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tagbar-row #tagBar:empty { display: none; }
 .tagbar-row .chip {
@@ -2939,5 +2947,9 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .tagbar-row .chip .tag-dot { width: 7px; height: 7px; }
 @media (max-width: 560px) {
   .tagbar-row { padding: 8px; border-radius: 14px; }
-  .tagbar-row #tagBar { grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); }
+  .tagbar-row #tagBar .chip { flex: 0 0 92px; width: 92px; max-width: 92px; }
 }
+
+/* ===== v167: التشغيل المباشر — أزرار الاحتياطي فوق فيديو المشغل بتاعنا ===== */
+.direct-foot { top: 10px; inset-inline-end: 10px; }
+.direct-foot .btn { font-size: 11.5px; padding: 5px 9px; }

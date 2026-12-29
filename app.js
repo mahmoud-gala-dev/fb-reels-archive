@@ -2125,7 +2125,9 @@
     }
 
     // البوستر والسكيلتون (بنحافظ على المشغل لو نفس الريل شغال)
-    const isPlaying = playingId === entry.id && els.watchFrame.querySelector('iframe');
+    // v167: مشغلنا الأصلي (video) بيفضل محسوب «شغال» زي الـiframe — منمسحوش عند إعادة الرسم
+    const isPlaying = playingId === entry.id && !!(els.watchFrame.querySelector('iframe') || els.watchFrame.querySelector('video.stage-video'));
+    if (isPlaying && els.watchFrame.querySelector('video.stage-video') && els.watchStage) els.watchStage.classList.add('is-own');
     if (els.stageTools) {
       els.stageTools.hidden = !isPlaying;
       if (isPlaying) applyTools(mediaCaps(entry));
@@ -3469,11 +3471,17 @@
           d: L('مشغل فيسبوك بيرفض روابط share/‏fb.watch جوه أي صفحة، حتى لو الفيديو عام. افتحه على فيسبوك، أو الصق الرابط الأصلي (facebook.com/reel/… أو watch?v=…) من «تعديل».', 'Facebook\u2019s player rejects share/fb.watch links inside any page, even for public videos. Open it on Facebook, or paste the original link (facebook.com/reel/… or watch?v=…) from Edit.'),
           retry: true
         }
-        : {
-          t: L('الفيديو مش متاح للعرض', 'This video cannot be embedded'),
-          d: L('فيسبوك مش بيرجّع فيديو للرابط ده: ممكن يكون خاص، أو اتحذف، أو صاحبه قافل التضمين. الرابط نفسه بيفتح على فيسبوك.', 'Facebook returns no video for this link: it may be private, deleted, or embedding-disabled by its owner. The link itself opens on Facebook.'),
-          retry: true
-        };
+        : state === 'netfail'
+          ? {
+            t: L('مش قادر أجيب الفيديو دلوقتي', 'Cannot fetch the video right now'),
+            d: L('الطلب لفيسبوك فشل (الشبكة أو المصدر رفض). جرّب تاني بعد شوية، أو افتحه على فيسبوك — الرابط نفسه شغال.', 'The request to Facebook failed (network or source refused). Try again in a moment, or open it on Facebook — the link itself works.'),
+            retry: true
+          }
+          : {
+            t: L('الفيديو مش متاح للعرض', 'This video cannot be played here'),
+            d: L('مفيش فيديو في رد فيسبوك للرابط ده: ممكن يكون خاص، أو اتحذف، أو مش متاح في بلدك، أو صاحبه قافل التضمين. زرار «افتح على فيسبوك» بيفتحه زي ما هو.', 'Facebook returned no video for this link: it may be private, deleted, geo-blocked, or embedding-disabled by its owner. The "Open on Facebook" button opens it as it is.'),
+            retry: true
+          };
     if (els.watchSkeleton) els.watchSkeleton.hidden = true;
     if (els.stageTools) els.stageTools.hidden = true;
     if (els.watchStage) els.watchStage.classList.remove('is-own');
@@ -3490,6 +3498,7 @@
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbPanelCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
       (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
+      ((state === 'unavailable' || state === 'netfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' : '') +
       '</div></div>';
     // v158: «انسخ الرابط» — ينسخ الرابط المحفوظ زي ما هو (عشان المستخدم يبعته بضغطة)
     const copyBtn = document.getElementById('fbPanelCopy');
@@ -3507,10 +3516,14 @@
         // v158: نصفّر نتيجة كل صيغ الرابط، مش الصيغة الأصلية بس
         F.fbHrefVariants(entry && entry.url).forEach((c) => fbCacheDrop(FB_PROBE_KEY, c.href));
         if (target.href) fbCacheDrop(FB_PROBE_KEY, target.href);
+        const info2 = F.normalizeUrl(entry && entry.url);
+        if (info2 && info2.url) fbMediaCacheDrop(info2.url);
         const box = els.watchStage.getBoundingClientRect();
-        void playFbEmbed(entry, Math.round(box.width || 360), Math.round(box.height || 640));
+        void playFbDirect(entry, Math.round(box.width || 360), Math.round(box.height || 640));
       });
     }
+    const embedBtn = document.getElementById('fbPanelEmbed');
+    if (embedBtn) embedBtn.addEventListener('click', () => { mediaFallback(entry); });
   }
 
   /* v160: بانر فوق المشغل بدل ما نشيله — لو فيسبوك مش بيرجّع فيديو للرابط،
@@ -3572,6 +3585,169 @@
     els.watchFrame.hidden = false;
     els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
     if (els.stageTools) { els.stageTools.hidden = false; applyTools(mediaCaps(entry)); }
+  }
+
+  /* ===== v167: تشغيل مباشر — MP4 في <video> بدل iframe فيسبوك =====
+     المشكلة الحقيقية (اتأكدت منها على الموقع اللايف): مشغل فيسبوك (plugins/video.php)
+     بيعرض غلاف الريل وزرار «تشغيل الريل» جواه، والتشغيل نفسه بيحتاج ضغطة جوه iframe
+     فيسبوك (وكثير من الريلز بتطلب جلسة تسجيل دخول)، فالفيديو ما بيبدأش في صفحتنا أبدًا.
+     الحل: بنقرأ صفحة الريل من خلال قارئ jina (CORS مسموح — نفس المصدر اللي بنجيب بيه
+     المصغرات)، بنستخرج رابط MP4 الموقّع من JSON الصفحة، وبنشغّله في <video controls>
+     بتاعنا. مشغل فيسبوك بقى احتياطي بس (زرار «المشغل الرسمي»). */
+  const FB_MEDIA_KEY = 'fra.fb.media.v1';
+  const FB_MEDIA_MS = 20000;
+  let fbDirectToken = 0;
+
+  function fbMediaCacheGet(url) {
+    const row = fbCacheAll(FB_MEDIA_KEY)[url];
+    if (!row || !row.v) return '';
+    const exp = Number(row.exp) || 0;
+    if (exp && Date.now() > exp) return '';
+    return String(row.v);
+  }
+
+  function fbMediaCacheSet(url, src) {
+    const all = fbCacheAll(FB_MEDIA_KEY);
+    all[url] = { v: String(src), at: Date.now(), exp: F.fbMediaExpiry(src, Date.now()) };
+    const ids = Object.keys(all);
+    if (ids.length > 200) {
+      ids.sort((a, b) => (Number(all[a].at) || 0) - (Number(all[b].at) || 0));
+      ids.slice(0, ids.length - 200).forEach((k) => { delete all[k]; });
+    }
+    try { localStorage.setItem(FB_MEDIA_KEY, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+
+  function fbMediaCacheDrop(url) {
+    const all = fbCacheAll(FB_MEDIA_KEY);
+    delete all[url];
+    try { localStorage.setItem(FB_MEDIA_KEY, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+
+  /* fetch بيرجّع { ok, text } — عشان نفرّق بين «الشبكة/المصدر رفض» و«الصفحة مفيهاش فيديو» */
+  async function fbFetchHtml(url, headers, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* تجاهل */ } }, ms) : 0;
+    try {
+      const res = await fetch(url, { headers: headers || {}, signal: ctl ? ctl.signal : undefined });
+      if (!res.ok) return { ok: false, status: res.status, text: '' };
+      return { ok: true, status: res.status, text: await res.text() };
+    } catch (e) {
+      return { ok: false, status: 0, text: '' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /* بنجرّب كل صيغ رابط الريل (reel/<id>، watch?v=<id>) لحد ما صفحة ترجّع رابط MP4 */
+  async function fbFetchDirectMedia(entry) {
+    const info = F.normalizeUrl(entry && entry.url);
+    const target = F.fbEmbedTarget(entry && entry.url);
+    const pages = [];
+    const push = (u) => { if (u && pages.indexOf(u) === -1) pages.push(u); };
+    if (target.ok && target.href) push(target.href);
+    if (target.needsResolve) {
+      const got = await fbResolveShare(info.url);
+      if (got) push(got);
+    }
+    F.fbHrefVariants(entry && entry.url).forEach((c) => push(c.href));
+    if (!pages.length && info && info.url) push(info.url);
+    let reached = false;
+    for (let i = 0; i < pages.length; i++) {
+      const res = await fbFetchHtml('https://r.jina.ai/' + pages[i], { 'X-Return-Format': 'html' }, FB_MEDIA_MS);
+      if (!res.ok || !res.text) continue;
+      reached = true;
+      const got = F.fbMediaFromHtml(res.text);
+      if (got.ok) return { src: got.src, hd: got.hd, sd: got.sd, page: pages[i], reached: true };
+    }
+    return { src: '', reached: reached };
+  }
+
+  function fbDirectMount(entry, src, opts) {
+    if (!els.watchFrame) return;
+    const o = opts || {};
+    if (els.watchSkeleton) els.watchSkeleton.hidden = true;
+    if (els.watchStage) els.watchStage.classList.add('is-own');
+    toolsToTop(true);
+    els.watchFrame.hidden = false;
+    const poster = posterFor(entry);
+    const openUrl = (entry && entry.url) || '';
+    els.watchFrame.innerHTML =
+      '<video class="stage-video" controls playsinline autoplay preload="metadata"' +
+      (poster ? ' poster="' + esc(poster) + '"' : '') +
+      ' src="' + esc(src) + '"></video>' +
+      '<div class="media-foot direct-foot">' +
+      '<button type="button" class="btn ghost small" id="fbDirectEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' +
+      (openUrl ? '<a class="btn ghost small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
+      '</div>';
+    // المشغل بتاعنا بيشغّل الفيديو بنفسه — فأدوات السرعة/التكرار بقت شغالة
+    applyTools({ kind: 'file', rate: true, loop: true, mute: true, src: src, raw: openUrl });
+    const embedBtn = document.getElementById('fbDirectEmbed');
+    if (embedBtn) {
+      embedBtn.addEventListener('click', () => {
+        if (o.onFallback) { o.onFallback(); return; }
+        mediaFallback(entry);
+      });
+    }
+    const vid = nativeVideo();
+    if (!vid) return;
+    const rate = Number(state.prefs && state.prefs.rate) || 1;
+    vid.addEventListener('loadedmetadata', () => {
+      try { vid.playbackRate = rate; } catch (e) { /* تجاهل */ }
+      setRateChips(vid.playbackRate);
+      if (state.prefs && state.prefs.loop) {
+        vid.loop = true;
+        const b = document.getElementById('stLoop');
+        if (b) b.setAttribute('aria-pressed', 'true');
+      }
+    });
+    vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
+    vid.addEventListener('error', () => { if (o.onError) o.onError(); }, { once: true });
+    // الضغطة اللي فتحت المشغل = تفعيل مستخدم؛ لو المتصفح رفض التشغيل التلقائي
+    // بنسيب شريط الفيديو ظاهر (المستخدم يدوس تشغيل)، مش بنبلع الخطأ.
+    try {
+      const p = vid.play();
+      if (p && p.catch) p.catch(() => { /* محتاج ضغطة تشغيل — الشريط موجود */ });
+    } catch (e) { /* تجاهل */ }
+  }
+
+  async function playFbDirect(entry, width, height) {
+    if (!entry || !els.watchFrame) return;
+    if (!entry.url || !String(entry.url).trim()) { fbPanel('nolink', entry); return; }
+    const token = ++fbDirectToken;
+    ++fbPlayToken; // بنلغي أي probe قديم للمشغل الرسمي
+    const info = F.normalizeUrl(entry.url);
+    const key = (info && info.url) || String(entry.url || '');
+    const cached = fbMediaCacheGet(key);
+    if (cached) { fbDirectMount(entry, cached, { onError: () => { fbMediaCacheDrop(key); void playFbDirect(entry, width, height); } }); return; }
+    mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
+      '<p class="media-prep-t">' + L('بجهّز الفيديو…', 'Preparing the video…') + '</p>' +
+      '<div class="media-bar"><i></i></div>' +
+      '<p class="media-prep-n">' + L('بنجيب رابط الفيديو من فيسبوك', 'Fetching the video from Facebook') + '</p>' +
+      '</div>');
+    const got = await fbFetchDirectMedia(entry);
+    if (token !== fbDirectToken) return;
+    if (!got.src) {
+      if (!got.reached) fbPanel('netfail', entry);
+      else fbPanel('unavailable', entry);
+      return;
+    }
+    fbMediaCacheSet(key, got.src);
+    const alt = got.sd && got.sd !== got.src ? got.sd : '';
+    fbDirectMount(entry, got.src, {
+      onFallback: () => { fbMediaCacheDrop(key); mediaFallback(entry); },
+      onError: () => {
+        if (alt) {
+          fbMediaCacheSet(key, alt);
+          fbDirectMount(entry, alt, {
+            onFallback: () => { fbMediaCacheDrop(key); mediaFallback(entry); },
+            onError: () => { fbMediaCacheDrop(key); mediaFallback(entry); }
+          });
+          return;
+        }
+        fbMediaCacheDrop(key);
+        mediaFallback(entry);
+      }
+    });
   }
 
   /* v158: بنجرّب كل صيغ الرابط المعروفة قبل ما نقول «مش متاح»، وبعدها محاولة واحدة
@@ -3991,7 +4167,8 @@
       els.watchPoster.hidden = true;
       els.watchPh.hidden = true;
       if (fraExtPresent()) { playFbMedia(entry); return; }
-      void playFbEmbed(entry, width, height);
+      // v167: التشغيل المباشر الأول (MP4 في <video> بتاعنا)، والمشغل الرسمي احتياطي
+      void playFbDirect(entry, width, height);
       return;
     }
     if (caps.kind === 'file') {
@@ -8668,6 +8845,8 @@
     els: els,
     posterFor: posterFor,
     playFbEmbed: playFbEmbed,
+    playFbDirect: playFbDirect,
+    fbFetchDirectMedia: fbFetchDirectMedia,
     fbPanel: fbPanel,
     shotsList: shotsList,
     addShot: addShot,

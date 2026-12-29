@@ -1168,6 +1168,12 @@ test('مشغل فيسبوك من غير الإضافة: إطار عادي + رس
   app.navigateTo('#/watch/f1');
   await new Promise((r) => setTimeout(r, 80));
   doc.getElementById('watchPlay').click();
+  // v167: المشغل الرسمي بقى احتياطي — بنوصله من زرار «المشغل الرسمي» في لوحة الفشل
+  await new Promise((r) => setTimeout(r, 200));
+  const official = doc.getElementById('fbPanelEmbed');
+  assert.ok(official, 'زرار «المشغل الرسمي» موجود');
+  official.click();
+  await new Promise((r) => setTimeout(r, 200));
   const iframe = doc.querySelector('#watchFrame iframe');
   assert.ok(iframe, 'المشغل العادي اتفتح');
   assert.match(iframe.getAttribute('src'), /autoplay=false/);
@@ -1404,7 +1410,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const HTML_WITH_VIDEO = '<html><body>' + 'x'.repeat(2500) + 'VideoDashPrefetchCache "video_id": 123</body></html>';
 const HTML_EMPTY = '<html><body>' + 'y'.repeat(2500) + '</body></html>';
 
-test('v160: كل صيغ الرابط رجّعت فاضي → المشغل بيفضل معروض + بانر بيشرح الحالة', async () => {
+test('v167: مفيش فيديو في أي صيغة → رسالة واضحة + «افتح على فيسبوك»، والمشغل الرسمي لسه متاح', async () => {
   const saved = 'https://www.facebook.com/reel/1891917628490989?fbclid=zzz';
   const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u1', url: saved })], prefs: {} } });
   const asked = [];
@@ -1414,21 +1420,22 @@ test('v160: كل صيغ الرابط رجّعت فاضي → المشغل بيف
   app.navigateTo('#/watch/u1');
   await wait(80);
   doc.getElementById('watchPlay').click();
-  await wait(600);
-  // v160: مفيش لوحة بتحل محل المشغل — المشغل بيفضل، والرسالة بتبقى بانر فوقه
-  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش لوحة بتمنع العرض');
-  const iframe = doc.querySelector('#watchFrame iframe');
-  assert.ok(iframe, 'المشغل محمّل حتى لو الحكم قال «مفيش فيديو»');
-  const banner = doc.getElementById('fbHint');
-  assert.ok(banner, 'البانر ظهر');
-  assert.match(banner.textContent, /مش بيرجّع فيديو/);
-  assert.match(banner.textContent, /خاص/);
-  assert.ok(asked.length >= 3, 'جرّب أكتر من صيغة للرابط: ' + asked.length);
-  const copyBtn = doc.getElementById('fbHintCopy');
+  await wait(400);
+  const panel = doc.querySelector('#watchFrame .fb-panel');
+  assert.ok(panel, 'لوحة الفشل ظهرت');
+  assert.match(panel.textContent, /مش متاح للعرض/);
+  assert.match(panel.textContent, /خاص/, 'بتقول إنه ممكن يكون خاص');
+  assert.match(panel.textContent, /بلدك/, 'وبتقول كمان إنه ممكن يكون مش متاح في بلدك');
+  const open = panel.querySelector('a[href*="facebook.com/reel/1891917628490989"]');
+  assert.ok(open, 'زرار «افتح على فيسبوك» موجود');
+  assert.match(open.textContent, /افتح على فيسبوك/);
+  assert.ok(asked.length >= 2, 'جرّب أكتر من صيغة للرابط: ' + asked.length);
+  const copyBtn = doc.getElementById('fbPanelCopy');
   assert.ok(copyBtn, 'زرار نسخ الرابط موجود');
   copyBtn.click();
   await wait(60);
   assert.equal(copied, saved, 'بينسخ الرابط المحفوظ زي ما هو');
+  assert.ok(doc.getElementById('fbPanelEmbed'), 'المشغل الرسمي لسه متاح كاحتياطي');
 });
 
 test('v158: لو الصيغة التانية فيها فيديو، المشغل بيفتح عليها بدل ما يقول مش متاح', async () => {
@@ -1436,7 +1443,8 @@ test('v158: لو الصيغة التانية فيها فيديو، المشغل 
   window.fetch = async (u) => ({ ok: true, text: async () => (String(u).includes('watch%2F%3Fv') || String(u).includes('watch/?v') ? HTML_WITH_VIDEO : HTML_EMPTY) });
   app.navigateTo('#/watch/u2');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  // v167: ده اختبار مسار المشغل الرسمي نفسه — بنناديه مباشرة
+  void app.playFbEmbed(app.state().entries[0], 360, 640);
   await wait(700);
   assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش لوحة فشل');
   const iframe = doc.querySelector('#watchFrame iframe');
@@ -1444,15 +1452,75 @@ test('v158: لو الصيغة التانية فيها فيديو، المشغل 
   assert.match(decodeURIComponent(iframe.getAttribute('src')), /watch\/\?v=1891917628490989/, 'اتحوّل لصيغة watch اللي فيها فيديو');
 });
 
-test('v158: لو مقدرناش نتأكد (الشبكة فشلت) منقولش «مش متاح»', async () => {
+test('v167: لو الشبكة فشلت منقولش «الريل مش متاح» — رسالة «مش قادر أجيب الفيديو» بس', async () => {
   const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u3', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
   window.fetch = async () => { throw new Error('offline'); };
   app.navigateTo('#/watch/u3');
   await wait(80);
   doc.getElementById('watchPlay').click();
-  await wait(500);
-  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش ادعاء كاذب بالفشل');
-  assert.ok(doc.querySelector('#watchFrame iframe'), 'المشغل سايب زي ما هو');
+  await wait(400);
+  const panel = doc.querySelector('#watchFrame .fb-panel');
+  assert.ok(panel, 'فيه رسالة بتشرح الحالة');
+  assert.match(panel.textContent, /مش قادر أجيب الفيديو/);
+  assert.ok(!/مش متاح للعرض/.test(panel.textContent), 'مفيش ادعاء كاذب إن الفيديو مش متاح');
+  assert.ok(doc.querySelector('#watchFrame .fb-panel a[href*="facebook.com/reel/"]'), 'الرابط لفيسبوك موجود');
+  assert.ok(doc.getElementById('fbPanelRetry'), 'زرار «جرّب تاني» موجود');
+});
+
+/* ===== v167: التشغيل المباشر — MP4 من صفحة الريل في <video> بتاعنا ===== */
+const HTML_MEDIA = '<html><body>' + 'x'.repeat(2000) +
+  '"browser_native_hd_url":"https:\\/\\/video-sea5-1.xx.fbcdn.net\\/o1\\/v\\/t2\\/f2\\/m366\\/AQNNFuni8cl.mp4?oe=6BFDFF00",' +
+  '"browser_native_sd_url":"https:\\/\\/video-sea5-2.xx.fbcdn.net\\/o1\\/v\\/t2\\/f2\\/m412\\/AQMNIoC_TK.mp4?oe=6BFDFF00"' +
+  '</body></html>';
+
+test('v167: التشغيل المباشر — رابط MP4 من صفحة الريل بيتشغّل في <video> بتاعنا بدل iframe فيسبوك', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'd1', url: 'https://www.facebook.com/reel/1380134307388381' })], prefs: {} } });
+  const asked = [];
+  window.fetch = async (u) => { asked.push(String(u)); return { ok: true, text: async () => HTML_MEDIA }; };
+  app.navigateTo('#/watch/d1');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(400);
+  const vid = doc.querySelector('#watchFrame video');
+  assert.ok(vid, 'فيديو أصلي في المشغل');
+  assert.match(vid.getAttribute('src'), /^https:\/\/video-sea5-1\.xx\.fbcdn\.net\/.*\.mp4/);
+  assert.equal(vid.hasAttribute('controls'), true, 'بشريط تحكم بتاعنا');
+  assert.equal(doc.querySelector('#watchFrame iframe'), null, 'مفيش iframe فيسبوك');
+  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش رسالة فشل');
+  assert.ok(asked.some((u) => u === 'https://r.jina.ai/https://www.facebook.com/reel/1380134307388381'), 'صفحة الريل اتقريت من القارئ: ' + asked.join(' | '));
+  assert.ok(doc.getElementById('fbDirectEmbed'), 'زرار «المشغل الرسمي» موجود كاحتياطي');
+  assert.ok(doc.getElementById('stOpen'), 'وفيه «افتح على فيسبوك»');
+});
+
+test('v167: رابط MP4 المتشغّل بيتكاش — التشغيل التاني من غير أي طلب شبكة', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'd2', url: 'https://www.facebook.com/reel/1380134307388381' })], prefs: {} } });
+  let calls = 0;
+  window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
+  app.navigateTo('#/watch/d2');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(400);
+  const first = doc.querySelector('#watchFrame video').getAttribute('src');
+  const afterFirst = calls;
+  doc.getElementById('watchPlay').click();
+  await wait(200);
+  assert.equal(calls, afterFirst, 'التشغيل التاني مجابش الشبكة تاني');
+  assert.equal(doc.querySelector('#watchFrame video').getAttribute('src'), first);
+});
+
+test('v167: لو الـHD فشل، بنجرّب الـSD قبل ما نرجع للمشغل الرسمي', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'd3', url: 'https://www.facebook.com/reel/1380134307388381' })], prefs: {} } });
+  window.fetch = async () => ({ ok: true, text: async () => HTML_MEDIA });
+  app.navigateTo('#/watch/d3');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(400);
+  const vid = doc.querySelector('#watchFrame video');
+  vid.dispatchEvent(new window.Event('error'));
+  await wait(200);
+  const again = doc.querySelector('#watchFrame video');
+  assert.ok(again, 'لسه فيه فيديو');
+  assert.match(again.getAttribute('src'), /video-sea5-2\.xx\.fbcdn\.net/, 'اتحوّل للـSD');
 });
 
 test('v158: ريل من غير رابط — رسالة صريحة بدل الرسالة العامة', async () => {

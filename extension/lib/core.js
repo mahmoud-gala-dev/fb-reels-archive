@@ -304,6 +304,54 @@
     return out;
   }
 
+  /* v167: تشغيل مباشر — استخراج رابط MP4 من HTML صفحة الريل.
+     فيسبوك بيحط روابط الفيديو الموقّعة جوه JSON الصفحة:
+     "browser_native_hd_url" (HD) و"browser_native_sd_url" (SD)، وفي نسخ تانية
+     "playable_url" / "hd_src" / "sd_src". بندوّر عليهم بالترتيب وبنفكّ الـJSON escape
+     (\/ و \u0025 و \u0026) عشان الرابط يبقى صالح للـ<video>. */
+  const FB_MEDIA_HD_KEYS = ['browser_native_hd_url', 'playable_url_hd', 'playable_url', 'hd_src'];
+  const FB_MEDIA_SD_KEYS = ['browser_native_sd_url', 'playable_url_sd', 'sd_src'];
+
+  function fbJsonField(html, key) {
+    const src = String(html || '');
+    const re = new RegExp('"' + key + '"\\s*:\\s*"([^"]{8,})"');
+    const m = re.exec(src);
+    if (!m) return '';
+    const url = m[1]
+      .replace(/\\u0025/gi, '%')
+      .replace(/\\u0026/gi, '&')
+      .replace(/\\u003d/gi, '=')
+      .replace(/\\u003f/gi, '?')
+      .replace(/\\\//g, '/');
+    return /^https:\/\//i.test(url) ? url : '';
+  }
+
+  function fbMediaFromHtml(html) {
+    const first = (keys) => {
+      for (let i = 0; i < keys.length; i++) {
+        const u = fbJsonField(html, keys[i]);
+        if (u) return u;
+      }
+      return '';
+    };
+    const hd = first(FB_MEDIA_HD_KEYS);
+    let sd = first(FB_MEDIA_SD_KEYS);
+    if (sd && sd === hd) sd = '';
+    return { ok: !!(hd || sd), hd: hd, sd: sd, src: hd || sd };
+  }
+
+  /* صلاحية رابط الفيديو: فيسبوك بيحط وقت الانتهاء (hex) في باراميتر oe.
+     لو مش موجود، بنفترض ٤٥ دقيقة — أقصر من أي صلاحية معتادة، فمش بنستخدم رابط ميت. */
+  function fbMediaExpiry(src, now) {
+    const t = Number(now) || Date.now();
+    const fallback = t + 45 * 60 * 1000;
+    const m = /[?&]oe=([0-9a-fA-F]{8})(?:&|$)/.exec(String(src || ''));
+    if (!m) return fallback;
+    const at = parseInt(m[1], 16) * 1000;
+    if (!at || at <= t) return t;
+    return Math.min(at - 60 * 1000, t + 6 * 60 * 60 * 1000);
+  }
+
   /* v164: هل نسيب الأسهم للعنصر اللي عليه التركيز بدل ما ننقّل بين الريلز؟
      فيديو/صوت شغال، أو أي عنصر جوه المسرح، أو مودال مفتوح = نسيبها له. */
   function navKeyBlocked(o) {
@@ -2484,6 +2532,8 @@
     fbTriesLine,
     navKeyBlocked,
     fbHrefVariants,
+    fbMediaFromHtml,
+    fbMediaExpiry,
     fbStripTracking,
     shotKey,
     shotsFor,

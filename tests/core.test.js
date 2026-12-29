@@ -1178,3 +1178,34 @@ test('navKeyBlocked: الأسهم بتسيب الفيديو/المسرح/الم�
   assert.equal(F.navKeyBlocked({ tag: 'BODY' }), false);
   assert.equal(F.navKeyBlocked(null), false);
 });
+
+/* ===== v167: استخراج رابط MP4 من صفحة الريل (التشغيل المباشر) ===== */
+test('fbMediaFromHtml: بيستخرج رابط HD من JSON الصفحة ويفك الـescape', () => {
+  const html = '{"x":1,"browser_native_hd_url":"https:\\/\\/video-sea5-1.xx.fbcdn.net\\/o1\\/v\\/AQNNFuni.mp4?oe=6BFDFF00","browser_native_sd_url":"https:\\/\\/video-sea5-2.xx.fbcdn.net\\/o1\\/v\\/AQMNIoC.mp4?oe=6BFDFF00"}';
+  const got = F.fbMediaFromHtml(html);
+  assert.equal(got.ok, true);
+  assert.equal(got.hd, 'https://video-sea5-1.xx.fbcdn.net/o1/v/AQNNFuni.mp4?oe=6BFDFF00');
+  assert.equal(got.sd, 'https://video-sea5-2.xx.fbcdn.net/o1/v/AQMNIoC.mp4?oe=6BFDFF00');
+  assert.equal(got.src, got.hd);
+});
+
+test('fbMediaFromHtml: لو مفيش HD بيرجع SD، ولو مفيش أي فيديو بيرجع ok=false', () => {
+  const sdOnly = F.fbMediaFromHtml('"browser_native_sd_url":"https:\\/\\/video-sea5-2.xx.fbcdn.net\\/o1\\/v\\/SD.mp4"');
+  assert.equal(sdOnly.ok, true);
+  assert.equal(sdOnly.src, 'https://video-sea5-2.xx.fbcdn.net/o1/v/SD.mp4');
+  const playable = F.fbMediaFromHtml('"playable_url":"https:\\/\\/scontent.xx.fbcdn.net\\/v\\/t42.1790-2\\/play.mp4?efg=abc"');
+  assert.equal(playable.ok, true);
+  assert.match(playable.src, /scontent\.xx\.fbcdn\.net/);
+  const none = F.fbMediaFromHtml('<html><body>لا يوجد فيديو هنا</body></html>');
+  assert.equal(none.ok, false);
+  assert.equal(none.src, '');
+});
+
+test('fbMediaExpiry: بيحترم وقت الانتهاء oe، وبيرجع ٤٥ دقيقة لو مش موجود', () => {
+  const now = Date.parse('2026-12-29T22:00:00Z');
+  const withOe = F.fbMediaExpiry('https://x.fbcdn.net/a.mp4?oh=1&oe=6BFDFF00', now);
+  assert.ok(withOe > now, 'صلاحية في المستقبل');
+  assert.ok(withOe <= parseInt('6BFDFF00', 16) * 1000, 'مش بعد وقت الانتهاء اللي فيسبوك قاله');
+  assert.equal(F.fbMediaExpiry('https://x.fbcdn.net/a.mp4', now), now + 45 * 60 * 1000);
+  assert.ok(F.fbMediaExpiry('https://x.fbcdn.net/a.mp4?oe=5A000000', now) <= now, 'رابط منتهي يبقى منتهي');
+});
