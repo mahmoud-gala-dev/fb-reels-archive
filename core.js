@@ -304,6 +304,16 @@
     return out;
   }
 
+  /* v160: سطر واحد بيلخّص محاولات الرابط (صيغة → نتيجة) للعرض في «تفاصيل تقنية» */
+  const FB_VERDICT_AR = { ok: 'شغال', no: 'مفيش فيديو', unknown: 'مش متأكد', aborted: 'اتلغت' };
+  function fbTriesLine(tried) {
+    return (tried || []).map(function (c) {
+      const why = String((c && c.why) || '?');
+      const v = FB_VERDICT_AR[c && c.verdict] || String((c && c.verdict) || '?');
+      return why + ' → ' + v;
+    }).join(' · ');
+  }
+
   /** رابط مشغل فيسبوك الرسمي (plugins/video.php) */
   function embedUrl(entry, opts) {
     const o = opts || {};
@@ -2462,6 +2472,7 @@
     deriveTitle,
     embedUrl,
     fbEmbedTarget,
+    fbTriesLine,
     fbHrefVariants,
     fbStripTracking,
     shotKey,

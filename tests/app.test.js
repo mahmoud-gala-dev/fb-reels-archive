@@ -1404,7 +1404,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const HTML_WITH_VIDEO = '<html><body>' + 'x'.repeat(2500) + 'VideoDashPrefetchCache "video_id": 123</body></html>';
 const HTML_EMPTY = '<html><body>' + 'y'.repeat(2500) + '</body></html>';
 
-test('v158: كل صيغ الرابط رجّعت فاضي → «مش متاح» + «انسخ الرابط» بينسخ المحفوظ زي ما هو', async () => {
+test('v160: كل صيغ الرابط رجّعت فاضي → المشغل بيفضل معروض + بانر بيشرح الحالة', async () => {
   const saved = 'https://www.facebook.com/reel/1891917628490989?fbclid=zzz';
   const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'u1', url: saved })], prefs: {} } });
   const asked = [];
@@ -1415,12 +1415,16 @@ test('v158: كل صيغ الرابط رجّعت فاضي → «مش متاح» +
   await wait(80);
   doc.getElementById('watchPlay').click();
   await wait(600);
-  const panel = doc.querySelector('#watchFrame .fb-panel');
-  assert.ok(panel, 'لوحة الفشل ظهرت');
-  assert.match(panel.textContent, /مش متاح للعرض/);
-  assert.match(panel.textContent, /جرّبت/);
+  // v160: مفيش لوحة بتحل محل المشغل — المشغل بيفضل، والرسالة بتبقى بانر فوقه
+  assert.equal(doc.querySelector('#watchFrame .fb-panel'), null, 'مفيش لوحة بتمنع العرض');
+  const iframe = doc.querySelector('#watchFrame iframe');
+  assert.ok(iframe, 'المشغل محمّل حتى لو الحكم قال «مفيش فيديو»');
+  const banner = doc.getElementById('fbHint');
+  assert.ok(banner, 'البانر ظهر');
+  assert.match(banner.textContent, /مش بيرجّع فيديو/);
+  assert.match(banner.textContent, /خاص/);
   assert.ok(asked.length >= 3, 'جرّب أكتر من صيغة للرابط: ' + asked.length);
-  const copyBtn = doc.getElementById('fbPanelCopy');
+  const copyBtn = doc.getElementById('fbHintCopy');
   assert.ok(copyBtn, 'زرار نسخ الرابط موجود');
   copyBtn.click();
   await wait(60);

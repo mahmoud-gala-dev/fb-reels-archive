@@ -3226,6 +3226,12 @@
       if (r) r.addEventListener('click', () => playFbMedia(entry));
       const f = document.getElementById('mediaFallback');
       if (f) f.addEventListener('click', () => { mediaFallback(entry); });
+      // v160: مش بنسيب المستخدم في طريق مسدود — بنفتح المشغل العادي تلقائيًا كمان
+      setTimeout(() => {
+        if (!document.querySelector('.media-prep.is-bad')) return;
+        mediaFallback(entry);
+        toast(L('الإضافة مش قادرة تجيب الفيديو — فتحت مشغل فيسبوك العادي.', 'The extension could not fetch the video — opened the normal Facebook player.'), 'warn', 6000);
+      }, 2500);
     };
     const done = (data) => {
       if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
@@ -3311,11 +3317,11 @@
     const box = els.watchStage.getBoundingClientRect();
     const width = Math.max(200, Math.round(box.width || 360));
     const height = Math.max(300, Math.round(box.height || 640));
-    const src = F.embedUrl(entry, { width: width, height: height, autoplay: false });
     if (els.watchStage) els.watchStage.classList.remove('is-own');
     toolsToTop(false);
     els.watchFrame.hidden = false;
-    els.watchFrame.innerHTML = '<iframe src="' + esc(src) + '" title="مشغل فيسبوك" scrolling="no" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';
+    // v160: المسار العادي (بيحوّل روابط المشاركة ويجرّب الصيغ) بدل iframe من غير رابط
+    void playFbEmbed(entry, width, height);
   }
 
   /* ===== v148: مشغل فيسبوك لروابط المشاركة + رسايل متفرقة =====
@@ -3467,6 +3473,56 @@
     }
   }
 
+  /* v160: بانر فوق المشغل بدل ما نشيله — لو فيسبوك مش بيرجّع فيديو للرابط،
+     بنقول السبب وزرار «افتح على فيسبوك»، والمشغل يفضل معروض تحت (يمكن يشتغل). */
+  function fbHintClear() {
+    const old = document.getElementById('fbHint');
+    if (old) old.remove();
+  }
+
+  function fbHint(entry, pick) {
+    if (!els.watchFrame) return;
+    fbHintClear();
+    const openUrl = (entry && entry.url) || '';
+    const frame = els.watchFrame.querySelector('iframe');
+    const embed = frame ? frame.getAttribute('src') : '';
+    const box = document.createElement('div');
+    box.className = 'fb-hint';
+    box.id = 'fbHint';
+    box.setAttribute('role', 'status');
+    box.innerHTML =
+      '<p class="fb-hint-t">' + L('فيسبوك مش بيرجّع فيديو للرابط ده', 'Facebook returns no video for this link') + '</p>' +
+      '<p class="fb-hint-d">' + L('ممكن يكون خاص، أو اتحذف، أو صاحبه قافل التضمين. لو الفيديو اللي تحت شغال، تجاهل الرسالة دي.', 'It may be private, deleted, or embedding-disabled by its owner. If the video below plays, ignore this message.') + '</p>' +
+      '<div class="fb-hint-row">' +
+      (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
+      (openUrl ? '<button type="button" class="btn ghost small" id="fbHintCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
+      '<button type="button" class="btn ghost small" id="fbHintTry">' + L('جرّب صيغة تانية', 'Try another form') + '</button>' +
+      '<button type="button" class="btn ghost small" id="fbHintClose">' + L('إخفاء', 'Hide') + '</button>' +
+      '</div>' +
+      '<details class="fb-hint-x"><summary>' + L('تفاصيل تقنية', 'Technical details') + '</summary>' +
+      '<code>' + esc(F.fbTriesLine(pick && pick.tried)) + '</code>' +
+      (embed ? '<code>' + esc(embed) + '</code>' : '') +
+      '</details>';
+    els.watchFrame.appendChild(box);
+    const close = document.getElementById('fbHintClose');
+    if (close) close.addEventListener('click', fbHintClear);
+    const copyBtn = document.getElementById('fbHintCopy');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyText(openUrl);
+        toast(ok ? L('اتنسخ الرابط — ابعته زي ما هو.', 'Link copied — send it as it is.') : L('المتصفح منع النسخ — علّم على الرابط وانسخه يدوي.', 'The browser blocked copying — select the link and copy it manually.'), ok ? 'ok' : 'warn', 4000);
+      });
+    }
+    const again = document.getElementById('fbHintTry');
+    if (again) {
+      again.addEventListener('click', () => {
+        F.fbHrefVariants(entry && entry.url).forEach((c) => fbCacheDrop(FB_PROBE_KEY, c.href));
+        const stageBox = els.watchStage.getBoundingClientRect();
+        void playFbEmbed(entry, Math.round(stageBox.width || 360), Math.round(stageBox.height || 640));
+      });
+    }
+  }
+
   function fbMount(entry, href, width, height) {
     const src = F.embedUrl({ url: href }, { href: href, width: width, height: height, autoplay: false });
     if (!src) { fbPanel('short', entry); return; }
@@ -3524,15 +3580,18 @@
       }
     }
     if (token !== fbPlayToken) return;
+    // v160: المشغل بيتحمّل الأول ودايمًا — الحكم على الرابط (probe) مبقاش يمنع
+    // العرض، لأنه كان بيقدر يشيل مشغل شغال ويحط مكانه «مش متاح» بالغلط.
     fbMount(entry, href, width, height);
     const pick = await fbPickPlayable(entry, href, token);
     if (token !== fbPlayToken || pick.verdict === 'aborted') return;
     if (pick.verdict === 'ok') {
       if (pick.href !== href) fbMount(entry, pick.href, width, height);
+      fbHintClear();
       return;
     }
-    // unknown = مقدرناش نتأكد — نسيب المشغل ظاهر ومش بنقول «مش متاح» بالغلط
-    if (pick.verdict === 'no') fbPanel('unavailable', entry, pick);
+    // unknown = مقدرناش نتأكد — مفيش أي رسالة، المشغل ظاهر زي ما هو
+    if (pick.verdict === 'no') fbHint(entry, pick);
   }
 
   /* ============================================================

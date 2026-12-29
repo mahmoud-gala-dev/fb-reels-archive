@@ -1158,3 +1158,14 @@ test('v158: صيغ الرابط اللي بنجرّبها قبل «مش متاح
   assert.equal(share[0].why, 'stripped');
   assert.equal(F.fbHrefVariants('https://example.com/x').length, 0);
 });
+
+test('fbTriesLine: بيلخّص كل محاولة (الصيغة → النتيجة) في سطر واحد', () => {
+  const line = F.fbTriesLine([
+    { href: 'https://www.facebook.com/reel/1', why: 'reel', verdict: 'no' },
+    { href: 'https://www.facebook.com/watch/?v=1', why: 'watch', verdict: 'no' },
+    { href: 'https://www.facebook.com/reel/1', why: 'reel+fresh', verdict: 'unknown' }
+  ]);
+  assert.equal(line, 'reel → مفيش فيديو · watch → مفيش فيديو · reel+fresh → مش متأكد');
+  assert.equal(F.fbTriesLine([]), '');
+  assert.equal(F.fbTriesLine(null), '');
+});
