@@ -1466,3 +1466,29 @@ test('v158: ريل من غير رابط — رسالة صريحة بدل الر�
   assert.ok(panel, 'لوحة «مفيش رابط» ظهرت');
   assert.match(panel.textContent, /مش متسجّل عليه رابط|مفيش لينك محفوظ/);
 });
+
+/* v164: الأسهم ← → بين الريلز (RTL: شمال = التالي) وبتحترم الفيديو والمودال */
+test('v164: ArrowLeft = التالي وArrowRight = السابق في صفحة الريل', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'n1' }), entry({ id: 'n2' })], prefs: {} } });
+  app.navigateTo('#/watch/n1');
+  await new Promise((r) => setTimeout(r, 80));
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'n2', 'شمال = التالي');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'n1', 'يمين = السابق');
+});
+
+test('v164: الأسهم مش بتنقّل لما التركيز جوه المسرح', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'm1' }), entry({ id: 'm2' })], prefs: {} } });
+  app.navigateTo('#/watch/m1');
+  await new Promise((r) => setTimeout(r, 80));
+  const frame = doc.getElementById('watchFrame');
+  const btn = doc.createElement('button');
+  frame.appendChild(btn);
+  btn.focus();
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'm1', 'فضل على نفس الريل');
+});

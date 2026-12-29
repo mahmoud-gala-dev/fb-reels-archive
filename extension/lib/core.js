@@ -304,6 +304,15 @@
     return out;
   }
 
+  /* v164: هل نسيب الأسهم للعنصر اللي عليه التركيز بدل ما ننقّل بين الريلز؟
+     فيديو/صوت شغال، أو أي عنصر جوه المسرح، أو مودال مفتوح = نسيبها له. */
+  function navKeyBlocked(o) {
+    const tag = String((o && o.tag) || '').toUpperCase();
+    if (tag === 'VIDEO' || tag === 'AUDIO') return true;
+    if (o && o.inStage) return true;
+    return !!(o && o.modal);
+  }
+
   /* v160: سطر واحد بيلخّص محاولات الرابط (صيغة → نتيجة) للعرض في «تفاصيل تقنية» */
   const FB_VERDICT_AR = { ok: 'شغال', no: 'مفيش فيديو', unknown: 'مش متأكد', aborted: 'اتلغت' };
   function fbTriesLine(tried) {
@@ -2473,6 +2482,7 @@
     embedUrl,
     fbEmbedTarget,
     fbTriesLine,
+    navKeyBlocked,
     fbHrefVariants,
     fbStripTracking,
     shotKey,

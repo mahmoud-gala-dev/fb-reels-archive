@@ -3361,20 +3361,60 @@
     try { localStorage.setItem(key, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
   }
 
-  /* رابط مشاركة/مختصر → الرابط الأصلي. jina بيمشي ورا التحويلات وبيكتب النهاية في «Final URL:» */
-  async function fbResolveShare(shortUrl) {
-    try {
-      const res = await fetch('https://r.jina.ai/' + shortUrl, { headers: { 'X-Return-Format': 'markdown' } });
-      if (!res.ok) return '';
-      const txt = await res.text();
-      const m = txt.match(/^Final URL:\s*(\S+)/m) || txt.match(/^URL Source:\s*(\S+)/m);
-      if (!m) return '';
-      const target = F.fbEmbedTarget(m[1]);
-      return target.ok && target.href ? target.href : '';
-    } catch (e) {
-      logError('fb-resolve', 'fetch failed');
-      return '';
+  /* رابط مشاركة/مختصر → الرابط الأصلي.
+     v164: كان النداء لـjina من غير أي سقف زمني — لو الشبكة بلعته (زي ما بيحصل عند
+     محمود) اللوحة تفضل «بندوّر على الرابط الأصلي» للأبد. بقى لكل محوّل سقف،
+     وفيه محوّل بديل لو الأول فشل. */
+  const FB_RESOLVE_MS = 6000;
+  const FB_RESOLVERS = [
+    {
+      name: 'jina',
+      url: (u) => 'https://r.jina.ai/' + u,
+      headers: { 'X-Return-Format': 'markdown' },
+      pick: (txt) => {
+        const m = txt.match(/^Final URL:\s*(\S+)/m) || txt.match(/^URL Source:\s*(\S+)/m);
+        return m ? m[1] : '';
+      }
+    },
+    {
+      name: 'microlink',
+      url: (u) => 'https://api.microlink.io/?meta=false&url=' + encodeURIComponent(u),
+      headers: {},
+      pick: (txt) => {
+        try {
+          const j = JSON.parse(txt);
+          const d = (j && j.data) || {};
+          return d.url || (d.response && d.response.url) || '';
+        } catch (e) { return ''; }
+      }
     }
+  ];
+
+  /* fetch بنص + سقف زمني — بيرجع '' لو عدّى الوقت أو الشبكة رفضت */
+  async function fbFetchText(url, headers, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* تجاهل */ } }, ms) : 0;
+    try {
+      const res = await fetch(url, { headers: headers || {}, signal: ctl ? ctl.signal : undefined });
+      if (!res.ok) return '';
+      return await res.text();
+    } catch (e) {
+      return '';
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function fbResolveShare(shortUrl) {
+    for (let i = 0; i < FB_RESOLVERS.length; i++) {
+      const r = FB_RESOLVERS[i];
+      const txt = await fbFetchText(r.url(shortUrl), r.headers, FB_RESOLVE_MS);
+      if (!txt) continue;
+      const target = F.fbEmbedTarget(r.pick(txt));
+      if (target.ok && target.href) return target.href;
+    }
+    logError('fb-resolve', 'all resolvers failed');
+    return '';
   }
 
   /* هل المشغل هيلاقي فيديو للرابط ده؟ بنسأل نفس صفحة المشغل ونبص جواها.
@@ -6672,6 +6712,11 @@
       if (ev.key === 'Escape' && route.view === 'watch') { navigateTo('#/'); return; }
       if (typing) return;
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+        // v164: الأسهم مينفعش تسحب الصفحة وانت جوه مشغل/فيديو شغال أو مودال مفتوح
+        const ae = document.activeElement;
+        const tag = (ae && ae.tagName ? ae.tagName : '').toUpperCase();
+        const inStage = !!(ae && ae.closest && ae.closest('#watchFrame'));
+        if (F.navKeyBlocked({ tag: tag, inStage: inStage, modal: !!document.querySelector('.swal2-container') })) return;
         const delta = ev.key === 'ArrowLeft' ? 1 : -1; // RTL: شمال = التالي
         if (route.view === 'watch') { ev.preventDefault(); stepWatch(delta); }
         else if (state.entries.length) {

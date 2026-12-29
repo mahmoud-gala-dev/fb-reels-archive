@@ -1169,3 +1169,12 @@ test('fbTriesLine: بيلخّص كل محاولة (الصيغة → النتيج
   assert.equal(F.fbTriesLine([]), '');
   assert.equal(F.fbTriesLine(null), '');
 });
+
+test('navKeyBlocked: الأسهم بتسيب الفيديو/المسرح/المودال لوحدهم', () => {
+  assert.equal(F.navKeyBlocked({ tag: 'VIDEO' }), true);
+  assert.equal(F.navKeyBlocked({ tag: 'AUDIO' }), true);
+  assert.equal(F.navKeyBlocked({ tag: 'BUTTON', inStage: true }), true);
+  assert.equal(F.navKeyBlocked({ tag: 'BODY', modal: true }), true);
+  assert.equal(F.navKeyBlocked({ tag: 'BODY' }), false);
+  assert.equal(F.navKeyBlocked(null), false);
+});
