@@ -2918,7 +2918,7 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   box-shadow: 0 1px 0 color-mix(in srgb, #fff 4%, transparent) inset;
 }
 .tagbar-row #tagBar {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   gap: 6px; width: 100%; flex: none; align-items: stretch;
 }
 .tagbar-row #tagBar:empty { display: none; }
@@ -2939,5 +2939,5 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .tagbar-row .chip .tag-dot { width: 7px; height: 7px; }
 @media (max-width: 560px) {
   .tagbar-row { padding: 8px; border-radius: 14px; }
-  .tagbar-row #tagBar { grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); }
+  .tagbar-row #tagBar { grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); }
 }
