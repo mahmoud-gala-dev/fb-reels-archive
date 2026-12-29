@@ -3496,10 +3496,10 @@
       '<div class="fb-hint-row">' +
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbHintCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
-      '<button type="button" class="btn ghost small" id="fbHintTry">' + L('جرّب صيغة تانية', 'Try another form') + '</button>' +
       '<button type="button" class="btn ghost small" id="fbHintClose">' + L('إخفاء', 'Hide') + '</button>' +
       '</div>' +
       '<details class="fb-hint-x"><summary>' + L('تفاصيل تقنية', 'Technical details') + '</summary>' +
+      '<button type="button" class="btn ghost small" id="fbHintTry">' + L('جرّب صيغة تانية', 'Try another form') + '</button>' +
       '<code>' + esc(F.fbTriesLine(pick && pick.tried)) + '</code>' +
       (embed ? '<code>' + esc(embed) + '</code>' : '') +
       '</details>';

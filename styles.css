@@ -330,7 +330,7 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 }
 .fb-hint-t { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.5; }
 .fb-hint-d { margin: 0; font-size: 11.5px; line-height: 1.7; color: #9aa8c4; }
-.fb-hint-row { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.fb-hint-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; width: 100%; }
 .fb-hint-row .btn { padding-inline: 10px; font-size: 11.5px; }
 .fb-hint-x { font-size: 10.5px; color: #7d8aa5; }
 .fb-hint-x summary { cursor: pointer; }
