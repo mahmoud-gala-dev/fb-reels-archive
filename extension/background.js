@@ -88,16 +88,60 @@ function fraExtract() {
   return { url: (canon && canon.href) || href, title: title, titleSource: titleSource, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
 }
 
+/* v179: البيانات بتوصل للبانل في رابط النافذة نفسها (base64 في الهاش) —
+   مفيش أي اعتماد على chrome.storage.session (مش موجود في كروم أقدم من 102،
+   وكان بيخلي الكليك يمين يعمل «ولا حاجة» من غير أي رسالة). */
+function packPayload(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data || {}));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/* أي فشل لازم يبان: شارة حمراء على أيقونة الإضافة + عنوان فيه السبب + رسالة جوه البانل */
+function flagError(msg) {
+  try {
+    chrome.action.setBadgeText({ text: '!' });
+    chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    chrome.action.setTitle({ title: 'أرشيف ريلز — ' + msg });
+  } catch (e) { /* تجاهل */ }
+}
+
+function clearFlag() {
+  try {
+    chrome.action.setBadgeText({ text: '' });
+    chrome.action.setTitle({ title: 'أضف لأرشيف الريلز' });
+  } catch (e) { /* تجاهل */ }
+}
+
 function openPanel(data) {
   const token = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  chrome.storage.session.set({ ['fra.ext.pending.' + token]: data }).then(() => {
-    chrome.windows.create({
-      url: chrome.runtime.getURL('panel.html?token=' + token),
-      type: 'popup',
-      width: 430,
-      height: 640
+  let rel = 'panel.html?token=' + token;
+  try {
+    const packed = packPayload(data);
+    if (packed.length < 6000) {
+      rel += '#p=' + packed; // الحالة الأساسية: مفيش أي storage
+    } else {
+      // حمولة كبيرة (مصغرة data:) — بنحطها في التخزين المحلي ونمسحها بعد ١٠ دقايق
+      chrome.storage.local.set({ ['fra.ext.pending.' + token]: data });
+      setTimeout(() => { try { chrome.storage.local.remove('fra.ext.pending.' + token); } catch (e) { /* تجاهل */ } }, 10 * 60 * 1000);
+    }
+  } catch (e) {
+    flagError('مش قادر أجهّز بيانات الريل');
+  }
+  const url = chrome.runtime.getURL(rel);
+  const fallbackTab = () => {
+    try {
+      chrome.tabs.create({ url: url }, (t) => {
+        if (chrome.runtime.lastError || !t) flagError('مش قادر أفتح نافذة الإضافة');
+      });
+    } catch (e) { flagError('مش قادر أفتح نافذة الإضافة'); }
+  };
+  try {
+    chrome.windows.create({ url: url, type: 'popup', width: 430, height: 660 }, (w) => {
+      if (chrome.runtime.lastError || !w) fallbackTab();
     });
-  });
+  } catch (e) { fallbackTab(); }
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -114,7 +158,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     }
   } catch (e) {
     data.error = String((e && e.message) || e);
+    flagError('مقدرتش أقرا الصفحة');
   }
+  if (!data.url) { data.error = 'مفيش رابط في الصفحة دي'; flagError('مفيش رابط في الصفحة دي'); }
+  clearFlag();
   openPanel(data);
 });
 
@@ -125,7 +172,8 @@ chrome.action.onClicked.addListener(async (tab) => {
       const res = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fraExtract });
       if (res && res[0] && res[0].result) data = res[0].result;
     }
-  } catch (e) { data.error = String((e && e.message) || e); }
+  } catch (e) { data.error = String((e && e.message) || e); flagError('مقدرتش أقرا الصفحة'); }
+  if (!data.url) { data.error = 'مفيش رابط في الصفحة دي'; flagError('مفيش رابط في الصفحة دي'); }
   openPanel(data);
 });
 
@@ -295,8 +343,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (!msg || msg.type !== 'fra-pending') return;
-  chrome.storage.session.get('fra.ext.pending.' + msg.token).then((all) => {
+  chrome.storage.local.get('fra.ext.pending.' + msg.token).then((all) => {
     reply((all && all['fra.ext.pending.' + msg.token]) || null);
-  });
+  }).catch(() => reply(null));
   return true;
 });

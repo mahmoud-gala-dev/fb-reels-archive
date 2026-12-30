@@ -103,6 +103,7 @@
     const cur = await NET.current();
     const s = cur && cur.session;
     const issue = NET.issue ? NET.issue() : null;
+    if (!s && $('signCard')) $('signCard').hidden = false;
     $('who').textContent = s && s.email
       ? s.email + (cur.fromApp ? ' · ' + L('الجلسة من الأرشيف ✓') : '') + (issue ? ' · ' + L('مش متصل') : '')
       : L('مش داخل');
@@ -148,6 +149,11 @@
     $('signOut2').textContent = '';
     await refreshWho();
     await loadTags();
+    // v179: بعد الدخول بنكمّل على طول بالريل اللي اتعمله كليك يمين
+    if ($('title').value.trim()) {
+      setStatus(L('داخل ✓ — اضغط «احفظ في الأرشيف» وهيتحفظ الريل اللي عملت عليه كليك يمين.'), 'ok');
+      try { $('save').focus(); } catch (e) { /* تجاهل */ }
+    }
   }
 
   async function save() {
@@ -186,7 +192,18 @@
     renderThumb();
 
     let pending = null;
-    if (hasExt() && token) {
+    // v179: الحمولة بتيجي في الهاش (#p=base64) — مفيش اعتماد على storage.session
+    const hash = String(location.hash || '');
+    const m = /#p=([A-Za-z0-9_-]+)/.exec(hash);
+    if (m) {
+      try {
+        const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        pending = JSON.parse(new TextDecoder().decode(bytes));
+      } catch (e) { pending = null; }
+    }
+    if (!pending && hasExt() && token) {
       pending = await chrome.runtime.sendMessage({ type: 'fra-pending', token: token }).catch(() => null);
     }
     if (!pending) {
@@ -197,6 +214,7 @@
         thumbSource: params.get('thumbSource') || ''
       };
     }
+    if (pending && pending.error) setStatus(L('الإضافة واجهت مشكلة: ') + pending.error, 'bad');
     state.item = { url: pending.url || '', title: pending.title || '', thumb: pending.thumb || '', thumbSource: pending.thumbSource || '' };
     $('url').value = state.item.url;
     $('title').value = state.item.title;
@@ -208,6 +226,7 @@
     renderThumb();
     await refreshWho();
     if (await NET.signedIn()) await loadTags();
+    if (!state.item.url) setStatus(L('مفيش رابط — اقفل النافذة واعمل كليك يمين على الريل تاني.'), 'bad');
   }
 
   $('lang').addEventListener('click', () => { lang = lang === 'en' ? 'ar' : 'en'; applyLang(); renderThumb(); });
