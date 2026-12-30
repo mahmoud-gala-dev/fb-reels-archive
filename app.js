@@ -854,6 +854,11 @@
         const qp = new URLSearchParams(route.q);
         const qv = qp.get('q');
         if (qv != null && qv !== sState.q) sState.q = qv;
+        // v191: الصفحة وحجمها في الرابط — الرجوع من ريل بيرجّعك لنفس الصفحة
+        const pv = Number(qp.get('page') || 0);
+        sState.page = pv > 0 ? pv : 1;
+        const sv = Number(qp.get('size') || 0);
+        if (sv === 25 || sv === 50 || sv === 100) sState.size = sv;
       }
       renderSearch();
     }
@@ -883,6 +888,11 @@
         const qp = new URLSearchParams(route.q);
         const qv = qp.get('q');
         if (qv != null && qv !== sState.q) sState.q = qv;
+        // v191: الصفحة وحجمها في الرابط — الرجوع من ريل بيرجّعك لنفس الصفحة
+        const pv = Number(qp.get('page') || 0);
+        sState.page = pv > 0 ? pv : 1;
+        const sv = Number(qp.get('size') || 0);
+        if (sv === 25 || sv === 50 || sv === 100) sState.size = sv;
       }
       renderSearch();
     }
@@ -890,7 +900,19 @@
   }
 
   /* ===== صفحة البحث والفلترة ===== */
-  const sState = { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or', view: 'large', hasArticle: false, hasRes: false, hasCode: false, noComment: false, domain: '' };
+  const sState = { q: '', tags: [], source: '', fav: false, cover: false, untagged: false, after: '', before: '', sort: 'new', mode: 'or', view: 'large', hasArticle: false, hasRes: false, hasCode: false, noComment: false, domain: '', page: 1, size: 50, sig: '' };
+
+  /* v191: تقليب صفحات البحث — التقطيع في الذاكرة، وتغيير أي فلتر يرجّع لأول صفحة */
+  function sSig() {
+    return JSON.stringify([sState.q, sState.tags, sState.source, sState.fav, sState.cover, sState.untagged, sState.after, sState.before, sState.sort, sState.mode, sState.hasArticle, sState.hasRes, sState.hasCode, sState.noComment, sState.domain]);
+  }
+  function sPageCount(total) { return Math.max(1, Math.ceil(total / Math.max(1, sState.size))); }
+  function sGo(page) {
+    const total = searchView().length;
+    const max = sPageCount(total);
+    sState.page = Math.min(Math.max(1, Math.round(page)), max);
+    renderSearch();
+  }
 
   function searchView() {
     const parsed = F.parseSearch(sState.q);
@@ -1000,9 +1022,16 @@
     $$('[data-sview]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sview === sState.view ? 'true' : 'false'));
 
     renderSearchFacets();
-    const list = searchView();
-    // v156: التنقّل جوه صفحة الريل يتبع نتايج البحث نفسها
-    viewIds = list.map((e) => e.id);
+    const all = searchView();
+    const sig = sSig();
+    if (sig !== sState.sig) { sState.sig = sig; sState.page = 1; }
+    const pages = sPageCount(all.length);
+    if (sState.page > pages) sState.page = pages;
+    if (sState.page < 1) sState.page = 1;
+    const start = (sState.page - 1) * sState.size;
+    const list = all.slice(start, start + sState.size);
+    // v156: التنقّل جوه صفحة الريل يتبع نتايج البحث كلها (مش الصفحة بس)
+    viewIds = all.map((e) => e.id);
     const box = document.getElementById('searchResults');
     box.dataset.view = sState.view;
     box.innerHTML = '';
@@ -1011,6 +1040,26 @@
     box.appendChild(frag);
     const empty = document.getElementById('sqEmpty');
     if (empty) empty.hidden = list.length > 0;
+    const pager = document.getElementById('sqPager');
+    if (pager) {
+      pager.hidden = all.length <= sState.size && sState.page === 1;
+      const info = document.getElementById('sqPageInfo');
+      if (info) {
+        const from = all.length ? start + 1 : 0;
+        const to = Math.min(start + sState.size, all.length);
+        info.textContent = L('صفحة ' + sState.page + ' من ' + pages + ' · ' + from + '–' + to + ' من ' + all.length, 'Page ' + sState.page + ' of ' + pages + ' · ' + from + '–' + to + ' of ' + all.length);
+      }
+      const first = document.getElementById('sqFirst');
+      const prev = document.getElementById('sqPrev');
+      const next = document.getElementById('sqNext');
+      const last = document.getElementById('sqLast');
+      if (first) first.disabled = sState.page <= 1;
+      if (prev) prev.disabled = sState.page <= 1;
+      if (next) next.disabled = sState.page >= pages;
+      if (last) last.disabled = sState.page >= pages;
+      const sizeSel = document.getElementById('sqPageSize');
+      if (sizeSel && sizeSel.value !== String(sState.size)) sizeSel.value = String(sState.size);
+    }
     const count = document.getElementById('sqCount');
     if (count) {
       const bits = [];
@@ -1022,11 +1071,16 @@
       if (sState.untagged) bits.push('بدون تاج');
       if (sState.after) bits.push('من ' + sState.after);
       if (sState.before) bits.push('إلى ' + sState.before);
-      count.textContent = list.length + ' نتيجة من ' + state.entries.length + (bits.length ? ' — ' + bits.join(' · ') : '');
+      count.textContent = all.length + ' نتيجة من ' + state.entries.length + (bits.length ? ' — ' + bits.join(' · ') : '');
     }
-    const hash = '#/search' + (sState.q ? '?q=' + encodeURIComponent(sState.q) : '');
+    const qp2 = new URLSearchParams();
+    if (sState.q) qp2.set('q', sState.q);
+    if (sState.page > 1) qp2.set('page', String(sState.page));
+    if (sState.size !== 50) qp2.set('size', String(sState.size));
+    const qs = qp2.toString();
+    const hash = '#/search' + (qs ? '?' + qs : '');
     if (location.hash !== hash) history.replaceState(null, '', hash);
-    setStatus(L('بحث: ', 'Search: ') + list.length + L(' نتيجة', ' results'));
+    setStatus(L('بحث: ', 'Search: ') + all.length + L(' نتيجة', ' results') + (pages > 1 ? L(' — صفحة ' + sState.page + ' من ' + pages, ' — page ' + sState.page + ' of ' + pages) : ''));
   }
 
   /* ===== الشبكة ===== */
@@ -7459,6 +7513,16 @@
       toast(r && r.ok ? L('اتمسح ' + (r.removed || 0) + ' ملف (' + (Math.round((Number(r.bytes || 0) / (1024 * 1024)) * 10) / 10) + ' ميجا).', 'Removed ' + (r.removed || 0) + ' file(s).') : L('مقدرتش أمسح الملفات — المساعد شغال؟', 'Could not clear the files — is the helper running?'), r && r.ok ? 'ok' : 'warn', 4000);
       void renderHelperBox();
     });
+    const sqFirst = document.getElementById('sqFirst');
+    if (sqFirst) sqFirst.addEventListener('click', () => sGo(1));
+    const sqPrev = document.getElementById('sqPrev');
+    if (sqPrev) sqPrev.addEventListener('click', () => sGo(sState.page - 1));
+    const sqNext = document.getElementById('sqNext');
+    if (sqNext) sqNext.addEventListener('click', () => sGo(sState.page + 1));
+    const sqLast = document.getElementById('sqLast');
+    if (sqLast) sqLast.addEventListener('click', () => sGo(sPageCount(searchView().length)));
+    const sqSize = document.getElementById('sqPageSize');
+    if (sqSize) sqSize.addEventListener('change', () => { sState.size = Number(sqSize.value) || 50; sState.page = 1; renderSearch(); });
     if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
     const swipeInline = document.getElementById('stSwipeInline');
     if (swipeInline) swipeInline.addEventListener('click', () => setSwipe(!swipeOn()));
@@ -9541,6 +9605,9 @@
     route: () => route,
     filter: () => filter,
     searchView: searchView,
+    renderSearch: renderSearch,
+    sState: sState,
+    sGo: sGo,
     currentView: currentView,
     renderGrid: renderGrid,
     routeNow: routeNow,

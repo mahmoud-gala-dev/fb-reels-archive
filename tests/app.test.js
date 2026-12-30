@@ -1933,3 +1933,45 @@ test('v190: زرار وضع التمرير ظاهر بنص واضح في مكا�
   assert.match(doc.getElementById('stSwipe').textContent, /شغال/, 'بيقول شغال');
   assert.match(doc.getElementById('stSwipeInline').textContent, /شغال/, 'واللي في السطر كمان');
 });
+
+test('v191: البحث فيه صفحات — الحجم 25/50/100، أول/سابق/تالي/أخير، والرابط بيحفظ الصفحة', async () => {
+  const entries = Array.from({ length: 120 }, (_, i) => entry({ id: 'p' + i, title: 'ريل بحث ' + i }));
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/search');
+  await new Promise((r) => setTimeout(r, 80));
+  app.sState.q = 'ريل';
+  app.renderSearch();
+  await new Promise((r) => setTimeout(r, 60));
+
+  const cards = () => doc.querySelectorAll('#searchResults .vcard').length;
+  assert.equal(cards(), 50, 'أول صفحة = 50');
+  assert.equal(doc.getElementById('sqPager').hidden, false, 'شريط الصفحات ظاهر');
+  assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 1 من 3/, 'بيقول صفحة 1 من 3');
+  assert.equal(doc.getElementById('sqPrev').disabled, true, 'السابق مقفول في الأولى');
+
+  doc.getElementById('sqNext').click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 2 من 3/);
+  assert.equal(cards(), 50);
+  assert.match(w.location.hash, /page=2/, 'الصفحة في الرابط');
+
+  doc.getElementById('sqLast').click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(cards(), 20, 'آخر صفحة 20');
+  assert.equal(doc.getElementById('sqNext').disabled, true, 'التالي مقفول في الأخيرة');
+
+  const sel = doc.getElementById('sqPageSize');
+  sel.value = '25';
+  sel.dispatchEvent(new w.Event('change'));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(cards(), 25, 'حجم 25');
+  assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 1 من 5/, 'رجعت لأول صفحة');
+
+  doc.getElementById('sqNext').click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 2 من 5/);
+  app.sState.q = 'ريل 1';
+  app.renderSearch();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 1 من/, 'الفلتر الجديد بيرجّع لأول صفحة');
+});
