@@ -827,6 +827,7 @@
     }
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
+    syncSwipeLayer();
     if (els.viewTrash) els.viewTrash.hidden = route.view !== 'trash';
     if (els.viewReview) els.viewReview.hidden = route.view !== 'review';
     if (els.viewArticles) els.viewArticles.hidden = route.view !== 'articles';
@@ -5325,6 +5326,7 @@
         : 'وضع التمرير: تمرير أفقي = الريل التالي، رأسي = اللي قبله';
     }
     if (els.stSwipeHint) els.stSwipeHint.hidden = !on;
+    syncSwipeLayer();
     const inline = document.getElementById('stSwipeInline');
     if (inline) { inline.setAttribute('aria-pressed', on ? 'true' : 'false'); inline.textContent = label; }
     /* v192: نسخة ثابتة في لوحة الريل — بتظهر من غير تشغيل، لأن شريط أدوات المشغل بيتخفي لحد ما الفيديو يشتغل */
@@ -5362,47 +5364,78 @@
     return true;
   }
 
-  function onSwipeWheel(ev) {
-    if (!swipeAllowed(ev)) return;
-    if (Date.now() < SWIPE.lockUntil) { if (ev.cancelable) ev.preventDefault(); return; }
+  /* v196: المشغل بيتغطى بـiframe فيسبوك، والـiframe بياكل الـwheel واللمس (الأحداث مش بتطلع للأب)،
+     فمستحيل نستقبلها على document. الحل: طبقة شفافة (#swipeLayer) فوق المشغل جوه #watchStage،
+     بتستقبل الـwheel واللمس، بتوقف سكرول الصفحة، وبتنفّذ نفس منطق العتبة. */
+  function swipeLayerEl() { return document.getElementById('swipeLayer'); }
+
+  function syncSwipeLayer() {
+    const layer = swipeLayerEl();
+    if (!layer) return;
+    layer.hidden = !(swipeOn() && route && route.view === 'watch');
+  }
+
+  /** لُبّ الحركة — واحد للطبقة وواحد احتياطي على الصفحة */
+  function swipeWheelCore(ev) {
+    if (!swipeOn() || !route || route.view !== 'watch') return false;
     const dx = Number(ev.deltaX || 0);
     const dy = Number(ev.deltaY || 0);
     const adx = Math.abs(dx), ady = Math.abs(dy);
-    if (Math.max(adx, ady) < 4) return;
+    if (Math.max(adx, ady) < 4) return false;
+    if (ev.cancelable) ev.preventDefault();
+    if (Date.now() < SWIPE.lockUntil) return true;
     if (adx > ady) {
-      // أفقي: مفيش سكرول أفقي في الصفحة، فبنمسكه على طول
-      if (ev.cancelable) ev.preventDefault();
       SWIPE.accX += dx;
       if (Math.abs(SWIPE.accX) >= 70) swipeFire(1);
     } else {
-      // رأسي: بنمسك السكرول بس جوه منطقة المشغل، والباقي بيسكرول عادي
-      const inStage = ev.target && ev.target.closest && ev.target.closest('#watchStage');
-      if (!inStage) return;
-      if (ev.cancelable) ev.preventDefault();
       SWIPE.accY += dy;
       if (Math.abs(SWIPE.accY) >= 70) swipeFire(-1);
     }
     clearTimeout(SWIPE.resetTimer);
     SWIPE.resetTimer = setTimeout(() => { SWIPE.accX = 0; SWIPE.accY = 0; }, 400);
+    return true;
   }
 
-  function onSwipeTouchStart(ev) {
-    if (!swipeAllowed(ev)) return;
+  function onSwipeWheel(ev) {
+    /* احتياطي: أي wheel جوه منطقة المشغل ولو الطبقة مش موجودة (بوستر بدون iframe) */
+    const t = ev.target;
+    if (!t || !t.closest || !t.closest('#watchStage')) return;
+    swipeWheelCore(ev);
+  }
+
+  function onLayerWheel(ev) { swipeWheelCore(ev); }
+
+  function swipeTouchStart(ev) {
+    if (!swipeOn()) return;
     const t = (ev.touches || [])[0];
     if (!t) return;
     SWIPE.sx = t.clientX; SWIPE.sy = t.clientY;
   }
 
-  function onSwipeTouchEnd(ev) {
-    if (!swipeAllowed(ev)) return;
+  function swipeTouchMove(ev) {
+    if (!swipeOn() || !route || route.view !== 'watch') return;
+    if (ev.cancelable) ev.preventDefault(); // المود شغال والصباع على المشغل: الصفحة ما تتسكرولش
+    const t = (ev.touches || [])[0];
+    if (!t) return;
+    const dx = t.clientX - SWIPE.sx;
+    const dy = t.clientY - SWIPE.sy;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (Math.max(adx, ady) < 50) return;
+    SWIPE.sx = t.clientX; SWIPE.sy = t.clientY;
+    swipeFire(adx > ady ? 1 : -1);
+  }
+
+  function swipeTouchEnd(ev) {
+    if (!swipeOn()) return;
     const t = (ev.changedTouches || [])[0];
     if (!t) return;
     const dx = t.clientX - SWIPE.sx;
     const dy = t.clientY - SWIPE.sy;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
-    if (Math.abs(dx) > Math.abs(dy)) swipeFire(1);
-    else swipeFire(-1);
+    swipeFire(Math.abs(dx) > Math.abs(dy) ? 1 : -1);
   }
+
+  function swipeTouchCancel() { SWIPE.sx = 0; SWIPE.sy = 0; }
 
   /* ===== إدارة التاجات ===== */
   function renderTagManager() {
@@ -7941,8 +7974,15 @@
     const stDl = document.getElementById('stDownload');
     if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
-    document.addEventListener('touchstart', onSwipeTouchStart, { passive: true });
-    document.addEventListener('touchend', onSwipeTouchEnd, { passive: true });
+    const layer = swipeLayerEl();
+    if (layer) {
+      layer.addEventListener('wheel', onLayerWheel, { passive: false });
+      layer.addEventListener('touchstart', swipeTouchStart, { passive: true });
+      layer.addEventListener('touchmove', swipeTouchMove, { passive: false });
+      layer.addEventListener('touchend', swipeTouchEnd, { passive: true });
+      layer.addEventListener('touchcancel', swipeTouchCancel, { passive: true });
+    }
+    syncSwipeLayer();
     renderSwipe();
     const stCinema = document.getElementById('stCinema');
     if (stCinema) stCinema.addEventListener('click', () => {
@@ -10086,6 +10126,8 @@
     playFbServer: playFbServer,
     serverCfg: serverCfg,
     pageVersion: pageVersion,
+    syncSwipeLayer: syncSwipeLayer,
+    swipeWheelCore: swipeWheelCore,
     txExtract: txExtract,
     txSummarizeNow: txSummarizeNow,
     txTestKeyNow: txTestKeyNow,

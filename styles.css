@@ -3159,3 +3159,9 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 #txStatus[data-kind="warn"] { color: var(--warn, #e0a33a); }
 #txStatus[data-kind="bad"], #txKeyOut[data-kind="bad"] { color: var(--danger, #e5534b); }
 #txKeyOut[data-kind="ok"] { color: var(--ok, #35c46b); }
+
+/* ===== v196: طبقة إيماءات فوق المشغل — الـiframe بياكل الـwheel واللمس ===== */
+.swipe-layer {
+  position: absolute; inset: 0; z-index: 3;
+  background: transparent; touch-action: none; cursor: ns-resize;
+}

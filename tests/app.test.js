@@ -1684,13 +1684,14 @@ test('v182: وضع التمرير — مقفول افتراضيًا، أفقي =
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(app.route().id, 's1', 'رأسي رجّعه للسابق');
 
-  // المس: سحب أفقي = التالي
+  // المس: سحب أفقي = التالي — من v196 اللمس بيوصل للطبقة الشفافة فوق المشغل
   await new Promise((r) => setTimeout(r, 620));
+  const layerEl = doc.getElementById('swipeLayer');
   const touch = (type, x, y) => {
     const t = new w.Event(type, { bubbles: true, cancelable: true });
     t.touches = type === 'touchstart' ? [{ clientX: x, clientY: y }] : [];
     t.changedTouches = type === 'touchend' ? [{ clientX: x, clientY: y }] : [];
-    stage.dispatchEvent(t);
+    (layerEl || stage).dispatchEvent(t);
   };
   touch('touchstart', 200, 200);
   touch('touchend', 60, 205);
@@ -2104,4 +2105,55 @@ test('v194: أدوات مساعدة — رقم فيديو يوتيوب، وتح�
   assert.equal(app.ytVideoId('https://www.facebook.com/reel/1'), '');
   const txt = app.captionsXmlToText('<text start="0">a &lt;b&gt;</text><text start="60">two</text>');
   assert.equal(txt, '[00:00] a <b>\n[01:00] two');
+});
+
+test('v196: وضع التمرير — الطبقة الشفافة فوق المشغل بتستقبل الـwheel واللمس (الـiframe بياكلهم)', async () => {
+  const entries = [entry({ id: 'a1', title: 'أول' }), entry({ id: 'a2', title: 'تاني' }), entry({ id: 'a3', title: 'تالت' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/a2');
+  await new Promise((r) => setTimeout(r, 80));
+  const layer = doc.getElementById('swipeLayer');
+  assert.ok(layer, 'الطبقة موجودة جوه المشغل');
+  assert.equal(layer.closest('#watchStage') !== null, true, 'وجوه منطقة المشغل');
+  assert.equal(layer.hidden, true, 'مخفية والمود مقفول');
+
+  // المود مقفول: الـwheel مابيعملش حاجة
+  layer.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 200, cancelable: true, bubbles: true }));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(app.route().id, 'a2', 'مفيش تنقّل والمود مقفول');
+
+  doc.getElementById('stSwipeTop').click();
+  assert.equal(layer.hidden, false, 'الطبقة ظهرت مع تشغيل المود');
+
+  // رأسي لتحت = اللي قبله، والصفحة ما تتسكرولش
+  const down = new w.WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
+  layer.dispatchEvent(down);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().id, 'a1', 'رأسي لتحت راح للريل اللي قبله');
+  assert.equal(down.defaultPrevented, true, 'ومنع سكرول الصفحة');
+
+  // نستنى قفل الحركة بعدين أفقي = اللي بعده
+  await new Promise((r) => setTimeout(r, 600));
+  const right = new w.WheelEvent('wheel', { deltaX: 120, cancelable: true, bubbles: true });
+  layer.dispatchEvent(right);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().id, 'a2', 'أفقي راح للريل اللي بعده');
+});
+
+test('v196: وضع التمرير — لمسة على الطبقة بتنقّل (touchend بعد 60px)', async () => {
+  const entries = [entry({ id: 'b1' }), entry({ id: 'b2' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/b2');
+  await new Promise((r) => setTimeout(r, 80));
+  const layer = doc.getElementById('swipeLayer');
+  assert.equal(layer.hidden, false, 'الطبقة ظاهرة');
+  const mkTouch = (x, y) => ({ clientX: x, clientY: y });
+  const start = new w.Event('touchstart', { bubbles: true, cancelable: true });
+  start.touches = [mkTouch(100, 200)];
+  layer.dispatchEvent(start);
+  const end = new w.Event('touchend', { bubbles: true, cancelable: true });
+  end.changedTouches = [mkTouch(100, 300)];
+  layer.dispatchEvent(end);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().id, 'b1', 'سحب لتحت = الريل اللي قبله');
 });
