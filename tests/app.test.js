@@ -2436,7 +2436,7 @@ test('v212: إحصائيات موسّعة + كشف التكرار بنفس هو�
   assert.equal(groups[0].entries.length, 2, 'فيها ريلين');
   app.renderStats();
   const extra = doc.getElementById('statsExtra').textContent;
-  assert.match(extra, /أكتر تاجات/, 'أكتر التاجات');
+  assert.match(extra, /أكتر تاجات: فضاء/, 'أكتر التاجات بالاسم مش undefined');
   assert.match(extra, /ما اتفتحش: 2/, 'عدد اللي ما اتفتحش');
   assert.match(extra, /مكرر: 1/, 'وعدد مجموعات التكرار');
 });

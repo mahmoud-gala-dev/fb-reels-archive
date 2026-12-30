@@ -1209,7 +1209,7 @@
     if (!total) { els.stats.textContent = 'لسه فاضي'; return; }
     const newest = state.entries.reduce((a, b) => (String(a.createdAt) > String(b.createdAt) ? a : b));
     els.stats.textContent = total + ' ريل · ' + tags + ' تاج · آخر إضافة ' + F.formatDate(newest.createdAt);
-    const top = F.tagCounts(state.entries).slice(0, 5).map((t) => (t.name || t.key) + ' ' + t.count).join(' · ');
+    const top = F.tagCounts(state.entries).slice(0, 5).map((t) => t.tag + ' ' + t.count).join(' · ');
     const never = state.entries.filter((e) => !Number(e.opens)).length;
     const dups = duplicateGroups().length;
     const line = [];
@@ -1225,7 +1225,12 @@
     try {
       const n = F.normalizeUrl(url);
       if (!n || !n.ok) return '';
-      return String(n.id || n.url || '').replace(/\/+$/, '');
+      if (n.id) return String(n.id);
+      /* مفيش id (رابط مش ريل): بنقارن بالمسار من غير باراميترات التتبع */
+      try {
+        const u = new URL(n.url);
+        return (u.hostname.replace(/^www\./, '') + u.pathname).replace(/\/+$/, '');
+      } catch (e) { return String(n.url || ''); }
     } catch (e) { return ''; }
   }
 
