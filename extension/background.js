@@ -221,6 +221,58 @@ async function appSessionFromTabs() {
 }
 
 /* ===== ميديا الريل: بنجيب رابط التشغيل من صفحة فيسبوك بجلسته، وبعدين ننزّل البايتات ===== */
+function unescAll(v) {
+  return String(v || '').replace(/\\u0025/g, '%').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\u003D/g, '=');
+}
+
+/* v183: رابط الميديا من صفحة الريل بجلسة المستخدم + غلاف + صلاحية + كاش */
+async function resolveFbMediaDeep(url) {
+  const cacheKey = 'fra.media.' + String(url || '');
+  try {
+    const got = await chrome.storage.local.get(cacheKey);
+    const row = got && got[cacheKey];
+    if (row && row.video && Number(row.exp || 0) > Date.now() + 30000) return Object.assign({}, row, { cached: true });
+  } catch (e) { /* تجاهل */ }
+  const first = await resolveFbMedia(url);
+  let out = { ok: false, reason: 'no-media', status: first.status, video: first.video, audio: first.audio };
+  // رابط مشاركة: بنقرا الصفحة ونطلع الرابط الأصلي منها ونعيد المحاولة
+  if (!first.video) {
+    try {
+      const res = await fetch(url, { credentials: 'include' });
+      const html = await res.text();
+      const canon = (/"canonical":"([^"]+)"/.exec(html) || /<link[^>]+rel="canonical"[^>]+href="([^"]+)"/.exec(html) || [])[1];
+      if (canon) {
+        const second = await resolveFbMedia(unescAll(canon));
+        if (second.video) out = { ok: true, status: second.status, video: second.video, audio: second.audio, page: unescAll(canon) };
+      }
+    } catch (e) { /* تجاهل */ }
+  } else {
+    out = { ok: true, status: first.status, video: first.video, audio: first.audio, page: url };
+  }
+  if (!out.ok) return out;
+  // الغلاف من صفحة الريل نفسها
+  let poster = '';
+  try {
+    const res = await fetch(url, { credentials: 'include' });
+    const html = await res.text();
+    poster = unescAll((/"preferred_thumbnail":\{[^}]*"uri":"([^"]+)"/.exec(html) || /<meta[^>]+property="og:image"[^>]+content="([^"]+)"/.exec(html) || [])[1] || '');
+  } catch (e) { /* تجاهل */ }
+  const exp = mediaExpiry(out.video);
+  const row = { ok: true, video: out.video, audio: out.audio || '', poster: poster, exp: exp, page: out.page || url, via: 'ext' };
+  try { await chrome.storage.local.set({ [cacheKey]: row }); } catch (e) { /* تجاهل */ }
+  return row;
+}
+
+/* صلاحية رابط فيسبوك: وقت الانتهاء hex في باراميتر oe، وإلا ٤٥ دقيقة */
+function mediaExpiry(src) {
+  const now = Date.now();
+  const m = /[?&]oe=([0-9a-fA-F]{8})(?:&|$)/.exec(String(src || ''));
+  if (!m) return now + 45 * 60 * 1000;
+  const at = parseInt(m[1], 16) * 1000;
+  if (!at || at <= now) return now;
+  return Math.min(at - 60000, now + 6 * 60 * 60 * 1000);
+}
+
 async function resolveFbMedia(url) {
   const res = await fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html,application/xhtml+xml' } });
   const html = await res.text();
@@ -344,6 +396,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg && msg.type === 'fra-app-session') {
     appSessionFromTabs().then(reply);
+    return true;
+  }
+  if (msg && msg.type === 'fra-resolve-media') {
+    resolveFbMediaDeep(msg.url).then((r) => reply(r)).catch((e) => reply({ ok: false, reason: 'error', message: String((e && e.message) || e) }));
     return true;
   }
   if (msg && msg.type === 'fra-archive-state') {

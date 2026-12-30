@@ -114,6 +114,14 @@
       window.postMessage({ type: 'fra-pong', reqId: d.reqId }, location.origin);
       return;
     }
+    // v183: الصفحة بتطلب من الإضافة تجيب رابط الميديا نفسه (بجلسة فيسبوك بتاعته)
+    if (d.type === 'fra-resolve-media') {
+      const rid = d.reqId;
+      Promise.resolve(chrome.runtime.sendMessage({ type: 'fra-resolve-media', url: d.url }))
+        .then((res) => window.postMessage({ type: 'fra-resolve-media-ok', reqId: rid, data: res || { ok: false, reason: 'no-answer' } }, location.origin))
+        .catch((e) => window.postMessage({ type: 'fra-resolve-media-ok', reqId: rid, data: { ok: false, reason: 'bridge', message: String((e && e.message) || e) } }, location.origin));
+      return;
+    }
     if (d.type !== 'fra-media-request') return;
     const reqId = d.reqId;
     const url = d.url;

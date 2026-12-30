@@ -1704,3 +1704,27 @@ test('v182: وضع التمرير — مقفول افتراضيًا، أفقي =
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(app.route().id, 's2', 'وهو مقفول مفيش تنقّل بالتمرير');
 });
+
+test('v183: طلب رابط الميديا من الإضافة — بيرجّع بيانات الإضافة لما ترد، وnull لما الإضافة مش موجودة', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'm1' })], prefs: {} } });
+  // من غير إضافة: مفيش انتظار ومفيش قيمة
+  const none = await app.fbResolveViaExt('https://www.facebook.com/reel/123');
+  assert.equal(none, null, 'من غير إضافة بيرجّع null على طول');
+
+  // الإضافة موجودة: بنعلن وجودها ونرد على الطلب
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  w.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (!d || d.type !== 'fra-resolve-media') return;
+    w.postMessage({
+      type: 'fra-resolve-media-ok',
+      reqId: d.reqId,
+      data: { ok: true, video: 'https://scontent.example/v.mp4', audio: 'https://scontent.example/a.mp4', poster: 'https://scontent.example/p.jpg', exp: Date.now() + 600000, via: 'ext' }
+    }, '*');
+  });
+  const got = await app.fbResolveViaExt('https://www.facebook.com/reel/123');
+  assert.ok(got, 'رجّع بيانات');
+  assert.match(got.video, /v\.mp4/, 'رابط الفيديو');
+  assert.match(got.audio, /a\.mp4/, 'مسار الصوت');
+  assert.match(got.poster, /p\.jpg/, 'الغلاف');
+});

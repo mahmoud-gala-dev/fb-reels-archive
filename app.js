@@ -3186,6 +3186,30 @@
     return document.documentElement.getAttribute('data-fra-ext') === '1' && !extDead;
   }
 
+  /* v183: الإضافة بجلسة فيسبوك بتاعته هي اللي تجيب رابط الميديا نفسه (فيديو + صوت + غلاف).
+     الوسيط الخارجي (jina) بيفشل مع الريلز اللي محتاجة دخول، فالإضافة هي الطريق الأول. */
+  function fbResolveViaExt(url) {
+    return new Promise((resolve) => {
+      if (!url || !fraExtPresent()) { resolve(null); return; }
+      const reqId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        resolve(val);
+      };
+      const onMsg = (ev) => {
+        const d = ev && ev.data;
+        if (!d || d.type !== 'fra-resolve-media-ok' || d.reqId !== reqId) return;
+        done(d.data && d.data.ok ? d.data : null);
+      };
+      window.addEventListener('message', onMsg);
+      try { window.postMessage({ type: 'fra-resolve-media', url: url, reqId: reqId }, '*'); } catch (e) { done(null); return; }
+      setTimeout(() => done(null), 12000);
+    });
+  }
+
   /* v154: الإضافة ممكن تكون متسطّبة بس مش بترد (الكونتنت سكريبت مات بعد تحديث الإضافة،
      أو الإضافة اتشالت من غير ريفريش). بنسألها «إنت موجودة؟» قبل ما نستناها 45 ثانية. */
   const EXT_PING_MS = 1200;
@@ -3633,9 +3657,18 @@
     return String(row.v);
   }
 
-  function fbMediaCacheSet(url, src) {
+  /* v183: مسار الصوت لما فيسبوك يبعته لوحده (DASH) — بنشغّله متزامن مع الفيديو */
+  function fbMediaCacheGetAudio(url) {
+    const row = fbCacheAll(FB_MEDIA_KEY)[url];
+    if (!row || !row.a) return '';
+    const exp = Number(row.exp) || 0;
+    if (exp && Date.now() > exp) return '';
+    return String(row.a);
+  }
+
+  function fbMediaCacheSet(url, src, audio) {
     const all = fbCacheAll(FB_MEDIA_KEY);
-    all[url] = { v: String(src), at: Date.now(), exp: F.fbMediaExpiry(src, Date.now()) };
+    all[url] = { v: String(src), a: audio ? String(audio) : '', at: Date.now(), exp: F.fbMediaExpiry(src, Date.now()) };
     const ids = Object.keys(all);
     if (ids.length > 200) {
       ids.sort((a, b) => (Number(all[a].at) || 0) - (Number(all[b].at) || 0));
@@ -3721,6 +3754,11 @@
   /* بنجرّب كل صيغ رابط الريل (reel/<id>، watch?v=<id>) لحد ما صفحة ترجّع رابط MP4 */
   async function fbFetchDirectMedia(entry) {
     const info = F.normalizeUrl(entry && entry.url);
+    // v183: الإضافة الأول — بتقرا صفحة الريل بجلسة المستخدم وترجّع الميديا + الغلاف
+    const viaExt = await fbResolveViaExt((info && info.url) || (entry && entry.url));
+    if (viaExt && viaExt.video) {
+      return { src: viaExt.video, audio: viaExt.audio || '', hd: viaExt.video, sd: '', poster: viaExt.poster || '', exp: Number(viaExt.exp) || 0, page: viaExt.page || '', reached: true, via: 'ext' };
+    }
     const target = F.fbEmbedTarget(entry && entry.url);
     const pages = [];
     const push = (u) => { if (u && pages.indexOf(u) === -1) pages.push(u); };
@@ -3786,6 +3824,38 @@
     }
     const vid = nativeVideo();
     if (!vid) return;
+    /* v183: فيسبوك بيبعت الفيديو والصوت مسارين منفصلين في الريلز الجديدة.
+       بنشغّل مسار الصوت في عنصر صوت متزامن مع الصورة، بدل ما نرجع لمشغل فيسبوك اللي بيطلب دخول. */
+    const audioSrc = o.audio ? String(o.audio) : '';
+    if (audioSrc && els.watchFrame) {
+      let aud = els.watchFrame.querySelector('audio#fbAudioTrack');
+      if (!aud) {
+        aud = document.createElement('audio');
+        aud.id = 'fbAudioTrack';
+        aud.preload = 'auto';
+        aud.src = audioSrc;
+        els.watchFrame.appendChild(aud);
+      }
+      const syncAudio = (force) => {
+        try {
+          if (force || Math.abs((Number(aud.currentTime) || 0) - (Number(vid.currentTime) || 0)) > 0.35) aud.currentTime = vid.currentTime;
+        } catch (e) { /* تجاهل */ }
+      };
+      vid.muted = true;
+      vid.addEventListener('play', () => { syncAudio(true); try { aud.play().catch(() => {}); } catch (e) { /* تجاهل */ } });
+      vid.addEventListener('playing', () => { syncAudio(true); try { aud.play().catch(() => {}); } catch (e) { /* تجاهل */ } });
+      vid.addEventListener('pause', () => { try { aud.pause(); } catch (e) { /* تجاهل */ } });
+      vid.addEventListener('seeking', () => syncAudio(true));
+      vid.addEventListener('seeked', () => syncAudio(true));
+      vid.addEventListener('timeupdate', () => syncAudio(false));
+      vid.addEventListener('ended', () => { try { aud.pause(); } catch (e) { /* تجاهل */ } });
+      vid.addEventListener('ratechange', () => { try { aud.playbackRate = vid.playbackRate; } catch (e) { /* تجاهل */ } });
+      vid.addEventListener('volumechange', () => { try { aud.volume = vid.volume; aud.muted = vid.muted; } catch (e) { /* تجاهل */ } });
+      if (els.stHint) {
+        els.stHint.textContent = L('فيديو وصوت الريل من فيسبوك مباشرة — متزامنين جوه مشغل الأرشيف.', 'The reel video and audio stream directly, synced in the archive player.');
+        els.stHint.hidden = false;
+      }
+    }
     const rate = Number(state.prefs && state.prefs.rate) || 1;
     const info = F.normalizeUrl(entry && entry.url);
     const key = (info && info.url) || String((entry && entry.url) || '');
@@ -3857,9 +3927,11 @@
     const key = (info && info.url) || String(entry.url || '');
     const savedState = fbStateGet(key) || {};
     const cached = savedState.src || fbMediaCacheGet(key);
+    const cachedAudio = fbMediaCacheGetAudio(key);
     if (cached) {
       // v169: مفيش طلب شبكة خالص — بنشغّل من الحالة المحفوظة (الرابط + الموضع)
       fbDirectMount(entry, cached, {
+        audio: cachedAudio,
         onFallback: () => { fbStateDropSrc(key); fbMediaCacheDrop(key); mediaFallback(entry); },
         onError: () => { fbStateDropSrc(key); fbMediaCacheDrop(key); void playFbDirect(entry, width, height); }
       });
@@ -3877,10 +3949,11 @@
       else fbPanel('unavailable', entry);
       return;
     }
-    fbMediaCacheSet(key, got.src);
-    fbStateSet(key, { src: got.src, exp: F.fbMediaExpiry(got.src, Date.now()) }, true);
+    fbMediaCacheSet(key, got.src, got.audio);
+    fbStateSet(key, { src: got.src, exp: Number(got.exp) || F.fbMediaExpiry(got.src, Date.now()) }, true);
     const alt = got.sd && got.sd !== got.src ? got.sd : '';
     fbDirectMount(entry, got.src, {
+      audio: got.audio || '',
       onFallback: () => { fbMediaCacheDrop(key); mediaFallback(entry); },
       onError: () => {
         if (alt) {
@@ -9057,6 +9130,7 @@
   window.FRA_APP = {
     booted: () => !!bootedOnce,
     swipeOn: swipeOn,
+    fbResolveViaExt: fbResolveViaExt,
     setSwipe: setSwipe,
     stepWatch: stepWatch,
     state: () => state,
