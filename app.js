@@ -3606,7 +3606,10 @@
      المصغرات)، بنستخرج رابط MP4 الموقّع من JSON الصفحة، وبنشغّله في <video controls>
      بتاعنا. مشغل فيسبوك بقى احتياطي بس (زرار «المشغل الرسمي»). */
   const FB_MEDIA_KEY = 'fra.fb.media.v1';
-  const FB_MEDIA_MS = 20000;
+  // v172: كل طلب ليه سقف ١٢ ثانية، والمجموع كله ٣٠ ثانية — بعدها بنقول الحقيقة
+  // بدل ما الشاشة تفضل «بجهّز الفيديو» للأبد (زي ما كان بيحصل مع روابط المشاركة).
+  const FB_MEDIA_MS = 12000;
+  const FB_MEDIA_TOTAL_MS = 30000;
   let fbDirectToken = 0;
 
   function fbMediaCacheGet(url) {
@@ -3714,10 +3717,15 @@
       if (got) push(got);
     }
     F.fbHrefVariants(entry && entry.url).forEach((c) => push(c.href));
-    if (!pages.length && info && info.url) push(info.url);
+    // v172: صفحة رابط المشاركة نفسها فيها بيانات الفيديو (اتأكدت منها)، فبنجرّبها كخطة أخيرة
+    // بدل ما نقعد نستنى تحويل الرابط — وده اللي كان بيسيب ريلز المشاركة معلّقة على «بجهّز الفيديو».
+    if (info && info.url) push(info.url);
     let reached = false;
+    const started = Date.now();
     for (let i = 0; i < pages.length; i++) {
-      const res = await fbFetchHtml('https://r.jina.ai/' + pages[i], { 'X-Return-Format': 'html' }, FB_MEDIA_MS);
+      const left = FB_MEDIA_TOTAL_MS - (Date.now() - started);
+      if (left < 3000) break;
+      const res = await fbFetchHtml('https://r.jina.ai/' + pages[i], { 'X-Return-Format': 'html' }, Math.min(FB_MEDIA_MS, left));
       if (!res.ok || !res.text) continue;
       reached = true;
       const got = F.fbMediaFromHtml(res.text);
