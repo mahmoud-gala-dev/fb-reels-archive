@@ -170,10 +170,86 @@
 
   async function signOut() { await setSession(null); }
 
+  /* v180: تاجات الأرشيف الحقيقية = جدول tags (الاسم/اللون/الإخفاء) + كل التاجات اللي
+     مستخدمة في الريلز (عشان اللي في الأرشيف أكتر من جدول tagMeta)، ومعاها العدّاد. */
   async function listTags() {
-    const r = await req('/rest/v1/tags?select=key,name,color&order=key.asc');
+    const r = await req('/rest/v1/tags?select=key,name,color,hidden&order=key.asc');
     if (!r.ok) return { ok: false, reason: r.reason || 'http-' + r.status, status: r.status };
-    return { ok: true, tags: Array.isArray(r.json) ? r.json : [] };
+    const meta = Array.isArray(r.json) ? r.json : [];
+    const counts = {};
+    const reels = await req('/rest/v1/reels?select=tags');
+    if (reels.ok && Array.isArray(reels.json)) {
+      reels.json.forEach((row) => {
+        (Array.isArray(row.tags) ? row.tags : []).forEach((t) => {
+          const k = String(t || '').trim();
+          if (k) counts[k] = (counts[k] || 0) + 1;
+        });
+      });
+    }
+    const byKey = new Map();
+    meta.forEach((t) => {
+      const key = String(t.key || '').trim();
+      if (!key) return;
+      byKey.set(key, { key: key, name: t.name || key, color: t.color || '', hidden: !!t.hidden, count: counts[key] || 0 });
+    });
+    Object.keys(counts).forEach((key) => {
+      if (!byKey.has(key)) byKey.set(key, { key: key, name: key, color: '', hidden: false, count: counts[key] });
+    });
+    const tags = Array.from(byKey.values())
+      .filter((t) => !t.hidden)
+      .sort((a, b) => (b.count - a.count) || a.key.localeCompare(b.key));
+    return { ok: true, tags: tags, fromArchive: true };
+  }
+
+  async function listFolders() {
+    const r = await req('/rest/v1/folders?select=id,name&order=name.asc');
+    if (!r.ok) return { ok: false, reason: r.reason || 'http-' + r.status };
+    return { ok: true, folders: Array.isArray(r.json) ? r.json : [] };
+  }
+
+  async function listSections() {
+    const r = await req('/rest/v1/sections?select=id,name&order=name.asc');
+    if (!r.ok) return { ok: false, reason: r.reason || 'http-' + r.status };
+    return { ok: true, sections: Array.isArray(r.json) ? r.json : [] };
+  }
+
+  async function createFolder(name) {
+    const auth = await ensure();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    const clean = String(name || '').trim();
+    if (!clean) return { ok: false, reason: 'empty' };
+    const row = { id: 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: clean, created_at: new Date().toISOString(), user_id: auth.session.user_id };
+    const r = await req('/rest/v1/folders?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: [row], session: auth.session });
+    if (!r.ok) return { ok: false, reason: 'http-' + r.status, message: r.text };
+    return { ok: true, folder: { id: row.id, name: clean } };
+  }
+
+  async function createSection(name) {
+    const auth = await ensure();
+    if (!auth.ok) return { ok: false, reason: auth.reason };
+    const clean = String(name || '').trim();
+    if (!clean) return { ok: false, reason: 'empty' };
+    const row = { id: 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: clean, created_at: new Date().toISOString(), user_id: auth.session.user_id };
+    const r = await req('/rest/v1/sections?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: [row], session: auth.session });
+    if (!r.ok) return { ok: false, reason: 'http-' + r.status, message: r.text };
+    return { ok: true, section: { id: row.id, name: clean } };
+  }
+
+  /* v180: المصغرة الحقيقية للريل — نفس مصدر التطبيق (og:image من صفحة الريل عن طريق jina).
+     لو مفيش، بنرجع '' (والبانل يعرض placeholder محايد) بدل أي فريم عشوائي. */
+  async function fetchPoster(url) {
+    try {
+      const info = root.FRA.normalizeUrl(url || '');
+      if (!info || !info.ok) return '';
+      const target = root.FRA.fbEmbedTarget ? root.FRA.fbEmbedTarget(info.url) : null;
+      const page = (target && target.ok && target.href) ? target.href : info.url;
+      const res = await fetch('https://r.jina.ai/' + page, { headers: { 'X-Return-Format': 'html' } });
+      if (!res.ok) return '';
+      const html = await res.text();
+      const m = /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i.exec(html) ||
+        /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(html);
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
   }
 
   /** حفظ عنصر جديد — نفس شكل صف التطبيق بالحرف (entryToRow من cloud-core.js) */
@@ -193,6 +269,10 @@
     }, now);
     if (!entry) return { ok: false, reason: 'bad-url' };
     entry.posterUrl = /^https?:\/\//i.test(thumb) && thumb.length < 2048 ? thumb : '';
+    // v180: الفولدر/القسم/الملاحظات كمان — البانل بقى جسر كامل للأرشيف
+    entry.folderId = String(input.folderId || '');
+    entry.sectionId = String(input.sectionId || '');
+    if (input.notes) entry.comments = [{ id: 'c_' + now, text: String(input.notes).slice(0, 4000), createdAt: now }];
     const row = root.FRA_CLOUD_CORE.entryToRow(entry);
     row.user_id = auth.session.user_id;
     row.rev = 1; // نفس بداية التطبيق، عشان الدمج مايتلخبطش
@@ -260,7 +340,9 @@
   root.FRA_NET = {
     cfg: CFG, configured: configured, session: session, signedIn: signedIn,
     signIn: signIn, refresh: refresh, ensure: ensure, signOut: signOut,
-    listTags: listTags, saveItem: saveItem, fallbackThumb: fallbackThumb, req: req,
+    listTags: listTags, listFolders: listFolders, listSections: listSections,
+    createFolder: createFolder, createSection: createSection, fetchPoster: fetchPoster,
+    saveItem: saveItem, fallbackThumb: fallbackThumb, req: req,
     appSession: appSession, current: current,
     issue: issueState, retryInMs: retryInMs
   };

@@ -39,6 +39,10 @@
   let lang = 'ar';
   const L = (ar) => (lang === 'en' ? (DICT[ar] || ar) : ar);
 
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
   function applyLang() {
     const html = document.documentElement;
     html.lang = lang; html.dir = lang === 'en' ? 'ltr' : 'rtl';
@@ -61,7 +65,7 @@
   }
 
   /* ===== الحالة ===== */
-  const state = { tags: [], selected: [], item: { url: '', title: '', thumb: '', thumbSource: '' } };
+  const state = { tags: [], selected: [], folders: [], sections: [], tagQuery: '', item: { url: '', title: '', thumb: '', thumbSource: '' } };
 
   function renderThumb() {
     const src = state.item.thumb || NET.fallbackThumb(state.item.url || '');
@@ -75,14 +79,16 @@
   function renderTags() {
     const box = $('tagList');
     box.innerHTML = '';
-    state.tags.forEach((t) => {
+    const q = String(state.tagQuery || '').trim().toLowerCase();
+    const list = q ? state.tags.filter((t) => (t.key + ' ' + (t.name || '')).toLowerCase().indexOf(q) !== -1) : state.tags;
+    list.forEach((t) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip';
       b.dataset.tag = t.key;
       b.setAttribute('aria-pressed', state.selected.indexOf(t.key) > -1 ? 'true' : 'false');
       if (t.color) b.style.setProperty('--tc', t.color);
-      b.innerHTML = '<span class="dot"></span>' + t.name;
+      b.innerHTML = '<span class="dot"></span>' + esc(t.name || t.key) + (typeof t.count === 'number' && t.count ? ' <b class="cnt">' + t.count + '</b>' : '');
       b.addEventListener('click', () => {
         const i = state.selected.indexOf(t.key);
         if (i === -1) state.selected.push(t.key); else state.selected.splice(i, 1);
@@ -115,12 +121,106 @@
     else if ($('status').dataset.kind === 'bad') setStatus('', '');
   }
 
+  /* v180: التاجات بتيجي من الأرشيف الحقيقي (tags + تاجات الريلز + العدّاد).
+     لو الأرشيف مش متاح، البانل يقولها صريح وميعرضش أي تاج من عنده. */
   async function loadTags() {
+    const note = $('tagsNote');
+    if (note) { note.textContent = L('بجيب تاجات أرشيفك…'); note.className = 'hint'; note.dataset.kind = ''; }
     const res = await NET.listTags();
-    if (res.ok) {
-      state.tags = res.tags.filter((t) => !t.hidden);
+    if (!res.ok) {
+      state.tags = [];
+      state.selected = [];
       renderTags();
+      if (note) {
+        note.textContent = res.reason === 'no-session' || res.reason === 'refresh-failed'
+          ? L('مش داخل — سجّل دخول عشان تاجات أرشيفك تظهر هنا.')
+          : L('مش قادر أوصل لأرشيفك دلوقتي (' + (res.reason || 'شبكة') + ') — مفيش تاجات معروضة بدل ما أعرض حاجة مش من أرشيفك.');
+        note.className = 'hint';
+        note.dataset.kind = 'bad';
+      }
+      return;
     }
+    state.tags = res.tags || [];
+    if (note) {
+      note.textContent = state.tags.length
+        ? L(state.tags.length + ' تاج من أرشيفك — دوس على اللي عايزه.')
+        : L('أرشيفك مفيهوش تاجات لسه — اكتب أول تاج تحت.');
+      note.className = 'hint';
+      note.dataset.kind = '';
+    }
+    renderTags();
+  }
+
+  function fillSelect(sel, items, emptyLabel) {
+    if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = '';
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = emptyLabel;
+    sel.appendChild(first);
+    (items || []).forEach((it) => {
+      const o = document.createElement('option');
+      o.value = it.id;
+      o.textContent = it.name;
+      sel.appendChild(o);
+    });
+    sel.value = (items || []).some((it) => it.id === cur) ? cur : '';
+  }
+
+  async function loadFolders() {
+    const res = await NET.listFolders();
+    state.folders = res.ok ? (res.folders || []) : [];
+    fillSelect($('folderSel'), state.folders, L('بدون فولدر'));
+    if (!res.ok && $('folderSel')) $('folderSel').disabled = true;
+  }
+
+  async function loadSections() {
+    const res = await NET.listSections();
+    state.sections = res.ok ? (res.sections || []) : [];
+    fillSelect($('sectionSel'), state.sections, L('بدون قسم'));
+    if (!res.ok && $('sectionSel')) $('sectionSel').disabled = true;
+  }
+
+  async function makeFolder() {
+    const name = ($('newFolder').value || '').trim();
+    if (!name) return;
+    const res = await NET.createFolder(name);
+    if (!res.ok) { setStatus(L('مقدرتش أعمل فولدر: ') + (res.message || res.reason || ''), 'bad'); return; }
+    $('newFolder').value = '';
+    $('newFolderRow').hidden = true;
+    await loadFolders();
+    $('folderSel').value = res.folder.id;
+    setStatus(L('اتعمل الفولدر «' + res.folder.name + '» واتختار.'), 'ok');
+  }
+
+  async function makeSection() {
+    const name = ($('newSection').value || '').trim();
+    if (!name) return;
+    const res = await NET.createSection(name);
+    if (!res.ok) { setStatus(L('مقدرتش أعمل قسم: ') + (res.message || res.reason || ''), 'bad'); return; }
+    $('newSection').value = '';
+    $('newSectionRow').hidden = true;
+    await loadSections();
+    $('sectionSel').value = res.section.id;
+    setStatus(L('اتعمل القسم «' + res.section.name + '» واتختار.'), 'ok');
+  }
+
+  /* v180: المصغرة = غلاف الريل الحقيقي (og:image عبر jina)، وإلا placeholder محايد */
+  async function fixPoster() {
+    if (state.item.thumb) { renderThumb(); return; }
+    const tag = $('thumbTag');
+    if (tag) tag.textContent = L('بجيب غلاف الريل…');
+    const got = await NET.fetchPoster(state.item.url || '');
+    if (got) {
+      state.item.thumb = got;
+      state.item.thumbSource = 'og:image';
+      if ($('thumbUrl')) $('thumbUrl').value = got;
+      if (tag) tag.textContent = L('غلاف الريل من فيسبوك');
+    } else if (tag) {
+      tag.textContent = L('مفيش غلاف متاح — دي صورة مؤقتة');
+    }
+    renderThumb();
   }
 
   function addNewTag() {
@@ -149,6 +249,9 @@
     $('signOut2').textContent = '';
     await refreshWho();
     await loadTags();
+    await loadFolders();
+    await loadSections();
+    void fixPoster();
     // v179: بعد الدخول بنكمّل على طول بالريل اللي اتعمله كليك يمين
     if ($('title').value.trim()) {
       setStatus(L('داخل ✓ — اضغط «احفظ في الأرشيف» وهيتحفظ الريل اللي عملت عليه كليك يمين.'), 'ok');
@@ -170,7 +273,10 @@
       url: state.item.url,
       title: $('title').value,
       tags: state.selected,
-      thumb: state.item.thumb
+      thumb: state.item.thumb,
+      folderId: ($('folderSel') || {}).value || '',
+      sectionId: ($('sectionSel') || {}).value || '',
+      notes: ($('notes') || {}).value || ''
     });
     btn.disabled = false;
     if (!res.ok) {
@@ -225,7 +331,11 @@
     }
     renderThumb();
     await refreshWho();
-    if (await NET.signedIn()) await loadTags();
+    // v180: بنحمّل دايمًا — لو مش داخل، loadTags بتقول «مش داخل» بدل ما تسيب البانل فاضي بلا تفسير
+    await loadTags();
+    await loadFolders();
+    await loadSections();
+    void fixPoster();
     if (!state.item.url) setStatus(L('مفيش رابط — اقفل النافذة واعمل كليك يمين على الريل تاني.'), 'bad');
   }
 
@@ -237,6 +347,11 @@
     if (got) { await NET.current(); await refreshWho(); await loadTags(); setStatus(L('اتاخدت الجلسة من الأرشيف ✓'), 'ok'); }
     else setStatus(L('مفيش جلسة في الأرشيف — افتح الأرشيف وسجّل دخول فيه الأول.'), 'bad');
   });
+  if ($('tagSearch')) $('tagSearch').addEventListener('input', () => { state.tagQuery = $('tagSearch').value; renderTags(); });
+  if ($('newFolderBtn')) $('newFolderBtn').addEventListener('click', () => { $('newFolderRow').hidden = !$('newFolderRow').hidden; });
+  if ($('newFolderSave')) $('newFolderSave').addEventListener('click', makeFolder);
+  if ($('newSectionBtn')) $('newSectionBtn').addEventListener('click', () => { $('newSectionRow').hidden = !$('newSectionRow').hidden; });
+  if ($('newSectionSave')) $('newSectionSave').addEventListener('click', makeSection);
   $('addTag').addEventListener('click', addNewTag);
   $('newTag').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addNewTag(); } });
   $('save').addEventListener('click', save);
@@ -244,6 +359,6 @@
   $('url').addEventListener('input', () => { state.item.url = $('url').value.trim(); if (!state.item.thumb) renderThumb(); });
   $('title').addEventListener('input', () => { state.item.title = $('title').value; });
 
-  window.FRA_PANEL = { state, save, signIn, loadTags, addNewTag, renderTags, boot };
+  window.FRA_PANEL = { state, save, signIn, loadTags, loadFolders, loadSections, makeFolder, makeSection, addNewTag, renderTags, fixPoster, boot };
   boot();
 })();

@@ -19,6 +19,10 @@ body { margin:0; background:var(--bg); color:var(--text); font-family: "Tajawal"
 .thumb-tag { position:absolute; inset-inline-start:8px; top:8px; background:#000a; color:#fff; font-size:10.5px; padding:3px 8px; border-radius:999px; }
 label.f { display:flex; flex-direction:column; gap:5px; font-size:11.5px; color:var(--muted); }
 input[type=text], input[type=email], input[type=password], input[type=url] { height:38px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:0 10px; font-family:inherit; font-size:13.5px; }
+input[type=search], select { height:34px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:0 8px; font-family:inherit; font-size:13px; width:100%; }
+textarea { border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:7px 9px; font-family:inherit; font-size:13px; resize:vertical; width:100%; }
+.chip .cnt { font-weight:700; opacity:.75; font-size:11px; margin-inline-start:3px; }
+#tagSearch { margin:0 0 6px; }
 .row { display:flex; gap:8px; }
 .row > * { flex:1; }
 .tags { display:flex; flex-wrap:wrap; gap:6px; }
@@ -63,12 +67,41 @@ input[type=text], input[type=email], input[type=password], input[type=url] { hei
     <label class="f"><span id="lThumb">رابط المصغرة (لو حبيت تغيّرها)</span><input id="thumbUrl" type="url" dir="ltr"></label>
     <label class="f"><span id="lTitle">العنوان</span><input id="title" type="text"></label>
     <label class="f"><span id="lUrl">الرابط</span><input id="url" type="url" dir="ltr"></label>
-    <p class="sec-title" id="lTags">التاجات — دوس على تاج موجود، أو اكتب تاج جديد</p>
+    <p class="sec-title" id="lTags">التاجات — من أرشيفك، دوس على اللي عايزه</p>
+    <input id="tagSearch" type="search" placeholder="دوّر في تاجاتك…">
     <div class="tags" id="tagList"></div>
+    <p class="hint" id="tagsNote"></p>
     <div class="row">
       <input id="newTag" type="text" placeholder="تاج جديد…">
       <button class="btn ghost" id="addTag" type="button" style="flex:0 0 84px">ضيف</button>
     </div>
+
+    <div class="row">
+      <label class="f" style="flex:1 1 auto"><span id="lFolder">الفولدر</span>
+        <select id="folderSel"><option value="">بدون فولدر</option></select>
+      </label>
+      <button class="btn ghost" id="newFolderBtn" type="button" style="flex:0 0 92px">+ فولدر</button>
+    </div>
+    <div class="row" id="newFolderRow" hidden>
+      <input id="newFolder" type="text" placeholder="اسم الفولدر الجديد">
+      <button class="btn ghost" id="newFolderSave" type="button" style="flex:0 0 84px">حفظ</button>
+    </div>
+
+    <div class="row">
+      <label class="f" style="flex:1 1 auto"><span id="lSection">القسم</span>
+        <select id="sectionSel"><option value="">بدون قسم</option></select>
+      </label>
+      <button class="btn ghost" id="newSectionBtn" type="button" style="flex:0 0 92px">+ قسم</button>
+    </div>
+    <div class="row" id="newSectionRow" hidden>
+      <input id="newSection" type="text" placeholder="اسم القسم الجديد">
+      <button class="btn ghost" id="newSectionSave" type="button" style="flex:0 0 84px">حفظ</button>
+    </div>
+
+    <label class="f"><span id="lNotes">ملاحظات (تظهر مع الريل في الأرشيف)</span>
+      <textarea id="notes" rows="2"></textarea>
+    </label>
+
     <button class="btn" id="save" type="button">احفظ في الأرشيف</button>
     <p class="hint" id="status"></p>
   </div>
