@@ -3066,13 +3066,18 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   .stage-tools {
     grid-template-columns: 1fr;
     grid-template-areas: "rate" "actions" "hint";
-    gap: 7px; padding: 9px 10px;
+    gap: 6px; padding: 8px;
   }
-  .stage-tools .st-rate { justify-content: flex-start; row-gap: 6px; }
-  .stage-tools .st-actions { flex-wrap: wrap; justify-content: flex-start; row-gap: 6px; }
-  .stage-tools .st-chip, .stage-tools .st-btn { height: 32px; }
-  .stage-tools .st-hint { padding-top: 6px; font-size: 10.5px; }
-  .watch-stage.is-own .stage-frame { bottom: 196px; }
+  .stage-tools .st-rate { justify-content: flex-start; row-gap: 4px; gap: 4px; }
+  .stage-tools .st-actions { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; gap: 4px; }
+  /* أزرار أصغر على الموبايل عشان الشريط ما ياكلش مساحة الفيديو */
+  .stage-tools .st-chip, .stage-tools .st-btn {
+    height: 26px; font-size: 10px; padding: 0 6px; min-width: 30px; border-radius: 7px;
+  }
+  .stage-tools .st-chip { min-width: 33px; }
+  .stage-tools .st-label { font-size: 10px; }
+  .stage-tools .st-hint { padding-top: 5px; font-size: 10px; line-height: 1.6; }
+  .watch-stage.is-own .stage-frame { bottom: 128px; }
 }
 /* مشغل فيسبوك الرسمي (iframe): مفيش سرعة ولا تقديم من برّه — سطر واحد مرتب */
 .stage-tools.is-fb { grid-template-areas: "actions" "hint"; grid-template-columns: 1fr; }
