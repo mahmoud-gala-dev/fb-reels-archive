@@ -838,7 +838,15 @@
     if (els.viewSignin) els.viewSignin.hidden = route.view !== 'signin';
     const vShots = document.getElementById('view-shots');
     if (vShots) vShots.hidden = route.view !== 'shots';
-    if (route.view === 'watch') renderWatch(entry);
+    if (route.view === 'watch') {
+      renderWatch(entry);
+      /* v210: تشغيل تلقائي مرة واحدة لكل ريل عند فتحه — مش مع كل إعادة رسم */
+      const rid = entry && entry.id;
+      if (rid && AUTOPLAY.lastId !== rid) {
+        AUTOPLAY.lastId = rid;
+        setTimeout(() => { if (route.id === rid) autoplayWatch(); }, 80);
+      }
+    }
     else if (route.view === 'article') {
       const ae = findEntry(route.id);
       if (!ae) { route = { view: 'grid', id: '' }; toast('الفيديو ده مش موجود.', 'warn'); els.viewGrid.hidden = false; renderGrid(); }
@@ -2241,8 +2249,6 @@
       els.watchPlay.hidden = true;
     }
     els.watchSkeleton.hidden = !!poster || busy.has(entry.id);
-    /* v210: تشغيل تلقائي بعد الرسم — لو مفيش حاجة شغالة */
-    if (route.view === 'watch') setTimeout(() => { autoplayWatch(); }, 60);
     els.watchSideSkeleton.hidden = true;
     if (poster) {
       els.watchPoster.src = poster;
@@ -5452,8 +5458,6 @@
     if (!entry) return false;
     const frame = els.watchFrame;
     if (!frame || frame.hidden) {
-      if (AUTOPLAY.lastId === entry.id) return false;
-      AUTOPLAY.lastId = entry.id;
       try { watchPlay(); } catch (e) { return false; }
       return true;
     }
