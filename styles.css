@@ -3177,3 +3177,20 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 #txStatus[data-kind="warn"] { color: var(--warn, #e0a33a); }
 #txStatus[data-kind="bad"], #txKeyOut[data-kind="bad"] { color: var(--danger, #e5534b); }
 #txKeyOut[data-kind="ok"] { color: var(--ok, #35c46b); }
+
+/* ===== v196/v198: طبقة إيماءات فوق المشغل — الـiframe بياكل الـwheel واللمس ===== */
+.swipe-layer {
+  /* فوق الـiframe (3) والبوستر (4) والسكيلتون (5) — لوحة الفشل بتتضاف بعدها فتفضل فوقها */
+  position: absolute; inset: 0; z-index: 6;
+  background: transparent; touch-action: none; cursor: ns-resize;
+}
+
+/* v197: شريط تشخيص وضع التمرير — بيقول الأحداث وصلت ولا لأ وإيه أعلى عنصر على المشغل */
+.swipe-diag {
+  position: absolute; z-index: 7; inset-inline: 8px; bottom: 8px;
+  padding: 5px 8px; border-radius: 8px; pointer-events: none;
+  font-size: 10.5px; line-height: 1.5; text-align: center; direction: rtl;
+  background: rgba(6, 10, 18, .82); color: #dbe4f2;
+  border: 1px solid rgba(255, 255, 255, .16);
+  font-variant-numeric: tabular-nums;
+}

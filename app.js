@@ -5539,6 +5539,12 @@
     const dy = t.clientY - SWIPE.sy;
     SWIPE_DIAG.touch += 1;
     swipeDiagPaint();
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) {
+      /* دوسة من غير سحب = زرار التشغيل زي الأول (الطبقة فوق الزرار) */
+      const play = document.getElementById('watchPlay');
+      if (play && !play.hidden) play.click();
+      return;
+    }
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
     swipeFire(Math.abs(dx) > Math.abs(dy) ? 1 : -1);
   }

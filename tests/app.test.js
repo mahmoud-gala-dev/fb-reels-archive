@@ -2227,3 +2227,35 @@ test('v197: لينك «أنشئ مفتاح» بيتغير مع المزوّد و
   assert.ok(btns.every(Boolean), 'الأربعة موجودين');
   assert.equal(new Set(btns.map((b) => b.parentElement.className)).size, 1, 'في نفس الصف');
 });
+
+test('v198: الطبقة فوق كل حاجة في المشغل (مش تحت السكيلتون)، ودوسة من غير سحب بتشغّل', async () => {
+  const entries = [entry({ id: 'z1' }), entry({ id: 'z2' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/z2');
+  await new Promise((r) => setTimeout(r, 80));
+  const layer = doc.getElementById('swipeLayer');
+  assert.ok(layer, 'الطبقة موجودة');
+  // jsdom مابيحمّلش styles.css، فبنتأكد من الملف نفسه: الطبقة لازم تكون absolute وفوق السكيلتون
+  const css = read('styles.css');
+  const block = (css.match(/\.swipe-layer\s*\{([\s\S]*?)\}/) || [])[1] || '';
+  assert.match(block, /position:\s*absolute/, 'الطبقة متثبتة فوق المشغل');
+  assert.match(block, /inset:\s*0/, 'وغطت المساحة كلها');
+  assert.match(block, /z-index:\s*6/, 'وفوق الـiframe (3) والسكيلتون (5)');
+  assert.match(block, /touch-action:\s*none/, 'والصباع ما يسكرولش الصفحة');
+  const skZ = Number((css.match(/\.stage-skeleton\s*\{[^}]*z-index:\s*(\d+)/) || [])[1] || 0);
+  assert.ok(skZ > 0 && skZ < 6, 'السكيلتون تحتها (' + skZ + ')');
+  const diagBlock = (css.match(/\.swipe-diag\s*\{([\s\S]*?)\}/) || [])[1] || '';
+  assert.match(diagBlock, /z-index:\s*7/, 'وشريط التشخيص فوق الكل');
+  // دوسة قصيرة = تشغيل
+  let played = 0;
+  const play = doc.getElementById('watchPlay');
+  play.hidden = false;
+  play.addEventListener('click', () => { played += 1; });
+  const start = new w.Event('touchstart', { bubbles: true, cancelable: true });
+  start.touches = [{ clientX: 50, clientY: 50 }];
+  layer.dispatchEvent(start);
+  const end = new w.Event('touchend', { bubbles: true, cancelable: true });
+  end.changedTouches = [{ clientX: 53, clientY: 52 }];
+  layer.dispatchEvent(end);
+  assert.equal(played, 1, 'الدوسة وصلت لزرار التشغيل');
+});
