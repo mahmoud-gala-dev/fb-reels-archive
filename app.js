@@ -2958,10 +2958,11 @@
 
   /** بيجرّب الرابط مباشرة وبعدين بروكسيين — أول واحد بيرجّع نص بيكسب */
   async function txFetchText(url) {
+    /* مباشر الأول (بيشتغل من نت البيت)، وبعده بروكسي CORS كخطة ب —
+       اتأكدت لايف إن corsproxy بقى بيطلب مفتاح، فاتشال. */
     const tries = [
       url,
-      'https://api.allorigins.win/raw?url=' + encodeURIComponent(url),
-      'https://corsproxy.io/?url=' + encodeURIComponent(url)
+      'https://api.allorigins.win/raw?url=' + encodeURIComponent(url)
     ];
     for (let i = 0; i < tries.length; i += 1) {
       try {
