@@ -1975,3 +1975,73 @@ test('v191: البحث فيه صفحات — الحجم 25/50/100، أول/سا�
   await new Promise((r) => setTimeout(r, 60));
   assert.match(doc.getElementById('sqPageInfo').textContent, /صفحة 1 من/, 'الفلتر الجديد بيرجّع لأول صفحة');
 });
+
+test('v192: زرار وضع التمرير ظاهر في لوحة الريل حتى قبل التشغيل (مش جوه شريط الأدوات المخفي)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'v1' })], prefs: {} } });
+  app.navigateTo('#/watch/v1');
+  await new Promise((r) => setTimeout(r, 80));
+  const top = doc.getElementById('stSwipeTop');
+  assert.ok(top, 'الزرار الثابت موجود');
+  assert.equal(top.closest('#stageTools'), null, 'مش جوه شريط الأدوات اللي بيتخفي قبل التشغيل');
+  assert.ok(doc.getElementById('view-watch').contains(top), 'جوه شاشة الريل');
+  assert.match(top.textContent, /وضع التمرير: مقفول/);
+  top.click();
+  assert.equal(app.swipeOn(), true);
+  assert.match(doc.getElementById('stSwipeTop').textContent, /شغال/, 'بيقول شغال');
+  assert.equal(doc.getElementById('stSwipeTop').getAttribute('aria-pressed'), 'true');
+  top.click();
+  assert.equal(app.swipeOn(), false);
+  assert.match(doc.getElementById('stSwipeTop').textContent, /مقفول/);
+});
+
+test('v192: حارس النسخة بيمسح الكاشات ويشيل الـSW لما النسخة اللايف تبقى أحدث، وبيبطل لو نفس النسخة', async () => {
+  const { app, window: w } = await bootApp({ storage: { entries: [], prefs: {} } });
+  const cur = app.pageVersion();
+  assert.ok(cur > 0, 'الصفحة بتقرا نسختها من meta');
+
+  const deleted = [];
+  let unregistered = 0;
+  w.caches = { keys: async () => ['fra-shell-v190', 'fra-img-v2'], delete: async (k) => { deleted.push(k); return true; } };
+  Object.defineProperty(w.navigator, 'serviceWorker', {
+    configurable: true,
+    value: { getRegistrations: async () => [{ unregister: async () => { unregistered += 1; return true; } }] }
+  });
+  // من غير أي تنقّل حقيقي في jsdom: بنوقف الإعادة عند الحد ده
+  const stop = () => { throw new Error('nav'); };
+  w.location.replace = stop;
+  w.location.reload = stop;
+
+  w.fetch = async () => ({ ok: true, json: async () => ({ version: cur }) });
+  assert.equal(await app.checkAppVersion(), cur);
+  assert.equal(deleted.length, 0, 'نفس النسخة: مفيش مسح للكاش');
+
+  w.fetch = async () => ({ ok: true, json: async () => ({ version: cur + 3 }) });
+  await app.checkAppVersion();
+  assert.deepEqual(deleted, ['fra-shell-v190', 'fra-img-v2'], 'مسح الكاشات القديمة');
+  assert.equal(unregistered, 1, 'وشال تسجيل الـservice worker');
+});
+
+test('v192: حارس النسخة بيقرا version.json من غير كاش', async () => {
+  const { app, window: w } = await bootApp({ storage: { entries: [], prefs: {} } });
+  let seen = null;
+  w.fetch = async (url, opts) => { seen = { url: String(url), opts: opts || {} }; return { ok: true, json: async () => ({ version: app.pageVersion() }) }; };
+  await app.checkAppVersion();
+  assert.match(seen.url, /version\.json/);
+  assert.match(seen.url, /ts=\d+/, 'بيركّب طابع وقت عشان الكاش ما يخدعش');
+  assert.equal(seen.opts.cache, 'no-store');
+});
+
+test('v193: رقم النسخة ظاهر على الشاشة — في شريط الحالة وفي شريط المشغل', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'v1' })], prefs: {} } });
+  app.navigateTo('#/watch/v1');
+  await new Promise((r) => setTimeout(r, 80));
+  const v = app.pageVersion();
+  assert.ok(v > 0);
+  assert.equal(doc.getElementById('verBadge').textContent, 'v' + v, 'شريط الحالة تحت');
+  assert.equal(doc.getElementById('watchVer').textContent, 'v' + v, 'وشريط المشغل');
+  // الزرار في شريط أدوات المشغل نفسه، أول عنصر، ومش جوه أي حاجة بتتخفي
+  const top = doc.getElementById('stSwipeTop');
+  assert.equal(top.parentElement.className.indexOf('watch-actions') !== -1, true, 'جوه شريط أدوات المشغل');
+  assert.equal(top.parentElement.firstElementChild, top, 'أول عنصر في الشريط — مايتقصّش');
+  assert.equal(top.closest('[hidden]'), null, 'مفيش أب مخفي');
+});

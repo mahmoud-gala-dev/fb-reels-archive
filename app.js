@@ -62,7 +62,7 @@
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
       'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'stHint', 'sqTagSelect', 'sqDates', 'sqDatesClear',
-      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeHint', 'watchStage',
+      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeTop', 'stSwipeHint', 'watchStage',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
       'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
@@ -4926,6 +4926,15 @@
     if (els.stSwipeHint) els.stSwipeHint.hidden = !on;
     const inline = document.getElementById('stSwipeInline');
     if (inline) { inline.setAttribute('aria-pressed', on ? 'true' : 'false'); inline.textContent = label; }
+    /* v192: نسخة ثابتة في لوحة الريل — بتظهر من غير تشغيل، لأن شريط أدوات المشغل بيتخفي لحد ما الفيديو يشتغل */
+    if (els.stSwipeTop) {
+      els.stSwipeTop.setAttribute('aria-pressed', on ? 'true' : 'false');
+      els.stSwipeTop.textContent = label;
+      els.stSwipeTop.classList.toggle('is-on', on);
+      els.stSwipeTop.title = on
+        ? 'وضع التمرير شغال — دوس تاني عشان تقفله'
+        : 'وضع التمرير: تمرير أفقي = الريل التالي، رأسي = اللي قبله';
+    }
   }
 
   function setSwipe(on) {
@@ -7524,6 +7533,7 @@
     const sqSize = document.getElementById('sqPageSize');
     if (sqSize) sqSize.addEventListener('change', () => { sState.size = Number(sqSize.value) || 50; sState.page = 1; renderSearch(); });
     if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
+    if (els.stSwipeTop) els.stSwipeTop.addEventListener('click', () => setSwipe(!swipeOn()));
     const swipeInline = document.getElementById('stSwipeInline');
     if (swipeInline) swipeInline.addEventListener('click', () => setSwipe(!swipeOn()));
     const stDl = document.getElementById('stDownload');
@@ -9572,6 +9582,82 @@
   };
   window.FRA_PWA = PWA;
 
+  /* ===== v192: حارس النسخة — تبويب مفتوح من قبل النشر ما يفضلش شغال بكود قديم =====
+     بيقرأ version.json (بـno-store) ويقارنه بـmeta app-version اللي في الصفحة.
+     لو النسخة اللايف أحدث: يمسح الكاشات، يشيل تسجيل الـSW، ويعيد التحميل بـ?v=<النسخة> — من غير أي خطوة يدوية. */
+  const VER = { healing: false, last: 0 };
+
+  function pageVersion() {
+    const m = document.querySelector('meta[name="app-version"]');
+    const n = Number((m && m.content) || 0);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /* رقم النسخة الشغالة ظاهر على الشاشة — في شريط الحالة تحت وفي شريط المشغل */
+  function paintVersion() {
+    const v = pageVersion();
+    const txt = v ? 'v' + v : 'v—';
+    ['verBadge', 'watchVer'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    });
+  }
+
+  async function healToVersion(v) {
+    if (VER.healing) return false;
+    VER.healing = true;
+    try {
+      if (window.caches && caches.keys) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+    } catch (e) { /* تجاهل */ }
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      }
+    } catch (e) { /* تجاهل */ }
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('v', String(v || Date.now()));
+      location.replace(u.toString());
+    } catch (e) {
+      try { location.reload(); } catch (e2) { /* تجاهل */ }
+    }
+    return true;
+  }
+
+  async function checkAppVersion() {
+    if (VER.healing) return 0;
+    let live = 0;
+    try {
+      const res = await fetch('./version.json?ts=' + Date.now(), { cache: 'no-store' });
+      if (res && res.ok) {
+        const j = await res.json();
+        live = Number(j && j.version) || 0;
+      }
+    } catch (e) { return 0; }
+    VER.last = live;
+    const cur = pageVersion();
+    if (live && cur && live > cur) { await healToVersion(live); }
+    return live;
+  }
+
+  function startVersionWatch() {
+    paintVersion();
+    /* بنفحص وقت الفتح، وكل مرة التاب يرجع للواجهة — يعني بالظبط لما هو بيبص على الشاشة.
+       مفيش مؤقت دوري عشان مايفضلش شغال في الخلفية بلا داعي. */
+    checkAppVersion().catch(() => {});
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      checkAppVersion().catch(() => {});
+      if (swReg && swReg.update) { try { swReg.update(); } catch (e) { /* تجاهل */ } }
+    });
+  }
+
+  startVersionWatch();
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
@@ -9597,6 +9683,10 @@
     playFbHelper: playFbHelper,
     playFbServer: playFbServer,
     serverCfg: serverCfg,
+    pageVersion: pageVersion,
+    paintVersion: paintVersion,
+    checkAppVersion: checkAppVersion,
+    healToVersion: healToVersion,
     fbHelperHealth: fbHelperHealth,
     fbExtVersion: fbExtVersion,
     setSwipe: setSwipe,
