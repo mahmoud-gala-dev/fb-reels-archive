@@ -5457,8 +5457,11 @@
       const at = all.indexOf(String(route.id));
       ids = at > -1 ? all : all;
     }
-    const next = F.stepId(ids, route.id, delta);
-    if (next && next !== route.id) {
+    /* v204: الراوت ممكن يكون #/watch?u=<لينك> من غير id — فبنستخدم id الريل نفسه،
+       وإلا stepId بيرجع null والتمرير ما بيعملش حاجة (ده اللي كان بيحصل معاه). */
+    const cur = (entry && entry.id) || route.id;
+    const next = F.stepId(ids, cur, delta);
+    if (next && next !== cur) {
       navigateTo('#/watch/' + next);
       SWIPE_DIAG.moved = (SWIPE_DIAG.moved || 0) + 1;
       swipeDiagPaint();
@@ -5615,6 +5618,10 @@
   /** لُبّ الحركة — واحد للطبقة وواحد احتياطي على الصفحة */
   function swipeWheelCore(ev) {
     if (!swipeOn() || !route || route.view !== 'watch') return false;
+    /* v205: نفس حدث الـwheel بيوصل من window (capture) ومن document — بننفّذه مرة واحدة بس،
+       وإلا إيماءة واحدة تنقّل ريلين (كانت بتعمل قفزة رايح جاي) */
+    if (ev.__fraHandled) return true;
+    ev.__fraHandled = true;
     const dx = Number(ev.deltaX || 0);
     const dy = Number(ev.deltaY || 0);
     const adx = Math.abs(dx), ady = Math.abs(dy);

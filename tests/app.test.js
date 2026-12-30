@@ -2179,8 +2179,9 @@ test('v197: شريط التشخيص — بيظهر مع الوضع، وبيعد�
   assert.equal(app.swipeDiag().wheel, 1);
 
   await new Promise((r) => setTimeout(r, 620));
-  layer.dispatchEvent(new w.WheelEvent('wheel', { deltaX: 90, cancelable: true, bubbles: true }));
-  await new Promise((r) => setTimeout(r, 80));
+  const evX = new w.WheelEvent('wheel', { deltaX: 90, cancelable: true, bubbles: true });
+  layer.dispatchEvent(evX);
+  await new Promise((r) => setTimeout(r, 150));
   assert.equal(app.route().id, 'd3', 'والأفقي نقّل فعلاً');
   assert.match(doc.getElementById('swipeDiag').textContent, /→ 90px/, 'العدّاد بيقول الأفقي');
 
