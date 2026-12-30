@@ -3211,3 +3211,23 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   border: 1px solid rgba(255, 255, 255, .16);
   font-variant-numeric: tabular-nums;
 }
+/* v202: رفع فيديو لاستخراج النص — زرار + سحب وإفلات */
+.tx-drop {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px;
+  background: transparent; transition: border-color .15s, background .15s;
+}
+.tx-drop.is-over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.tx-drop-hint { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+/* v203: زرارين سهم كبار على جنب المشغل — ضمان لو الأحداث مش بتوصل */
+.swipe-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 8;
+  width: 42px; height: 42px; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; font-size: 24px; line-height: 1;
+  color: #fff; background: rgba(8, 12, 20, .62); border: 1px solid rgba(255, 255, 255, .28);
+  backdrop-filter: blur(4px);
+}
+.swipe-arrow:hover { background: var(--accent); border-color: var(--accent); }
+.swipe-prev { inset-inline-end: 8px; }
+.swipe-next { inset-inline-start: 8px; }
+@media (max-width: 520px) { .swipe-arrow { width: 36px; height: 36px; font-size: 20px; } }

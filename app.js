@@ -65,7 +65,7 @@
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeTop', 'stSwipeHint', 'watchStage',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
-      'txExtract', 'txSummarize', 'txCopy', 'txToNote', 'txStatus', 'txKeyBox', 'txProvider', 'txKey', 'txKeyTest', 'txKeyOut', 'txText',
+      'txExtract', 'txSummarize', 'txCopy', 'txToNote', 'txStatus', 'txKeyBox', 'txProvider', 'txKey', 'txKeyTest', 'txKeyOut', 'txText', 'txDrop', 'txPick', 'txFile',
       'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
       'artCard', 'artCardEmpty', 'artCardHas', 'artCardTitle', 'artCardExcerpt', 'artAdd', 'artOpen', 'artEditCard', 'artBack', 'artSaved', 'artRead', 'artEdit', 'artFull', 'artReadView', 'artTitle', 'artMeta', 'artProse', 'artEditor', 'artMd', 'artPreview', 'artWords', 'artImport', 'artImportInfo', 'artImportPeek', 'artImportBase', 'artImportOk', 'artImportPlain', 'artImportNo', 'artToolbar', 'installBtn', 'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'railFolders', 'railSections',
       'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'watchFolderNew', 'watchSectionNew',
@@ -3212,6 +3212,93 @@
     return bits.length ? { ok: true, text: bits.join('\n') } : { ok: false };
   }
 
+  /* ===== v202: ارفع فيديو من جهازك — فك الصوت في المتصفح وتفريغه، والملف بيتقرا في الذاكرة وخلاص ===== */
+  const TX_UPLOAD_MAX = 100 * 1024 * 1024;
+  const TX_UPLOAD_EXT = ['mp4', 'webm', 'mkv', 'mov', 'm4a', 'mp3', 'aac', 'ogg', 'wav'];
+
+  function txFileExt(name) {
+    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return m ? m[1] : '';
+  }
+
+  /** فحص الملف قبل أي قراءة — رسائل عربية واضحة */
+  function txFileCheck(file) {
+    if (!file) return { ok: false, msg: L('مفيش ملف.', 'No file.') };
+    const ext = txFileExt(file.name);
+    if (TX_UPLOAD_EXT.indexOf(ext) === -1) {
+      return { ok: false, msg: L('الامتداد ده مش مدعوم — استخدم mp4 أو webm أو mkv أو mov أو m4a أو mp3.', 'That file type is not supported — use mp4, webm, mkv, mov, m4a or mp3.') };
+    }
+    if (Number(file.size) > TX_UPLOAD_MAX) {
+      return { ok: false, msg: L('الملف أكبر من 100MB (' + Math.round(Number(file.size) / (1024 * 1024)) + 'MB) — قصّه أو استخدم ريل أقصر، عشان المتصفح بيفك الصوت في الذاكرة.', 'The file is over 100MB (' + Math.round(Number(file.size) / (1024 * 1024)) + 'MB) — trim it or use a shorter reel, since the browser decodes the audio in memory.') };
+    }
+    if (!Number(file.size)) return { ok: false, msg: L('الملف فاضي.', 'The file is empty.') };
+    return { ok: true };
+  }
+
+  /** فك الصوت من الملف → WAV مونو 16kHz (من غير أي رفع لأي مكان) */
+  async function txAudioFromFile(file) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return { ok: false, reason: 'noaudio' };
+    let ab = null;
+    try { ab = await file.arrayBuffer(); } catch (e) { return { ok: false, reason: 'readfail' }; }
+    const ctx = new Ctx();
+    let decoded = null;
+    try { decoded = await new Promise((resolve, reject) => { ctx.decodeAudioData(ab.slice(0), resolve, reject); }); }
+    catch (e) { decoded = null; }
+    try { if (ctx.close) ctx.close(); } catch (e) { /* تجاهل */ }
+    ab = null;
+    if (!decoded) return { ok: false, reason: 'noaudio' };
+    const wav = audioBufferToWav(decoded, TX_WAV_MAX_SEC);
+    return { ok: true, wav: wav };
+  }
+
+  async function txUploadFile(file) {
+    const check = txFileCheck(file);
+    if (!check.ok) { txStatus(check.msg, 'warn'); return { ok: false, reason: 'file' }; }
+    const cfg = txCfg();
+    if (!cfg.key) {
+      txChip(true);
+      txStatus(L('محتاج مفتاح للتفريغ — حطه في صف المفتاح فوق، ولو محتاج مفتاح Groq اضغط «أنشئ مفتاح».', 'A key is needed to transcribe — add it in the key row above; use "Create key" if you need a Groq one.'), 'warn');
+      if (els.txKey && els.txKey.focus) { try { els.txKey.focus(); } catch (e) { /* تجاهل */ } }
+      return { ok: false, reason: 'nokey' };
+    }
+    txStatus(L('بفك صوت الملف في المتصفح… (' + Math.round(Number(file.size) / (1024 * 1024) * 10) / 10 + 'MB)', 'Decoding the audio in the browser… (' + Math.round(Number(file.size) / (1024 * 1024) * 10) / 10 + 'MB)'));
+    const audio = await txAudioFromFile(file);
+    if (!audio.ok) {
+      txStatus(L('مقدرتش أفك صوت الملف ده — جرّب mp4 أو m4a أو mp3.', 'Could not decode the audio in this file — try mp4, m4a or mp3.'), 'bad');
+      return { ok: false, reason: audio.reason };
+    }
+    txStatus(L('بفرّغ الصوت… (بيتبعت للمزوّد اللي مفتاحه عندك بس)', 'Transcribing… (sent only to your own provider)'));
+    const got = await aiTranscribe(cfg, audio.wav);
+    if (!got.ok) { txStatus(txReasonText(got.reason), 'bad'); return { ok: false, reason: got.reason }; }
+    txSetText(got.text);
+    txStatus(L('النص اتفّرغ من الملف — عدّله وبعدها «حطّه في الملاحظات». الملف نفسه مش متخزّن في أي مكان.', 'Transcribed from the file — edit it, then "put it in the notes". The file itself is not stored anywhere.'), 'ok');
+    return { ok: true, text: got.text };
+  }
+
+  function txWireUpload() {
+    if (els.txPick && els.txFile) {
+      els.txPick.addEventListener('click', () => { els.txFile.click(); });
+      els.txFile.addEventListener('change', () => {
+        const f = els.txFile.files && els.txFile.files[0];
+        if (f) void txUploadFile(f);
+        try { els.txFile.value = ''; } catch (e) { /* تجاهل */ }
+      });
+    }
+    const drop = els.txDrop || document.getElementById('txDrop');
+    if (!drop) return;
+    const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+    drop.addEventListener('dragover', (ev) => { stop(ev); drop.classList.add('is-over'); });
+    drop.addEventListener('dragleave', (ev) => { stop(ev); drop.classList.remove('is-over'); });
+    drop.addEventListener('drop', (ev) => {
+      stop(ev);
+      drop.classList.remove('is-over');
+      const dt = ev.dataTransfer;
+      const f = dt && dt.files && dt.files[0];
+      if (f) void txUploadFile(f);
+    });
+  }
+
   async function txExtract() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -3307,6 +3394,11 @@
     if (els.txSummarize) els.txSummarize.addEventListener('click', () => { void txSummarizeNow(); });
     if (els.txKeyTest) els.txKeyTest.addEventListener('click', () => { void txTestKeyNow(); });
     if (els.txProvider) els.txProvider.addEventListener('change', () => { txSyncKeyLink(); });
+    txWireUpload();
+    const sp = document.getElementById('swipePrev');
+    if (sp) sp.addEventListener('click', () => stepWatch(-1));
+    const sn = document.getElementById('swipeNext');
+    if (sn) sn.addEventListener('click', () => stepWatch(1));
     if (els.txCopy) els.txCopy.addEventListener('click', () => { void txCopyText(); });
     if (els.txToNote) els.txToNote.addEventListener('click', () => { txToNotes(); });
     txSyncKeyBox();
@@ -5358,10 +5450,22 @@
 
   function stepWatch(delta) {
     const entry = findEntry(route.id);
-    const ids = navIds(entry);
+    let ids = navIds(entry);
+    // v203: لو القائمة الحالية فيها ريل واحد (فتح من لينك أو من فلتر ضيّق) بنكمّل على كل الأرشيف
+    if (ids.length <= 1 && state.entries.length > 1) {
+      const all = state.entries.map((e) => e.id);
+      const at = all.indexOf(String(route.id));
+      ids = at > -1 ? all : all;
+    }
     const next = F.stepId(ids, route.id, delta);
-    if (next && next !== route.id) { navigateTo('#/watch/' + next); return; }
-    if (ids.length <= 1) toast(L('مفيش ريلز تانية في القائمة الحالية.', 'No other reels in this list.'), 'warn', 3000);
+    if (next && next !== route.id) {
+      navigateTo('#/watch/' + next);
+      SWIPE_DIAG.moved = (SWIPE_DIAG.moved || 0) + 1;
+      swipeDiagPaint();
+      return true;
+    }
+    if (ids.length <= 1) toast(L('مفيش ريلز تانية في الأرشيف.', 'No other reels in the archive.'), 'warn', 3000);
+    return false;
   }
 
   /* ===== v182: وضع التمرير — أفقي = التالي، رأسي = السابق، مقفول افتراضيًا =====
@@ -5433,6 +5537,7 @@
     el.hidden = !armed;
     if (!armed) return;
     el.textContent = L('وضع التمرير شغال — اسكرول في أي مكان في الشاشة', 'Swipe is on — scroll anywhere on this screen') +
+      (SWIPE_DIAG.moved ? ' · ' + L('آخر تنقّل: ' + (route.id || ''), 'last move: ' + (route.id || '')) : '') +
       ' · wheel ' + SWIPE_DIAG.wheel +
       ' · touch ' + SWIPE_DIAG.touch +
       (SWIPE_DIAG.last ? ' · ' + SWIPE_DIAG.last : '') +
@@ -8139,6 +8244,12 @@
     const stDl = document.getElementById('stDownload');
     if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
+    // v203: capture على window كمان — لو أي عنصر عمل stopPropagation على الـwheel، ده بيلقطه الأول
+    window.addEventListener('wheel', (ev) => {
+      if (!swipeOn() || !route || route.view !== 'watch') return;
+      if (swipeSkipped(ev)) return;
+      swipeWheelCore(ev);
+    }, { passive: false, capture: true });
     document.addEventListener('touchstart', swipeTouchStart, { passive: true });
     document.addEventListener('touchmove', swipeTouchMove, { passive: false });
     document.addEventListener('touchend', swipeTouchEnd, { passive: true });
@@ -9871,7 +9982,11 @@
       if (!state.sections.some((x) => String(x.id) === String(f.id))) state.sections.push(f);
     });
     if (freshDevice && remote.prefs && Object.keys(remote.prefs).length) {
+      // v203: وضع التمرير إعداد خاص بالجهاز — مزامنة السحابة ما تقلبوش (كانت بتقفله والزرار يفضل شكله شغال)
+      const keepSwipe = !!(state.prefs && state.prefs.swipeNav);
       state.prefs = Object.assign({}, state.prefs, remote.prefs);
+      state.prefs.swipeNav = keepSwipe;
+      renderSwipe();
       applyTheme();
       if (els.pageSize && state.prefs.pageSize) els.pageSize.value = String(state.prefs.pageSize);
       if (els.sort && state.prefs.sort) els.sort.value = state.prefs.sort;
@@ -10291,11 +10406,14 @@
     serverCfg: serverCfg,
     pageVersion: pageVersion,
     syncSwipeLayer: syncSwipeLayer,
+    applyCloudAuxForTest: applyCloudAux,
     swipeDiag: function () { return { wheel: SWIPE_DIAG.wheel, touch: SWIPE_DIAG.touch, last: SWIPE_DIAG.last, top: swipeTopAtCentre(), armed: !!(swipeOn() && route && route.view === 'watch') }; },
     swipeTopAtCentre: swipeTopAtCentre,
     swipeWheelCore: swipeWheelCore,
     txExtract: txExtract,
     txPageText: txPageText,
+    txUploadFile: txUploadFile,
+    txFileCheck: txFileCheck,
     txSummarizeNow: txSummarizeNow,
     txTestKeyNow: txTestKeyNow,
     txGetText: txGetText,

@@ -2330,3 +2330,32 @@ test('v201: من غير إضافة — بيطلّع الوصف/العنوان م
   assert.match(doc.getElementById('txStatus').textContent, /محتاج جلب الفيديو من السيرفر/, 'وبيقول بصراحة إن الكامل محتاج سيرفر');
   assert.equal(doc.getElementById('txStatus').textContent.indexOf('no-ext'), -1, 'مفيش no-ext في الواجهة');
 });
+
+test('v203: مزامنة السحابة ما تقفلش وضع التمرير، والزرار بيفضل مطابق للحقيقة', async () => {
+  const entries = [entry({ id: 'q1' }), entry({ id: 'q2' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/q1');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.swipeOn(), true);
+  // مزامنة بترجّع prefs من غير swipeNav
+  await app.applyCloudAuxForTest({ prefs: { theme: 'light' }, folders: [], sections: [], tagMeta: {}, articles: {} }, false);
+  assert.equal(app.swipeOn(), true, 'الوضع فضل شغال بعد المزامنة');
+  assert.match(doc.getElementById('stSwipeTop').textContent, /شغال/, 'والزرار مطابق');
+});
+
+test('v203: زرارين السهم الكبار بينقّلوا من غير أي إعداد', async () => {
+  const entries = [entry({ id: 'r1' }), entry({ id: 'r2' }), entry({ id: 'r3' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/r2');
+  await new Promise((r) => setTimeout(r, 80));
+  const prev = doc.getElementById('swipePrev');
+  const next = doc.getElementById('swipeNext');
+  assert.ok(prev && next, 'الزرارين موجودين');
+  assert.equal(prev.hidden, false, 'وظاهرين من غير ما يشغّل الوضع');
+  next.click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().id, 'r3', 'التالي شغال');
+  prev.click();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.route().id, 'r2', 'والسابق شغال');
+});
