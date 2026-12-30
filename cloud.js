@@ -83,21 +83,48 @@
     }, extra || {});
   }
 
+  /** v201: جسم الطلب — بنتحقق قبل ما نرسل، عشان PostgREST ما يردّش PGRST102 «Empty or invalid json» */
+  function payloadOf(method, body) {
+    const write = method === 'POST' || method === 'PATCH' || method === 'PUT';
+    if (!write) return { ok: true, body: body === undefined ? undefined : JSON.stringify(body) };
+    if (body === undefined || body === null) return { ok: false };
+    let text;
+    try { text = JSON.stringify(body); } catch (e) { return { ok: false }; }
+    if (text === undefined || text === 'undefined' || text === 'null' || text === '' || text === '{}' || text === '[]') return { ok: false };
+    return { ok: true, body: text };
+  }
+
   async function call(path, opts) {
     const c = cfg();
     if (!configured()) return { ok: false, reason: 'not-configured' };
     const o = opts || {};
+    const method = o.method || 'GET';
+    const pay = payloadOf(method, o.body);
+    if (!pay.ok) return { ok: false, reason: 'empty-body', status: 0, message: 'empty or invalid json' };
     try {
       const res = await fetch(c.url + path, {
-        method: o.method || 'GET',
+        method: method,
         headers: headers(o.headers),
-        body: o.body === undefined ? undefined : JSON.stringify(o.body)
+        body: pay.body
       });
       const text = await res.text();
       let json = null;
       try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+      if (!res.ok && res.status === 401 && !o.__retried) {
+        // v201: توكن منتهي/باظ — بنجدده مرة وبنعيد المحاولة بدل ما كل حفظ يفشل بـ401
+        const r = await refresh();
+        if (r && r.ok) {
+          const again = Object.assign({}, o, { __retried: true });
+          return await call(path, again);
+        }
+        return { ok: false, status: 401, reason: 'refresh-failed', message: (json && (json.message || json.msg)) || 'unauthorized', json: json };
+      }
       if (!res.ok) {
         const msg = (json && (json.message || json.error_description || json.msg)) || ('HTTP ' + res.status);
+        // PGRST102: جسم فاضي/مش سليم — بنقولها بسبب واضح بدل نص PostgREST
+        if (json && (json.code === 'PGRST102' || /invalid json/i.test(String(msg)))) {
+          return { ok: false, status: res.status, reason: 'empty-body', message: msg, json: json };
+        }
         return { ok: false, status: res.status, reason: 'http-' + res.status, message: msg, json: json };
       }
       return { ok: true, status: res.status, json: json, count: res.headers.get('content-range') };
@@ -229,8 +256,24 @@
     return { ok: true, rows: out };
   }
 
+  /** v201: بننضّف الصفوف — بنشيل undefined/الفاضي عشان ما يتبعتش جسم مش سليم */
+  function cleanRows(rows) {
+    if (!Array.isArray(rows)) return [];
+    const out = [];
+    rows.forEach((row) => {
+      if (!row || typeof row !== 'object') return;
+      let copy;
+      try { copy = JSON.parse(JSON.stringify(row)); } catch (e) { return; }
+      if (!copy || !Object.keys(copy).length) return;
+      out.push(copy);
+    });
+    return out;
+  }
+
   async function upsert(table, rows, conflictTarget, opts) {
-    if (!rows || !rows.length) return { ok: true, count: 0 };
+    const clean = cleanRows(rows);
+    if (!clean.length) return { ok: true, count: 0 };
+    rows = clean;
     const o = opts || {};
     const q = conflictTarget ? '?on_conflict=' + encodeURIComponent(conflictTarget) : '';
     const res = await call('/rest/v1/' + table + q, {
@@ -245,6 +288,7 @@
 
   /** تحديث بشرط rev — لو الصف اتغيّر في مكان تاني، الرد فاضي = تعارض */
   async function updateIfRev(table, row, expectedRev) {
+    if (!row || typeof row !== 'object' || !row.id) return { ok: false, reason: 'empty-body' };
     const q = '?id=eq.' + encodeURIComponent(row.id) + '&rev=eq.' + Number(expectedRev);
     const res = await call('/rest/v1/' + table + q, {
       method: 'PATCH',

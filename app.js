@@ -3190,6 +3190,28 @@
     return L(r[0], r[1]);
   }
 
+  /** v201: من غير إضافة ومفيش بايتات — بنطلّع المتاح من صفحة الريل (عنوان/وصف/كابشن) */
+  async function txPageText(entry) {
+    const bits = [];
+    const localDesc = String((entry && (entry.desc || entry.description || entry.comment)) || '').trim();
+    try {
+      const res = await fetch('https://r.jina.ai/' + String(entry.url), {
+        headers: { 'x-respond-with': 'html' },
+        cache: 'no-store'
+      });
+      if (res && res.ok) {
+        const html = await res.text();
+        const pick = (re) => { const m = html.match(re); return m ? unescapeXml(m[1]).replace(/\s+/g, ' ').trim() : ''; };
+        const title = pick(/<meta[^>]+property="og:title"[^>]+content="([^"]*)"/i);
+        const desc = pick(/<meta[^>]+property="og:description"[^>]+content="([^"]*)"/i) || pick(/"description"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+        if (title && title !== String(entry.title || '').trim()) bits.push(L('العنوان من الصفحة: ', 'Title from the page: ') + title);
+        if (desc) bits.push(L('الوصف من الصفحة: ', 'Description from the page: ') + desc);
+      }
+    } catch (e) { /* تجاهل — بنكمل بالمتاح */ }
+    if (!bits.length && localDesc) bits.push(L('الوصف المحفوظ عندك: ', 'Your saved description: ') + localDesc);
+    return bits.length ? { ok: true, text: bits.join('\n') } : { ok: false };
+  }
+
   async function txExtract() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -3207,23 +3229,32 @@
       return;
     }
     const cfg = txCfg();
-    if (!cfg.key) {
-      txKeyBox(true);
-      txStatus(L('محتاج مفتاح للتفريغ — حطه في صف المفتاح فوق.', 'A key is needed to transcribe — add it in the key row above.'), 'warn');
-      txSyncKeyBox();
+    // ١) المتاح من غير أي إضافة: عنوان ووصف الصفحة
+    txStatus(L('بجيب اللي متاح من صفحة الريل…', 'Fetching what the page itself has…'));
+    const partial = await txPageText(entry);
+    // ٢) تفريغ صوتي لو فيه مفتاح وبايتات (إضافة أو ملف محفوظ)
+    if (cfg.key) {
+      txStatus(L('بجيب صوت الريل…', 'Getting the reel audio…'));
+      const audio = await txGrabAudio(entry);
+      if (audio.ok) {
+        txStatus(L('بفرّغ الصوت… (الريل الطويل بياخد شوية)', 'Transcribing… (long reels take a moment)'));
+        const got = await aiTranscribe(cfg, audio.wav);
+        if (got.ok) {
+          txSetText(got.text);
+          txStatus(L('النص اتفّرغ — عدّله وبعدها «حطّه في الملاحظات». مفيش حفظ تلقائي.', 'Transcribed — edit it, then "put it in the notes". Nothing auto-saves.'), 'ok');
+          return;
+        }
+        txStatus(txReasonText(got.reason), 'bad');
+        return;
+      }
+    }
+    if (partial.ok) {
+      txSetText(partial.text);
+      txStatus(L('ده اللي متاح من غير جلب الفيديو: عنوان ووصف الريل. النص الكامل (تفريغ الصوت) محتاج جلب الفيديو من السيرفر.', 'This is what is available without fetching the video: the reel title and description. The full text (audio transcript) needs the video fetched by the server.'), 'ok');
       return;
     }
-    txStatus(L('بجيب صوت الريل من الإضافة…', 'Getting the reel audio from the extension…'));
-    const audio = await txGrabAudio(entry);
-    if (!audio.ok) {
-      txStatus(L('محتاج بايتات الريل: ') + txReasonText(audio.reason), 'warn');
-      return;
-    }
-    txStatus(L('بفرّغ الصوت… (الريل الطويل بياخد شوية)', 'Transcribing… (long reels take a moment)'));
-    const got = await aiTranscribe(cfg, audio.wav);
-    if (!got.ok) { txStatus(txReasonText(got.reason), 'bad'); return; }
-    txSetText(got.text);
-    txStatus(L('النص اتفّرغ — عدّله وبعدها «حطّه في الملاحظات». مفيش حفظ تلقائي.', 'Transcribed — edit it, then "put it in the notes". Nothing auto-saves.'), 'ok');
+    txStatus(L('الريل ده مش يوتيوب، وصفحته مش راجعة بأي وصف. النص الكامل محتاج جلب الفيديو من السيرفر (Cloudflare Worker) — جاهز ومستني الحساب.', 'This is not YouTube and its page returned no description. The full text needs the video fetched by the server (Cloudflare Worker) — built and waiting on the account.'), 'warn');
+    return;
   }
 
   async function txSummarizeNow() {
@@ -9876,6 +9907,8 @@
           : res.reason === 'no-session' || res.reason === 'refresh-failed' ? L('محتاج تدخل تاني.', 'Sign in again.')
           : res.reason === 'not-configured' ? L('الإعدادات ناقصة.', 'Configuration missing.')
           : res.reason === 'network' ? L('مفيش اتصال — شغال من الكاش.', 'Offline — working from cache.')
+          : res.reason === 'empty-body' ? L('مفيش بيانات سليمة تتبعت للسحابة — الريل محفوظ على الجهاز، ولو الخلل كرر نفسه ابعتلي.', 'Nothing valid to send to the cloud — the reel is saved on this device; tell me if it keeps happening.')
+          : res.reason === 'http-401' ? L('الجلسة انتهت — سجّل دخول تاني عشان المزامنة ترجع.', 'Session expired — sign in again to resume syncing.')
           : L('المزامنة فشلت: ' + (res.message || res.reason), 'Sync failed: ' + (res.message || res.reason));
         setHint(els.setSbSyncOut, msg, res.reason === 'busy' || res.reason === 'offline' ? '' : 'bad');
         if (res.reason === 'offline') scheduleCloudRetry();
@@ -10262,6 +10295,7 @@
     swipeTopAtCentre: swipeTopAtCentre,
     swipeWheelCore: swipeWheelCore,
     txExtract: txExtract,
+    txPageText: txPageText,
     txSummarizeNow: txSummarizeNow,
     txTestKeyNow: txTestKeyNow,
     txGetText: txGetText,

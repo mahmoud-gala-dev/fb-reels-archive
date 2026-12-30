@@ -2056,7 +2056,8 @@ test('v194: نص الريل — الزرار والخانة موجودين، و�
   assert.equal(doc.getElementById('txChip').hidden, false, 'شيب «محتاج مفتاح» ظاهر في الأول');
   w.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
   await app.txExtract();
-  assert.match(doc.getElementById('txStatus').textContent, /محتاج مفتاح/, 'بيقول محتاج مفتاح');
+  // v201: من غير إضافة ومن غير مفتاح: مفيش رسالة «no-ext» — بيقول بصراحة إن النص الكامل محتاج السيرفر
+  assert.match(doc.getElementById('txStatus').textContent, /السيرفر/, 'بيقول إن النص الكامل محتاج السيرفر');
   assert.equal(doc.getElementById('txText').value, '', 'مفيش نص اتحط');
 });
 
@@ -2312,4 +2313,20 @@ test('v200: كارت نص الريل — شرح واحد قصير، شيب «م�
   assert.ok(doc.querySelector('#txBlock .tx-grid'), 'الصفوف في grid');
   assert.equal(doc.getElementById('txProvider').parentElement.className.indexOf('tx-cell') !== -1, true);
   assert.equal(doc.getElementById('txKeyTest').parentElement.className.indexOf('tx-cell') !== -1, true);
+});
+
+test('v201: من غير إضافة — بيطلّع الوصف/العنوان من صفحة الريل بدل رسالة خطأ', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'p1', url: 'https://www.facebook.com/reel/321' })], prefs: {} } });
+  app.navigateTo('#/watch/p1');
+  await new Promise((r) => setTimeout(r, 80));
+  const html = '<meta property="og:title" content="عنوان الريل"><meta property="og:description" content="وصف الريل من فيسبوك">';
+  w.fetch = async (url) => {
+    if (String(url).indexOf('r.jina.ai') !== -1) return { ok: true, text: async () => html };
+    return { ok: false, status: 500, text: async () => '' };
+  };
+  await app.txExtract();
+  const out = doc.getElementById('txText').value;
+  assert.match(out, /وصف الريل من فيسبوك/, 'الوصف اتحط في الخانة');
+  assert.match(doc.getElementById('txStatus').textContent, /محتاج جلب الفيديو من السيرفر/, 'وبيقول بصراحة إن الكامل محتاج سيرفر');
+  assert.equal(doc.getElementById('txStatus').textContent.indexOf('no-ext'), -1, 'مفيش no-ext في الواجهة');
 });
