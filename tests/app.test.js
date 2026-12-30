@@ -2057,7 +2057,7 @@ test('v194: نص الريل — الزرار والخانة موجودين، و�
   w.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
   await app.txExtract();
   // v201: من غير إضافة ومن غير مفتاح: مفيش رسالة «no-ext» — بيقول بصراحة إن النص الكامل محتاج السيرفر
-  assert.match(doc.getElementById('txStatus').textContent, /السيرفر/, 'بيقول إن النص الكامل محتاج السيرفر');
+  assert.match(doc.getElementById('txStatus').textContent, /مقدرتش أجيب الفيديو/, 'بيقول بصراحة إنه مقدرش يجيب الفيديو');
   assert.equal(doc.getElementById('txText').value, '', 'مفيش نص اتحط');
 });
 
@@ -2359,4 +2359,39 @@ test('v203: زرارين السهم الكبار بينقّلوا من غير أ
   prev.click();
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(app.route().id, 'r2', 'والسابق شغال');
+});
+
+test('v206: جلب الفيديو من فيسبوك — استخراج الرابط من الـHTML ثم بايتات ثم تفريغ', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'fb1', url: 'https://www.facebook.com/reel/7290001' })], prefs: {} } });
+  app.navigateTo('#/watch/fb1');
+  await new Promise((r) => setTimeout(r, 80));
+
+  // رابط الفيديو مستخرج من JSON فيه \/ مهروب
+  const html = '{"browser_native_hd_url":"https:\\/\\/video-atl3-1.xx.fbcdn.net\\/o1\\/v\\/t2\\/clip.mp4?_nc=1"}';
+  assert.equal(app.fbMediaUrlFromHtml(html), 'https://video-atl3-1.xx.fbcdn.net/o1/v/t2/clip.mp4?_nc=1');
+
+  // AudioContext مزيّف بيرجّع 3 ثواني صوت
+  w.AudioContext = class {
+    decodeAudioData(buf, ok) {
+      ok({ numberOfChannels: 1, sampleRate: 16000, length: 16000 * 3, duration: 3, getChannelData: () => new Float32Array(16000 * 3) });
+    }
+    close() {}
+  };
+  // مفتاح Groq محفوظ
+  w.localStorage.setItem('fra.ai.v1', JSON.stringify({ provider: 'groq', key: 'gk-test', model: 'whisper-large-v3' }));
+
+  const calls = [];
+  w.fetch = async (url, opts) => {
+    calls.push(String(url));
+    if (String(url).indexOf('r.jina.ai') !== -1) return { ok: true, text: async () => html };
+    if (String(url).indexOf('fbcdn.net') !== -1) return { ok: true, arrayBuffer: async () => new ArrayBuffer(2 * 1024 * 1024) };
+    if (String(url).indexOf('audio/transcriptions') !== -1) return { ok: true, text: async () => 'ده نص الريل اللي اتفّرغ' };
+    return { ok: false, status: 500, text: async () => '' };
+  };
+
+  await app.txExtract();
+  assert.match(doc.getElementById('txText').value, /ده نص الريل اللي اتفّرغ/, 'النص اتفّرغ ودخل الخانة');
+  assert.match(doc.getElementById('txStatus').textContent, /2MB|1\.[0-9]MB/, 'وبيقول حجم الفيديو');
+  assert.equal(calls.some((u) => u.indexOf('audio/transcriptions') !== -1), true, 'اتبعت لمزوّد التفريغ');
+  assert.equal(calls.some((u) => u.indexOf('fbcdn.net') !== -1), true, 'وجاب البايتات من fbcdn');
 });

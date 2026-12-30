@@ -3190,6 +3190,58 @@
     return L(r[0], r[1]);
   }
 
+  /* ===== v206: جلب بايتات الفيديو من فيسبوك على طول — من غير إضافة ومن غير رفع يدوي =====
+     فيسبوك بيرفض أي طلب من سيرفر مجهول (بيرجّعه لصفحة تسجيل دخول)، لكن صفحة الريل عن طريق قارئ jina
+     بترجّع الـHTML وفيه browser_native_hd_url/sd_url. والرابط الموقّع بتاع fbcdn بيرجّع
+     access-control-allow-origin: * وRange، فالمتصفح بيجيب البايتات مباشرة. (متحقق منه بـcurl.) */
+  function fbMediaUrlFromHtml(html) {
+    const grab = (key) => {
+      const m = String(html || '').match(new RegExp('"' + key + '":"(.*?)"'));
+      if (!m) return '';
+      let v = m[1];
+      try { v = JSON.parse('"' + v + '"'); } catch (e) { v = v.replace(/\\\//g, '/'); }
+      return /^https?:\/\//i.test(v) ? v : '';
+    };
+    return grab('browser_native_hd_url') || grab('browser_native_sd_url') ||
+      grab('playable_url_quality_hd') || grab('playable_url') || '';
+  }
+
+  async function txFbPageHtml(entry) {
+    const res = await fetch('https://r.jina.ai/' + String(entry.url), {
+      headers: { 'x-respond-with': 'html' },
+      cache: 'no-store'
+    });
+    if (!res || !res.ok) return '';
+    return await res.text();
+  }
+
+  /** بايتات الريل + الصوت المفكوك — كله في الذاكرة، مفيش تخزين */
+  async function txFbAudio(entry) {
+    const html = await txFbPageHtml(entry);
+    if (!html) return { ok: false, reason: 'nopage' };
+    const mediaUrl = fbMediaUrlFromHtml(html);
+    if (!mediaUrl) return { ok: false, reason: 'nomedia' };
+    let ab = null;
+    try {
+      const vr = await fetch(mediaUrl, { cache: 'no-store' });
+      if (!vr || !vr.ok) return { ok: false, reason: 'bytesfail', status: vr && vr.status };
+      ab = await vr.arrayBuffer();
+    } catch (e) { return { ok: false, reason: 'bytesfail' }; }
+    const bytes = ab ? ab.byteLength : 0;
+    if (!bytes) return { ok: false, reason: 'bytesfail' };
+    if (bytes > 120 * 1024 * 1024) return { ok: false, reason: 'toobig', bytes: bytes };
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return { ok: false, reason: 'noaudio', bytes: bytes };
+    const ctx = new Ctx();
+    let decoded = null;
+    try { decoded = await new Promise((resolve, reject) => { ctx.decodeAudioData(ab.slice(0), resolve, reject); }); }
+    catch (e) { decoded = null; }
+    try { if (ctx.close) ctx.close(); } catch (e) { /* تجاهل */ }
+    ab = null;
+    if (!decoded) return { ok: false, reason: 'noaudio', bytes: bytes };
+    return { ok: true, bytes: bytes, seconds: Math.round(decoded.duration || 0), wav: audioBufferToWav(decoded, TX_WAV_MAX_SEC) };
+  }
+
   /** v201: من غير إضافة ومفيش بايتات — بنطلّع المتاح من صفحة الريل (عنوان/وصف/كابشن) */
   async function txPageText(entry) {
     const bits = [];
@@ -3316,31 +3368,34 @@
       return;
     }
     const cfg = txCfg();
-    // ١) المتاح من غير أي إضافة: عنوان ووصف الصفحة
-    txStatus(L('بجيب اللي متاح من صفحة الريل…', 'Fetching what the page itself has…'));
-    const partial = await txPageText(entry);
-    // ٢) تفريغ صوتي لو فيه مفتاح وبايتات (إضافة أو ملف محفوظ)
-    if (cfg.key) {
-      txStatus(L('بجيب صوت الريل…', 'Getting the reel audio…'));
-      const audio = await txGrabAudio(entry);
-      if (audio.ok) {
-        txStatus(L('بفرّغ الصوت… (الريل الطويل بياخد شوية)', 'Transcribing… (long reels take a moment)'));
-        const got = await aiTranscribe(cfg, audio.wav);
-        if (got.ok) {
-          txSetText(got.text);
-          txStatus(L('النص اتفّرغ — عدّله وبعدها «حطّه في الملاحظات». مفيش حفظ تلقائي.', 'Transcribed — edit it, then "put it in the notes". Nothing auto-saves.'), 'ok');
-          return;
-        }
-        txStatus(txReasonText(got.reason), 'bad');
+    // ١) بايتات الريل من فيسبوك (مفيش إضافة ومفيش رفع يدوي)
+    txStatus(L('بجيب الفيديو من فيسبوك…', 'Fetching the video from Facebook…'));
+    const media = await txFbAudio(entry);
+    if (media.ok) {
+      if (!cfg.key) {
+        txChip(true);
+        txStatus(L('وصل الفيديو (' + Math.round(media.bytes / 1024 / 1024 * 10) / 10 + 'MB · ' + media.seconds + 'ث) — محتاج مفتاح للتفريغ في صف المفتاح فوق.', 'Video fetched (' + Math.round(media.bytes / 1024 / 1024 * 10) / 10 + 'MB · ' + media.seconds + 's) — a key is needed to transcribe, in the key row above.'), 'warn');
         return;
       }
+      txStatus(L('بفرّغ الصوت… (الريل الطويل بياخد شوية)', 'Transcribing… (long reels take a moment)'));
+      const got = await aiTranscribe(cfg, media.wav);
+      if (got.ok) {
+        txSetText(got.text);
+        txStatus(L('النص اتفّرغ من فيديو فيسبوك (' + Math.round(media.bytes / 1024 / 1024 * 10) / 10 + 'MB · ' + media.seconds + 'ث) — عدّله وبعدها «حطّه في الملاحظات».', 'Transcribed from the Facebook video (' + Math.round(media.bytes / 1024 / 1024 * 10) / 10 + 'MB · ' + media.seconds + 's) — edit it, then "put it in the notes".'), 'ok');
+        return;
+      }
+      txStatus(txReasonText(got.reason), 'bad');
+      return;
     }
+    // ٢) فيسبوك مردّش رابط فيديو (ريل قديم/محتاج جلسة) — المتاح من الصفحة
+    txStatus(L('فيسبوك مردّش رابط الفيديو (' + (media.reason || '') + ') — بجيب المتاح من الصفحة…', 'Facebook did not return a video link (' + (media.reason || '') + ') — taking what the page has…'));
+    const partial = await txPageText(entry);
     if (partial.ok) {
       txSetText(partial.text);
       txStatus(L('ده اللي متاح من غير جلب الفيديو: عنوان ووصف الريل. النص الكامل (تفريغ الصوت) محتاج جلب الفيديو من السيرفر.', 'This is what is available without fetching the video: the reel title and description. The full text (audio transcript) needs the video fetched by the server.'), 'ok');
       return;
     }
-    txStatus(L('الريل ده مش يوتيوب، وصفحته مش راجعة بأي وصف. النص الكامل محتاج جلب الفيديو من السيرفر (Cloudflare Worker) — جاهز ومستني الحساب.', 'This is not YouTube and its page returned no description. The full text needs the video fetched by the server (Cloudflare Worker) — built and waiting on the account.'), 'warn');
+    txStatus(L('مقدرتش أجيب الفيديو ولا وصفه — فيسبوك ممكن يكون بيطلب تسجيل دخول للريل ده. جرّب «ارفع فيديو» كخطة بديلة.', 'Could not fetch the video or its description — Facebook may be asking for a login for this reel. Try "Upload video" as a fallback.'), 'warn');
     return;
   }
 
@@ -10420,6 +10475,8 @@
     txExtract: txExtract,
     txPageText: txPageText,
     txUploadFile: txUploadFile,
+    txFbAudio: txFbAudio,
+    fbMediaUrlFromHtml: fbMediaUrlFromHtml,
     txFileCheck: txFileCheck,
     txSummarizeNow: txSummarizeNow,
     txTestKeyNow: txTestKeyNow,
