@@ -8089,6 +8089,10 @@
       else if (action === 'wipe') wipeAll();
     });
 
+    const rHide = document.getElementById('resumeHide');
+    if (rHide) rHide.addEventListener('click', () => { setUiPref('resumeHidden', true); renderResumeRow(); toast(L('الشريط اتخبّى — هيفضل مخفي على كل أجهزتك.', 'Row hidden — it stays hidden on all your devices.'), 'ok', 3500); });
+    const oHide = document.getElementById('onDayHide');
+    if (oHide) oHide.addEventListener('click', () => { setUiPref('onDayHidden', true); renderOnDayRow(); toast(L('الشريط اتخبّى.', 'Row hidden.'), 'ok', 3000); });
     els.importFile.addEventListener('change', () => {
       const file = els.importFile.files && els.importFile.files[0];
       if (file) importJson(file);
@@ -9365,8 +9369,26 @@
     }, 120);
   }
 
+  /* ===== v215: تفضيلات واجهة محفوظة في قاعدة البيانات ===== */
+  function uiPrefs() {
+    state.prefs = state.prefs || {};
+    if (!state.prefs.ui || typeof state.prefs.ui !== 'object') state.prefs.ui = {};
+    return state.prefs.ui;
+  }
+
+  function setUiPref(key, value) {
+    const ui = uiPrefs();
+    ui[key] = value;
+    state.meta = state.meta || {};
+    state.meta.prefsUpdatedAt = new Date().toISOString();
+    save();
+    if (typeof cloudSync === 'function') setTimeout(() => { void cloudSync('prefs'); }, 400);
+    return ui;
+  }
+
   function renderResumeRow() {
     if (!els.resumeRow || !els.resumeList) return;
+    if (uiPrefs().resumeHidden) { els.resumeRow.hidden = true; els.resumeList.innerHTML = ''; return; }
     const all = readPositions();
     const rows = Object.keys(all)
       .map((id) => ({ id: id, pos: all[id], entry: findEntry(id) }))
@@ -9396,6 +9418,7 @@
 
   function renderOnDayRow() {
     if (!els.onDayRow || !els.onDayList) return;
+    if (uiPrefs().onDayHidden) { els.onDayRow.hidden = true; els.onDayList.innerHTML = ''; return; }
     const list = F.onThisDay(state.entries, new Date().toISOString()).slice(0, 4);
     els.onDayRow.hidden = !list.length;
     els.onDayList.innerHTML = '';
@@ -10169,6 +10192,20 @@
 
   /* v117: الجداول المساعدة بتنزل من السحابة كمان — مقالة، تاجات بلونها، فولدرز، إعدادات.
      بناخد اللي ناقص عندنا بس (أو أحدث)، عشان الجهاز اللي شغال عليه ميتغلبش على السحابة. */
+  /** v215: دمج تفضيلات السحابة — آخر تعديل يكسب، ووضع التمرير يفضل إعداد جهاز */
+  function mergePrefsFromCloud(remote) {
+    if (!remote || !remote.prefs) return false;
+    const keepSwipe = !!(state.prefs && state.prefs.swipeNav);
+    const localAt = Date.parse((state.meta && state.meta.prefsUpdatedAt) || '') || 0;
+    const remoteAt = Date.parse((remote.meta && remote.meta.prefsUpdatedAt) || '') || 0;
+    const takeRemote = remoteAt > localAt;
+    const localUi = (state.prefs && state.prefs.ui) || {};
+    state.prefs = Object.assign({}, state.prefs, remote.prefs);
+    if (!takeRemote) state.prefs.ui = localUi;
+    state.prefs.swipeNav = keepSwipe;
+    return takeRemote;
+  }
+
   async function applyCloudAux(remote, freshDevice) {
     if (!remote) return 0;
     let artsGot = 0;
@@ -10215,9 +10252,7 @@
     });
     if (freshDevice && remote.prefs && Object.keys(remote.prefs).length) {
       // v203: وضع التمرير إعداد خاص بالجهاز — مزامنة السحابة ما تقلبوش (كانت بتقفله والزرار يفضل شكله شغال)
-      const keepSwipe = !!(state.prefs && state.prefs.swipeNav);
-      state.prefs = Object.assign({}, state.prefs, remote.prefs);
-      state.prefs.swipeNav = keepSwipe;
+      mergePrefsFromCloud(remote);
       renderSwipe();
       applyTheme();
       if (els.pageSize && state.prefs.pageSize) els.pageSize.value = String(state.prefs.pageSize);
@@ -10649,6 +10684,9 @@
     autoplayWatch: autoplayWatch,
     exportHtml: exportHtml,
     renderStats: renderStats,
+    setUiPref: setUiPref,
+    mergePrefsFromCloud: mergePrefsFromCloud,
+    uiPrefs: uiPrefs,
     duplicateGroups: duplicateGroups,
     fmtClock: fmtClock,
     seekWatch: seekWatch,

@@ -2450,3 +2450,25 @@ test('v212: تصدير HTML — صفحة فيها الريلز والملاحظ�
   assert.equal(app.fmtClock(83), '01:23', 'التوقيت بصيغة mm:ss');
   assert.ok(doc, 'الصفحة موجودة');
 });
+
+test('v215: إخفاء الكروسيل بيتحفظ في تفضيلات الواجهة (واللي بيتزامن مع السحابة)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'k1' })], prefs: {} } });
+  assert.equal(app.uiPrefs().resumeHidden, undefined, 'مفيش إخفاء في الأول');
+  const btn = doc.getElementById('resumeHide');
+  assert.ok(btn, 'زرار الإخفاء موجود');
+  btn.click();
+  assert.equal(app.uiPrefs().resumeHidden, true, 'اتحفظ في تفضيلات الواجهة');
+  const saved = JSON.parse(doc.defaultView.localStorage.getItem('fra.v3'));
+  assert.equal(saved.prefs.ui.resumeHidden, true, 'وطلع في التخزين المحلي');
+  assert.ok(saved.meta && saved.meta.prefsUpdatedAt, 'ومعه وقت التعديل');
+});
+
+test('v215: تفضيلات الواجهة من السحابة بتتحسب بس لو أحدث', async () => {
+  const { app } = await bootApp({ storage: { entries: [entry({ id: 'k2' })], prefs: { ui: { resumeHidden: true } }, meta: { prefsUpdatedAt: '2026-12-30T12:00:00.000Z' } } });
+  // سحابة أقدم: ما تتاخدش
+  app.mergePrefsFromCloud({ prefs: { ui: { resumeHidden: false } }, meta: { prefsUpdatedAt: '2026-12-30T10:00:00.000Z' } });
+  assert.equal(app.uiPrefs().resumeHidden, true, 'الأحدث محليًا كسب');
+  // سحابة أحدث: تتاخد
+  app.mergePrefsFromCloud({ prefs: { ui: { resumeHidden: false } }, meta: { prefsUpdatedAt: '2026-12-30T14:00:00.000Z' } });
+  assert.equal(app.uiPrefs().resumeHidden, false, 'الأحدث في السحابة كسب');
+});
