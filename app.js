@@ -3221,8 +3221,8 @@
         done(data.ok ? data : null);
       };
       window.addEventListener('message', onMsg);
-      try { window.postMessage({ type: 'fra-resolve-media', url: url, reqId: reqId }, '*'); } catch (e) { done(null); return; }
-      setTimeout(() => done(null), 12000);
+      try { window.postMessage({ type: 'fra-resolve-media', url: url, reqId: reqId }, '*'); } catch (e) { fbLastExt = { reason: 'timeout', version: fbExtVersion() }; done(null); return; }
+      setTimeout(() => { fbLastExt = { reason: 'timeout', version: fbExtVersion() }; done(null); }, 6000);
     });
   }
 
@@ -3546,14 +3546,18 @@
             const extV = fbExtVersion();
             const present = fraExtPresent();
             const older = present && fbExtOlder();
-            const why = !present
+            const asleep = !present && !!document.documentElement.getAttribute('data-fra-ext');
+            const why = asleep || fbLastExt.reason === 'timeout'
+              ? L('الإضافة مش بترد — اعمل refresh للصفحة دي، ولو لسه: شيل الإضافة من chrome://extensions وثبّتها من جديد (v' + EXT_REQUIRED + ' أو أحدث).', 'The extension is not answering — refresh this page; if it persists, remove and re-install the extension (v' + EXT_REQUIRED + ' or newer).')
+              : !present
               ? L('الإضافة مش متسطّبة — ثبّتها من الأرشيف (زرار «حمّل الإضافة») واعمل refresh للصفحة دي.', 'The extension is not installed — install it from the archive and refresh this page.')
               : older
                 ? L('الإضافة قديمة (v' + extV + ') — حدّثها لـv' + EXT_REQUIRED + ' من الأرشيف واعمل refresh.', 'The extension is old (v' + extV + ') — update it to v' + EXT_REQUIRED + ' and refresh.')
                 : fbLastExt.reason === 'no-fb-session' || fbLastExt.reason === 'login-wall'
                   ? L('مفيش جلسة فيسبوك في المتصفح — افتح facebook.com وسجّل دخول، وبعدها «جرّب تاني».', 'No Facebook session in this browser — open facebook.com, sign in, then press Try again.')
                   : L('فيسبوك رفض الريل ده — ممكن يكون خاص أو محذوف أو مش متاح في بلدك. «افتح على فيسبوك» بيوريك الحقيقة.', 'Facebook refused this reel — it may be private, deleted or unavailable in your country. Open on Facebook shows the truth.');
-            const verLine = L('التطبيق v' + (appVersion() || '183') + ' · الإضافة ' + (present ? 'v' + (extV || '؟') + (older ? ' (قديمة)' : ' (ردّت)') : 'مش متسطّبة'),
+            const answering = present && fbLastExt.reason !== 'timeout';
+            const verLine = L('التطبيق v' + (appVersion() || '183') + ' · الإضافة ' + (present ? 'v' + (extV || '؟') + (older ? ' (قديمة)' : (answering ? ' (ردّت)' : ' (مش بترد)')) : 'مش متسطّبة'),
               'App v' + (appVersion() || '183') + ' · extension ' + (present ? 'v' + (extV || '?') + (older ? ' (old)' : ' (answered)') : 'not installed'));
             return {
               t: L('مش قادر أشغّل الريل ده جوه الأرشيف', 'Cannot play this reel inside the archive'),

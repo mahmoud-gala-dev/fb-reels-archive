@@ -8,6 +8,9 @@ const EXT = path.join(ROOT, 'extension');
 const OUT = process.env.EXT_ZIP || '/downloads/fb-reels-archive-extension.zip';
 const REPO_ZIP = path.join(EXT, 'fb-reels-archive-extension.zip');
 
+// v185: مانيفست غلط = كروم بيرفض الإضافة كلها (زي video.*.fbcdn.net) — بنفحص قبل الشحن
+execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'check-ext-manifest.mjs')], { stdio: 'inherit' });
+
 const cfgSrc = readFileSync(path.join(ROOT, 'supabase.config.js'), 'utf8');
 const url = (cfgSrc.match(/url:\s*'([^']+)'/) || [])[1] || '';
 const key = (cfgSrc.match(/anonKey:\s*'([^']+)'/) || [])[1] || '';

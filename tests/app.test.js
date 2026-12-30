@@ -1769,3 +1769,16 @@ test('v184: بانل الفشل بيقول السبب بالظبط (مفيش إ�
   assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe');
   assert.equal(doc.getElementById('fbPanelEmbed'), null, 'وزرار المشغل الرسمي مش ظاهر في unavailable');
 });
+
+test('v185: لو الإضافة موجودة بس مش بترد → «الإضافة مش بترد» مع الخطوة الجاية، ومفيش iframe', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 't1', url: 'https://www.facebook.com/reel/555' })], prefs: {} } });
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  doc.documentElement.setAttribute('data-fra-ext-version', '183.0.0');
+  // محدش بيرد على fra-resolve-media خالص
+  const res = await app.fbResolveViaExt('https://www.facebook.com/reel/555');
+  assert.equal(res, null, 'مفيش رد → null بعد المهلة');
+  app.fbPanel('unavailable', { id: 't1', url: 'https://www.facebook.com/reel/555' });
+  const txt = doc.getElementById('watchFrame').textContent;
+  assert.match(txt, /الإضافة مش بترد|الإضافة مش متسطّبة/, 'بتقول إنها مش بترد: ' + txt.slice(0, 120));
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
+});
