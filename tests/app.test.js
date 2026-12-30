@@ -1523,6 +1523,61 @@ test('v167: لو الـHD فشل، بنجرّب الـSD قبل ما نرجع ل
   assert.match(again.getAttribute('src'), /video-sea5-2\.xx\.fbcdn\.net/, 'اتحوّل للـSD');
 });
 
+test('v169: إعادة فتح نفس الريل بتستخدم الحالة المحفوظة — مفيش طلب شبكة ولا رجوع لأول الفيديو', async () => {
+  const url = 'https://www.facebook.com/reel/1863947697952668';
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'r1', url: url })], prefs: {} } });
+  let calls = 0;
+  window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
+  app.navigateTo('#/watch/r1');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(400);
+  assert.ok(doc.querySelector('#watchFrame video'), 'اتشغّل أول مرة');
+  const firstCalls = calls;
+  const savedSrc = doc.querySelector('#watchFrame video').getAttribute('src');
+  // الحالة اتكتبت: الرابط + صلاحيته
+  const st = app.fbStateGet(url);
+  assert.ok(st && st.src === savedSrc, 'الرابط الموقّع اتحفظ في الحالة');
+  assert.ok(st.exp > Date.now(), 'الصلاحية محفوظة في المستقبل');
+  // نخزّن موضع وقوف زي ما بيحصل أثناء التشغيل
+  app.fbStateSet(url, { pos: 42, dur: 113 }, true);
+  // إعادة الفتح
+  app.navigateTo('#/');
+  await wait(200);
+  app.navigateTo('#/watch/r1');
+  await wait(200);
+  doc.getElementById('watchPlay').click();
+  await wait(300);
+  assert.equal(calls, firstCalls, 'إعادة الفتح ما عملتش أي طلب شبكة');
+  const vid = doc.querySelector('#watchFrame video');
+  assert.equal(vid.getAttribute('src'), savedSrc, 'نفس الرابط المحفوظ');
+  // بنحاكي وصول الميتاداتا عشان مسار «كمّل من حيث وقفت» يشتغل (التوست بيمر على Swal)
+  const fired = [];
+  window.Swal.fire = async (arg) => { fired.push(String((arg && (arg.title || arg.text || arg.html)) || '')); return { isConfirmed: false }; };
+  vid.dispatchEvent(new window.Event('loadedmetadata'));
+  await wait(50);
+  assert.ok(fired.some((t) => /كمّل من حيث وقفت/.test(t)), 'بيقول إنه كمّل من الموضع: ' + fired.join(' | '));
+});
+
+test('v169: لو صلاحية الرابط خلصت بنجيب رابط جديد بس الموضع بيفضل محفوظ', async () => {
+  const url = 'https://www.facebook.com/reel/1863947697952668';
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'r2', url: url })], prefs: {} } });
+  // حالة قديمة: رابط منتهي + موضع ٥٠ ثانية
+  app.fbStateSet(url, { src: 'https://video-sea5-1.xx.fbcdn.net/old.mp4', exp: Date.now() - 1000, pos: 50, dur: 113 }, true);
+  let calls = 0;
+  window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
+  app.navigateTo('#/watch/r2');
+  await wait(80);
+  doc.getElementById('watchPlay').click();
+  await wait(400);
+  assert.ok(calls >= 1, 'جاب رابط جديد لأن القديم خلص');
+  const vid = doc.querySelector('#watchFrame video');
+  assert.match(vid.getAttribute('src'), /video-sea5-1/, 'الرابط الجديد');
+  const st = app.fbStateGet(url);
+  assert.equal(st.pos, 50, 'الموضع لسه محفوظ');
+  assert.ok(st.exp > Date.now(), 'الصلاحية الجديدة محفوظة');
+});
+
 test('v158: ريل من غير رابط — رسالة صريحة بدل الرسالة العامة', async () => {
   const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'u4', url: 'https://www.facebook.com/reel/111222333' })], prefs: {} } });
   app.state().entries[0].url = '';

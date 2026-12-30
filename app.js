@@ -2090,7 +2090,10 @@
     els.watchBadge.className = 'stage-badge src-' + sourceInfo(entry).key;
     const sKey = sourceInfo(entry).key;
     const sName = sKey === 'youtube' ? 'يوتيوب' : 'فيسبوك';
-    const capsNow = mediaCaps(entry);
+    // v169: لو المشغل بتاعنا هو اللي شغال (video)، الأدوات والملاحظات تبقى على أساسه
+    // مش على أساس مشغل فيسبوك — كانت بتطلع ملاحظة «السرعة مش متاحة» فوق فيديو شغال.
+    const ownVideo = !!(els.watchFrame && els.watchFrame.querySelector('video.stage-video'));
+    const capsNow = ownVideo ? { kind: 'file', rate: true, loop: true, mute: true, src: '', raw: (entry && entry.url) || '' } : mediaCaps(entry);
     if (els.watchNote) {
       if (capsNow.kind === 'file') els.watchNote.textContent = 'ده فيديو مباشر — بيتشغل جوه الصفحة بأدوات المتصفح، والسرعة والتكرار شغالين.';
       else if (capsNow.kind === 'none') els.watchNote.textContent = 'الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على المصدر.';
@@ -2130,7 +2133,7 @@
     if (isPlaying && els.watchFrame.querySelector('video.stage-video') && els.watchStage) els.watchStage.classList.add('is-own');
     if (els.stageTools) {
       els.stageTools.hidden = !isPlaying;
-      if (isPlaying) applyTools(mediaCaps(entry));
+      if (isPlaying) applyTools(capsNow);
     }
     if (!isPlaying) {
       els.watchFrame.hidden = true;
@@ -3623,6 +3626,59 @@
     try { localStorage.setItem(FB_MEDIA_KEY, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
   }
 
+  /* ===== v169: حالة المشغل بتتحفظ =====
+     الرابط الموقّع + موضع الوقوف + المدة + السرعة، في سجل واحد لكل ريل.
+     فتح الريل تاني بياخد الحالة المحفوظة على طول: مفيش طلب شبكة جديد، والفيديو
+     بيكمّل من نفس الثانية بدل ما يبدأ من الأول. لو صلاحية الرابط خلصت بس، بنجيب
+     رابط جديد والموضع بيفضل زي ما هو. */
+  const FB_STATE_KEY = 'fra.fb.state.v1';
+  let fbStateSaveAt = 0;
+
+  function fbStateAll() {
+    try { return JSON.parse(localStorage.getItem(FB_STATE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function fbStateGet(url) {
+    if (!url) return null;
+    const row = fbStateAll()[url];
+    if (!row || typeof row !== 'object') return null;
+    const out = Object.assign({}, row);
+    const exp = Number(out.exp) || 0;
+    if (out.src && exp && Date.now() > exp) { out.src = ''; out.exp = 0; } // الرابط خلص — الموضع لسه محفوظ
+    return out;
+  }
+
+  function fbStateSet(url, patch, force) {
+    if (!url) return;
+    const now = Date.now();
+    if (!force && now - fbStateSaveAt < 4000) return; // مش بنكتب على localStorage مع كل تكة
+    fbStateSaveAt = now;
+    const all = fbStateAll();
+    const row = Object.assign({ at: now }, all[url] || {}, patch || {}, { at: now });
+    all[url] = row;
+    const ids = Object.keys(all);
+    if (ids.length > 200) {
+      ids.sort((a, b) => (Number(all[a].at) || 0) - (Number(all[b].at) || 0));
+      ids.slice(0, ids.length - 200).forEach((k) => { delete all[k]; });
+    }
+    try { localStorage.setItem(FB_STATE_KEY, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+
+  /* بيمسح الرابط الموقّع بس (المنتهي/الفاشل) ويسيب الموضع */
+  function fbStateDropSrc(url) {
+    if (!url) return;
+    const all = fbStateAll();
+    if (!all[url]) return;
+    all[url].src = '';
+    all[url].exp = 0;
+    try { localStorage.setItem(FB_STATE_KEY, JSON.stringify(all)); } catch (e) { /* تجاهل */ }
+  }
+
+  function fbClock(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
   /* fetch بيرجّع { ok, text } — عشان نفرّق بين «الشبكة/المصدر رفض» و«الصفحة مفيهاش فيديو» */
   async function fbFetchHtml(url, headers, ms) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -3695,6 +3751,10 @@
     const vid = nativeVideo();
     if (!vid) return;
     const rate = Number(state.prefs && state.prefs.rate) || 1;
+    const info = F.normalizeUrl(entry && entry.url);
+    const key = (info && info.url) || String((entry && entry.url) || '');
+    const saved = fbStateGet(key) || {};
+    let resumedAt = 0;
     vid.addEventListener('loadedmetadata', () => {
       try { vid.playbackRate = rate; } catch (e) { /* تجاهل */ }
       setRateChips(vid.playbackRate);
@@ -3703,7 +3763,27 @@
         const b = document.getElementById('stLoop');
         if (b) b.setAttribute('aria-pressed', 'true');
       }
+      // v169: بنكمّل من الموضع المحفوظ لو لسه في نص الفيديو
+      const pos = Number(saved.pos) || 0;
+      const dur = Number(vid.duration) || 0;
+      if (pos > 3 && (!dur || pos < dur - 3)) {
+        try { vid.currentTime = pos; resumedAt = pos; } catch (e) { /* تجاهل */ }
+        toast(L('كمّل من حيث وقفت — ' + fbClock(pos), 'Resumed where you left off — ' + fbClock(pos)), 'ok', 4000);
+      }
+      fbStateSet(key, { dur: dur, src: String(vid.currentSrc || vid.src || '').slice(0, 400), exp: Number(saved.exp) || 0 }, true);
     });
+    // بنحفظ الموضع وهو شغال (كل ~٤ ثواني بالكتير) وعند الإيقاف/الخروج
+    const savePos = (force) => {
+      if (!vid.duration) return;
+      const pos = vid.ended ? 0 : Number(vid.currentTime) || 0;
+      fbStateSet(key, { pos: pos, dur: Number(vid.duration) || 0 }, !!force);
+    };
+    vid.addEventListener('timeupdate', () => savePos(false));
+    vid.addEventListener('pause', () => savePos(true));
+    vid.addEventListener('ended', () => { savePos(true); });
+    vid.addEventListener('ratechange', () => fbStateSet(key, { rate: vid.playbackRate }, true));
+    window.addEventListener('pagehide', () => savePos(true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(true); });
     vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
     vid.addEventListener('error', () => { if (o.onError) o.onError(); }, { once: true });
     // v168: لو المتصفح رفض التشغيل التلقائي (سياسة الصوت في كروم)، بنعرض زرار تشغيل
@@ -3731,8 +3811,16 @@
     ++fbPlayToken; // بنلغي أي probe قديم للمشغل الرسمي
     const info = F.normalizeUrl(entry.url);
     const key = (info && info.url) || String(entry.url || '');
-    const cached = fbMediaCacheGet(key);
-    if (cached) { fbDirectMount(entry, cached, { onError: () => { fbMediaCacheDrop(key); void playFbDirect(entry, width, height); } }); return; }
+    const savedState = fbStateGet(key) || {};
+    const cached = savedState.src || fbMediaCacheGet(key);
+    if (cached) {
+      // v169: مفيش طلب شبكة خالص — بنشغّل من الحالة المحفوظة (الرابط + الموضع)
+      fbDirectMount(entry, cached, {
+        onFallback: () => { fbStateDropSrc(key); fbMediaCacheDrop(key); mediaFallback(entry); },
+        onError: () => { fbStateDropSrc(key); fbMediaCacheDrop(key); void playFbDirect(entry, width, height); }
+      });
+      return;
+    }
     mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
       '<p class="media-prep-t">' + L('بجهّز الفيديو…', 'Preparing the video…') + '</p>' +
       '<div class="media-bar"><i></i></div>' +
@@ -3746,6 +3834,7 @@
       return;
     }
     fbMediaCacheSet(key, got.src);
+    fbStateSet(key, { src: got.src, exp: F.fbMediaExpiry(got.src, Date.now()) }, true);
     const alt = got.sd && got.sd !== got.src ? got.sd : '';
     fbDirectMount(entry, got.src, {
       onFallback: () => { fbMediaCacheDrop(key); mediaFallback(entry); },
@@ -8860,6 +8949,9 @@
     posterFor: posterFor,
     playFbEmbed: playFbEmbed,
     playFbDirect: playFbDirect,
+    fbStateGet: fbStateGet,
+    fbStateSet: fbStateSet,
+    fbStateDropSrc: fbStateDropSrc,
     fbFetchDirectMedia: fbFetchDirectMedia,
     fbPanel: fbPanel,
     shotsList: shotsList,
