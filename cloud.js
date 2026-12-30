@@ -365,6 +365,15 @@
       }
 
       const pulled = C.applyPull(state, plan.pull, remote.rows.tombstones);
+      // v178: السلة بتتدمج بعد السحب — من غير ما ترجّع أي ريل محذوف أو تمسح اللي لسه في السلة
+      try {
+        const remoteTrash = (remote.rows.settings && (Array.isArray(remote.rows.settings) ? remote.rows.settings[0] : remote.rows.settings) || {}).meta;
+        const remoteTrashRows = (remoteTrash && Array.isArray(remoteTrash.trash)) ? remoteTrash.trash : [];
+        const liveIds = new Set(pulled.entries.map((e) => String(e.id)));
+        const deadIds = new Set((remote.rows.tombstones || []).map((t) => String(t.reel_id || t.id))
+          .concat((state.tombstones || []).map((t) => String(t.id))));
+        state.trash = C.mergeTrash(state.trash, remoteTrashRows, liveIds, deadIds, Date.now());
+      } catch (e) { logError('sync', 'trash merge failed'); }
       write(OUTBOX_KEY, C.outboxClear(outbox, pushed));
       // v139: الأساس بيتكتب من الحالة بعد السحب كمان، عشان اللي نزل ما يترفعش تاني من غير داعي
       const baseNext = { reels: {}, at: new Date().toISOString() };

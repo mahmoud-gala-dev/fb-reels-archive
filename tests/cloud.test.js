@@ -152,3 +152,43 @@ test('mapState: تاريخ الحذف بيتاخد من at كمان مش deleted
   const m = C.mapState({ entries: [], tombstones: [{ id: 'x', at: '2026-12-21T09:00:00.000Z' }] }, 'u');
   assert.equal(m.tombstones[0].deleted_at, '2026-12-21T09:00:00.000Z');
 });
+
+/* ===== v178: سلة المحذوفات بتتزامن بين الأجهزة ===== */
+test('v178 mergeTrash: الأحدث بيكسب، واللي رجع للأرشيف أو اتحذف نهائي أو عدّى ٣٠ يوم بيتشال', () => {
+  const C = require('../cloud-core.js');
+  const now = Date.now();
+  const out = C.mergeTrash(
+    [{ entry: { id: 'live' }, deletedAt: new Date(now - 1000).toISOString() },
+      { entry: { id: 'both' }, deletedAt: new Date(now - 9000).toISOString() }],
+    [{ entry: { id: 'both' }, deletedAt: new Date(now - 500).toISOString() },
+      { entry: { id: 'remoteOnly' }, deletedAt: new Date(now - 2000).toISOString() },
+      { entry: { id: 'purged' }, deletedAt: new Date(now - 100).toISOString() },
+      { entry: { id: 'expired' }, deletedAt: new Date(now - 40 * 864e5).toISOString() }],
+    new Set(['live']), new Set(['purged']), now
+  );
+  const ids = out.map((r) => r.entry.id);
+  assert.deepEqual(ids, ['both', 'remoteOnly'], 'الترتيب بالأحدث والفلترة صح: ' + ids.join(','));
+  assert.equal(out[0].deletedAt, new Date(now - 500).toISOString(), 'التاريخ الأحدث هو اللي اتحفظ');
+});
+
+test('v178 toRemote: السلة بتتبعت جوه settings.meta، وصور data: مش بتترفع معاها', () => {
+  const C = require('../cloud-core.js');
+  const state = {
+    entries: [], articles: {}, tagMeta: {}, folders: [], sections: [], tombstones: [], prefs: {},
+    meta: { cloudRev: 7 },
+    trash: [{ entry: { id: 't1', url: 'https://www.facebook.com/reel/1', title: 'x', posterUrl: 'data:image/png;base64,AAAA' }, deletedAt: '2026-12-29T10:00:00.000Z', index: 0 }]
+  };
+  const remote = C.mapState(state, 'u1');
+  assert.equal(remote.settings.meta.trash.length, 1);
+  assert.equal(remote.settings.meta.trash[0].entry.id, 't1');
+  assert.equal(remote.settings.meta.trash[0].entry.posterUrl, '', 'صورة data: اتشالت من الرفع');
+  assert.equal(remote.settings.meta.cloudRev, 7, 'باقي الميتا زي ما هي');
+});
+
+test('v178 rowsToState: السلة بترجع من صف settings', () => {
+  const C = require('../cloud-core.js');
+  const got = C.rowsToState({ settings: { prefs: {}, meta: { trash: [{ entry: { id: 'x', url: 'u' }, deletedAt: '2026-12-30T08:00:00.000Z', index: 2 }] } } });
+  assert.equal(got.trash.length, 1);
+  assert.equal(got.trash[0].entry.id, 'x');
+  assert.equal(got.trash[0].index, 2);
+});

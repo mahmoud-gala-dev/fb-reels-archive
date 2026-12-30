@@ -115,7 +115,16 @@
     const sections = (Array.isArray(s.sections) ? s.sections : []).map((f) => ({ id: String(f.id), name: String(f.name || ''), created_at: iso(f.createdAt) || new Date(0).toISOString(), rev: Number(f.rev) || 0 }));
     // v142: العلامة المحلية بتتخزن بـat مش deletedAt — من غير كده التاريخ بيطلع 1970
     const tombstones = (Array.isArray(s.tombstones) ? s.tombstones : []).map((t) => ({ reel_id: String(t.id), deleted_at: iso(t.deletedAt || t.at) || new Date(0).toISOString() }));
-    const settings = { prefs: s.prefs || {}, meta: s.meta || {}, rev: Number((s.meta && s.meta.cloudRev) || 0) };
+    // v178: سلة المحذوفات بتسافر مع صف settings (meta.trash) — من غير جدول جديد،
+    // فالحذف على جهاز بيبان في السلة على الجهاز التاني، والاسترجاع شغال في الاتجاهين.
+    const trash = (Array.isArray(s.trash) ? s.trash : []).slice(0, 200).map((row) => {
+      const entry = Object.assign({}, (row && row.entry) || {});
+      // مش بنرفع صور كبيرة مع السلة (data: URLs) — بنسيب الروابط العادية بس
+      if (/^data:/i.test(String(entry.posterUrl || ''))) entry.posterUrl = '';
+      delete entry.poster;
+      return { entry: entry, deletedAt: iso(row && row.deletedAt) || new Date().toISOString(), index: Number(row && row.index) || 0 };
+    });
+    const settings = { prefs: s.prefs || {}, meta: Object.assign({}, s.meta || {}, { trash: trash }), rev: Number((s.meta && s.meta.cloudRev) || 0) };
     return { reels: reels, articles: articles, tags: tags, folders: folders, sections: sections, tombstones: tombstones, settings: settings, userId: userId || '' };
   }
 
@@ -143,7 +152,12 @@
       sections: sections,
       tombstones: tombstones,
       prefs: (settingsRow && settingsRow.prefs) || {},
-      meta: (settingsRow && settingsRow.meta) || {}
+      meta: (settingsRow && settingsRow.meta) || {},
+      trash: ((settingsRow && settingsRow.meta && settingsRow.meta.trash) || []).map((row) => ({
+        entry: (row && row.entry) || null,
+        deletedAt: iso(row && row.deletedAt) || new Date(0).toISOString(),
+        index: Number(row && row.index) || 0
+      })).filter((row) => row.entry && row.entry.id)
     };
   }
 
@@ -253,6 +267,35 @@
     return { entries: entries, added: added, updated: updated, removed: removedIds.length, removedIds: removedIds };
   }
 
+  /* v178: دمج سلة المحذوفات بين الأجهزة.
+     - الأحدث (deletedAt) بيكسب لو نفس الريل موجود في الاتنين.
+     - أي ريل رجع للأرشيف (موجود في entries) بيتشال من السلة — الاسترجاع بيفضل شغال.
+     - المحذوف نهائيًا (تومبستون) ما بيرجعش.
+     - اللي عدّى ٣٠ يوم بيتشال. */
+  const TRASH_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function mergeTrash(localTrash, remoteTrash, liveIds, deadIds, nowMs) {
+    const now = Number(nowMs) || Date.now();
+    const live = liveIds instanceof Set ? liveIds : new Set((liveIds || []).map(String));
+    const dead = deadIds instanceof Set ? deadIds : new Set((deadIds || []).map(String));
+    const byId = new Map();
+    const put = (row) => {
+      if (!row || !row.entry || !row.entry.id) return;
+      const id = String(row.entry.id);
+      if (live.has(id) || dead.has(id)) return;
+      const at = iso(row.deletedAt) || new Date(now).toISOString();
+      if (now - Date.parse(at) > TRASH_KEEP_MS) return;
+      const prev = byId.get(id);
+      if (!prev || Date.parse(at) > Date.parse(iso(prev.deletedAt) || 0)) {
+        byId.set(id, { entry: row.entry, deletedAt: at, index: Number(row.index) || 0 });
+      }
+    };
+    (Array.isArray(localTrash) ? localTrash : []).forEach(put);
+    (Array.isArray(remoteTrash) ? remoteTrash : []).forEach(put);
+    const rows = Array.from(byId.values()).sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt));
+    return rows.slice(0, 200);
+  }
+
   function outboxAdd(list, item) {
     const rows = Array.isArray(list) ? list : [];
     if (!item || !item.id) return rows;
@@ -286,6 +329,8 @@
     mergeConflict: mergeConflict,
     planSync: planSync,
     applyPull: applyPull,
+    mergeTrash,
+    TRASH_KEEP_MS,
     outboxAdd: outboxAdd,
     outboxClear: outboxClear
   };
