@@ -5327,7 +5327,7 @@
 
   /* ===== v182: وضع التمرير — أفقي = التالي، رأسي = السابق، مقفول افتراضيًا =====
      عتبة ٧٠px للماوس/التراكباد و٥٠px للمس + قفل ٥٥٠ms عشان إيماءة واحدة ماتنطش أكتر من ريل. */
-  const SWIPE = { accX: 0, accY: 0, lockUntil: 0, sx: 0, sy: 0, resetTimer: 0 };
+  const SWIPE = { accX: 0, accY: 0, lockUntil: 0, sx: 0, sy: 0, resetTimer: 0, skip: false };
   function swipeOn() { return !!(state.prefs && state.prefs.swipeNav); }
 
   function renderSwipe() {
@@ -5393,7 +5393,7 @@
     const armed = !!(swipeOn() && route && route.view === 'watch');
     el.hidden = !armed;
     if (!armed) return;
-    el.textContent = L('وضع التمرير مفعّل', 'Swipe armed') +
+    el.textContent = L('وضع التمرير شغال — اسكرول في أي مكان في الشاشة', 'Swipe is on — scroll anywhere on this screen') +
       ' · wheel ' + SWIPE_DIAG.wheel +
       ' · touch ' + SWIPE_DIAG.touch +
       (SWIPE_DIAG.last ? ' · ' + SWIPE_DIAG.last : '') +
@@ -5497,17 +5497,26 @@
     return true;
   }
 
+  /** v199: الوضع شغال على شاشة الريل كلها — ماعدا خانات الكتابة والقوايم */
+  const SWIPE_SKIP = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], .swipe-skip';
+
+  function swipeSkipped(ev) {
+    const t = ev && ev.target;
+    return !!(t && t.closest && t.closest(SWIPE_SKIP));
+  }
+
   function onSwipeWheel(ev) {
-    /* احتياطي: أي wheel جوه منطقة المشغل ولو الطبقة مش موجودة (بوستر بدون iframe) */
-    const t = ev.target;
-    if (!t || !t.closest || !t.closest('#watchStage')) return;
+    if (!swipeOn() || !route || route.view !== 'watch') return;
+    if (swipeSkipped(ev)) return;            // عايز يكتب أو يختار: سيبله السكرول
     swipeWheelCore(ev);
   }
 
   function onLayerWheel(ev) { swipeWheelCore(ev); }
 
   function swipeTouchStart(ev) {
-    if (!swipeOn()) return;
+    if (!swipeOn() || !route || route.view !== 'watch') return;
+    if (swipeSkipped(ev)) { SWIPE.skip = true; return; }
+    SWIPE.skip = false;
     const t = (ev.touches || [])[0];
     if (!t) return;
     SWIPE.sx = t.clientX; SWIPE.sy = t.clientY;
@@ -5515,7 +5524,8 @@
 
   function swipeTouchMove(ev) {
     if (!swipeOn() || !route || route.view !== 'watch') return;
-    if (ev.cancelable) ev.preventDefault(); // المود شغال والصباع على المشغل: الصفحة ما تتسكرولش
+    if (SWIPE.skip || swipeSkipped(ev)) return;
+    if (ev.cancelable) ev.preventDefault(); // المود شغال: الصفحة ما تتسكرولش
     const t = (ev.touches || [])[0];
     if (!t) return;
     const dx = t.clientX - SWIPE.sx;
@@ -5533,6 +5543,8 @@
 
   function swipeTouchEnd(ev) {
     if (!swipeOn()) return;
+    if (SWIPE.skip) { SWIPE.skip = false; return; }
+    if (swipeSkipped(ev)) return;
     const t = (ev.changedTouches || [])[0];
     if (!t) return;
     const dx = t.clientX - SWIPE.sx;
@@ -8088,6 +8100,10 @@
     const stDl = document.getElementById('stDownload');
     if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
+    document.addEventListener('touchstart', swipeTouchStart, { passive: true });
+    document.addEventListener('touchmove', swipeTouchMove, { passive: false });
+    document.addEventListener('touchend', swipeTouchEnd, { passive: true });
+    document.addEventListener('touchcancel', swipeTouchCancel, { passive: true });
     ensureSwipeLayer();
     syncSwipeLayer();
     renderSwipe();

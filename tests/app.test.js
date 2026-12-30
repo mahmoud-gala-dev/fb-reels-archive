@@ -2259,3 +2259,36 @@ test('v198: الطبقة فوق كل حاجة في المشغل (مش تحت ا�
   layer.dispatchEvent(end);
   assert.equal(played, 1, 'الدوسة وصلت لزرار التشغيل');
 });
+
+test('v199: وضع التمرير شغال على شاشة الريل كلها — السايدبار كمان، وماعدا خانات الكتابة', async () => {
+  const entries = [entry({ id: 'w1' }), entry({ id: 'w2' }), entry({ id: 'w3' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/w2');
+  await new Promise((r) => setTimeout(r, 80));
+  const diag = doc.getElementById('swipeDiag');
+  assert.match(diag.textContent, /اسكرول في أي مكان/, 'الشريط بيقولها صريحة');
+
+  // ويل على السايدبار (مش على المشغل) = تنقّل
+  const side = doc.getElementById('watchTitle');
+  const ev = new w.WheelEvent('wheel', { deltaY: 130, cancelable: true, bubbles: true });
+  side.dispatchEvent(ev);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'w1', 'سكرول بره المشغل راح للريل اللي قبله');
+  assert.equal(ev.defaultPrevented, true, 'والصفحة ما اتسكرولتش');
+
+  // ويل جوه خانة النص = مابيتنقّلش
+  await new Promise((r) => setTimeout(r, 620));
+  const ta = doc.getElementById('txText');
+  const ev2 = new w.WheelEvent('wheel', { deltaY: 200, cancelable: true, bubbles: true });
+  ta.dispatchEvent(ev2);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'w1', 'جوه خانة النص مفيش تنقّل');
+  assert.equal(ev2.defaultPrevented, false, 'وسايبله السكرول');
+
+  // ويل جوه select = مابيتنقّلش
+  const sel = doc.getElementById('txProvider');
+  const ev3 = new w.WheelEvent('wheel', { deltaY: 200, cancelable: true, bubbles: true });
+  sel.dispatchEvent(ev3);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'w1', 'وجوه القايمة كمان');
+});
