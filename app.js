@@ -1357,27 +1357,47 @@
     const allEntries = state.entries || [];
     const folders = state.folders || [];
     const sections = state.sections || [];
-    const inFolder = allEntries.filter((e) => e.folderId).length;
-    const inSection = allEntries.filter((e) => e.sectionId).length;
-    [
-      ['ريلز', stats.entries],
-      ['تاجات', stats.tags],
-      ['تعليقات', stats.comments],
-      ['مفضلة', stats.fav],
-      ['بدون غلاف', Math.max(0, stats.entries - stats.withPoster)],
-      ['فولدرات', folders.length],
-      ['في فولدرات', inFolder],
-      ['بدون فولدر', allEntries.length - inFolder],
-      ['أقسام', sections.length],
-      ['في أقسام', inSection],
-      ['بدون قسم', allEntries.length - inSection],
-      ['كاش المصغرات', (thumbStats().bytes / (1024 * 1024)).toFixed(1) + ' م.ب']
-    ].forEach((pair) => {
+    /* v188: كل رقم متحسوب من نفس الـstore اللي الأرشيف شايفه (state) — وكل سطر بيقول بيعدّ إيه بالظبط،
+       وأي رقم مش ممكن يتحسب بيتكتب «مش متاح» بدل صفر كدّاب. */
+    const folderIds = new Set(folders.map((f) => f && f.id).filter(Boolean));
+    const sectionIds = new Set(sections.map((s) => s && s.id).filter(Boolean));
+    const inFolder = allEntries.filter((e) => e.folderId && folderIds.has(e.folderId)).length;
+    const inSection = allEntries.filter((e) => e.sectionId && sectionIds.has(e.sectionId)).length;
+    const usedTags = new Set();
+    allEntries.forEach((e) => (Array.isArray(e.tags) ? e.tags : []).forEach((t) => { const k = F.tagKey(t); if (k) usedTags.add(k); }));
+    const definedTags = Object.keys(state.tagMeta || {}).length;
+    let cacheText = 'مش متاح';
+    try { cacheText = (thumbStats().bytes / (1024 * 1024)).toFixed(1) + ' م.ب'; } catch (e) { cacheText = 'مش متاح'; }
+    const savedAt = (state.meta && state.meta.lastChangeAt) ? new Date(state.meta.lastChangeAt) : null;
+    const rows = [
+      ['ريلز محفوظة', allEntries.length, 'عدد الريلز في أرشيفك على الجهاز (بعد استبعاد المحذوف)'],
+      ['تاجات مستخدمة', usedTags.size, 'تاجات مختلفة مستخدمة فعلاً على ريل واحد على الأقل'],
+      ['تاجات معرّفة', definedTags, 'تاجات في قائمة التاجات، حتى لو مش مستخدمة على أي ريل'],
+      ['تعليقات', stats.comments, 'مجموع التعليقات المكتوبة على كل الريلز'],
+      ['مفضلة', stats.fav, 'ريلز معلّمة «مفضلة»'],
+      ['بدون غلاف', Math.max(0, allEntries.length - stats.withPoster), 'ريلز مفيهاش صورة غلاف محفوظة'],
+      ['فولدرات', folders.length, 'فولدرات معرّفة في الأرشيف'],
+      ['ريلز في فولدر', inFolder, 'ريلز مرتبطة بفولدر موجود فعلاً'],
+      ['بدون فولدر', allEntries.length - inFolder, 'ريلز مش مرتبطة بأي فولدر (أو فولدرها اتحذف)'],
+      ['أقسام', sections.length, 'أقسام معرّفة في الأرشيف'],
+      ['ريلز في قسم', inSection, sections.length ? 'ريلز مرتبطة بقسم موجود فعلاً' : 'مفيش أقسام معرّفة — الرقم ده لازم يبقى صفر'],
+      ['بدون قسم', allEntries.length - inSection, 'ريلز مش مرتبطة بأي قسم'],
+      ['كاش المصغرات', cacheText, 'حجم صور المصغرات المحفوظة في المتصفح']
+    ];
+    rows.forEach((r) => {
       const row = document.createElement('div');
       row.className = 'rail-stat';
-      row.innerHTML = '<span>' + esc(pair[0]) + '</span><b>' + pair[1] + '</b>';
+      row.title = r[2];
+      row.innerHTML = '<span>' + esc(r[0]) + '</span><b>' + esc(String(r[1])) + '</b>';
       els.railStats.appendChild(row);
     });
+    const src = document.createElement('p');
+    src.className = 'rail-empty';
+    src.textContent = L(
+      'المصدر: بيانات الأرشيف على جهازك (نفس اللي شايفه في الصفحة)' + (savedAt ? ' · آخر حفظ ' + savedAt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : ''),
+      'Source: the archive data on this device (the same data the page shows)'
+    );
+    els.railStats.appendChild(src);
 
     const dl = document.createElement('button');
     dl.type = 'button';

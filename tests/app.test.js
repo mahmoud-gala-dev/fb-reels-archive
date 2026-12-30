@@ -1856,3 +1856,31 @@ test('v187: فيسبوك رفض الريل في المساعد → سبب حقي
     assert.match(doc.getElementById('watchFrame').textContent, re, 'سبب ' + reason);
   }
 });
+
+test('v188: الإحصائيات بتتحسب من نفس store الأرشيف وبتقول مصدرها وبتفرّق الفولدرات الموجودة من اليتيمة', async () => {
+  const folders = Array.from({ length: 13 }, (_, i) => ({ id: 'f' + i, name: 'فولدر ' + i }));
+  const entries = [
+    entry({ id: 'a1', folderId: 'f0', tags: ['فضاء'] }),
+    entry({ id: 'a2', folderId: 'f1', tags: ['فضاء', 'أدوات'] }),
+    entry({ id: 'a3', folderId: 'gone', tags: ['أدوات'] }),   // فولدر مش موجود
+    entry({ id: 'a4' })
+  ];
+  const { app, doc } = await bootApp({ storage: { entries, folders, sections: [], tagMeta: { 'فضاء': {}, 'أدوات': {}, 'قديم': {} }, prefs: {} } });
+  app.setRailTab('stats');
+  await new Promise((r) => setTimeout(r, 60));
+  const rows = Array.from(doc.querySelectorAll('#railStats .rail-stat')).map((r) => ({
+    label: r.querySelector('span').textContent,
+    value: r.querySelector('b').textContent,
+    title: r.getAttribute('title')
+  }));
+  const get = (label) => (rows.find((r) => r.label === label) || {}).value;
+  assert.equal(get('ريلز محفوظة'), '4', 'الريلز = اللي في الـstore');
+  assert.equal(get('فولدرات'), '13', 'الفولدرات من نفس الـstore');
+  assert.equal(get('ريلز في فولدر'), '2', 'فولدر مش موجود مايتحسبش');
+  assert.equal(get('بدون فولدر'), '2');
+  assert.equal(get('تاجات مستخدمة'), '2', 'تاجات مستخدمة فعلاً');
+  assert.equal(get('تاجات معرّفة'), String(Object.keys(app.state().tagMeta || {}).length), 'تاجات في القائمة = مفاتيح tagMeta');
+  assert.equal(get('أقسام'), '0');
+  assert.ok(rows.every((r) => r.title && r.title.length > 5), 'كل رقم ليه شرح');
+  assert.match(doc.getElementById('railStats').textContent, /المصدر: بيانات الأرشيف على جهازك/, 'سطر المصدر موجود');
+});
