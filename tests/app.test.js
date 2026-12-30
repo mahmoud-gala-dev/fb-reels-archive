@@ -1434,9 +1434,9 @@ test('v167: مفيش فيديو في أي صيغة → رسالة واضحة + �
   copyBtn.click();
   await wait(60);
   assert.equal(copied, saved, 'بينسخ الرابط المحفوظ زي ما هو');
-  // v184: المشغل الرسمي مش بيظهر كنتيجة افتراضية — مفيش iframe فيسبوك ميت
-  assert.equal(doc.getElementById('fbPanelEmbed'), null, 'مفيش زرار للمشغل الرسمي في بانل الفشل');
-  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
+  // v184/v186: مفيش iframe فيسبوك ميت تلقائي — المشغل الرسمي بقى زرار «آخر حل» بس
+  assert.ok(doc.getElementById('fbPanelEmbed'), 'المشغل الرسمي متاح كاختيار أخير');
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك تلقائي');
 });
 
 test('v158: لو الصيغة التانية فيها فيديو، المشغل بيفتح عليها بدل ما يقول مش متاح', async () => {
@@ -1767,7 +1767,7 @@ test('v184: بانل الفشل بيقول السبب بالظبط (مفيش إ�
 
   // مفيش iframe فيسبوك ميت في الحالة الافتراضية
   assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe');
-  assert.equal(doc.getElementById('fbPanelEmbed'), null, 'وزرار المشغل الرسمي مش ظاهر في unavailable');
+  assert.ok(doc.getElementById('fbPanelEmbed'), 'المشغل الرسمي متاح كاختيار أخير مش تلقائي');
 });
 
 test('v185: لو الإضافة موجودة بس مش بترد → «الإضافة مش بترد» مع الخطوة الجاية، ومفيش iframe', async () => {
@@ -1781,4 +1781,78 @@ test('v185: لو الإضافة موجودة بس مش بترد → «الإضا
   const txt = doc.getElementById('watchFrame').textContent;
   assert.match(txt, /الإضافة مش بترد|الإضافة مش متسطّبة/, 'بتقول إنها مش بترد: ' + txt.slice(0, 120));
   assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
+});
+
+test('v186: البايتات بتيجي من الإضافة — الطلب بيرجع blob URL، والفشل بيرجع سببه', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'bb1' })], prefs: {} } });
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  doc.documentElement.setAttribute('data-fra-ext-version', '186.0.0');
+
+  // الإضافة بترد بـblob
+  w.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (!d || d.type !== 'fra-media-request') return;
+    w.postMessage({ type: 'fra-media-ready', reqId: d.reqId, blobUrl: 'blob:fake-1', mime: 'video/mp4', size: 1234, hasAudio: false }, '*');
+  });
+  const ok = await app.fbExtBytes('https://scontent.example/v.mp4');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.blobUrl, 'blob:fake-1', 'بيرجّع blob URL مش رابط CDN');
+});
+
+test('v186: لو الإضافة مش ظاهرة، المشغل ما بيعرضش iframe فيسبوك ميت', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'nf1', url: 'https://www.facebook.com/reel/999' })], prefs: {} } });
+  app.navigateTo('#/watch/nf1');
+  await new Promise((r) => setTimeout(r, 60));
+  doc.getElementById('watchPlay').click();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
+  const t = doc.getElementById('watchFrame').textContent;
+  assert.match(t, /الإضافة مش ظاهرة للصفحة|الإضافة مش متسطّبة/, 'بيقول إن الإضافة مش ظاهرة: ' + t.slice(0, 120));
+  assert.match(t, /Site access|chrome:\/\/extensions/, 'وبيقول خطوة Site access');
+});
+
+test('v186: فشل تنزيل البايتات بيقول السبب (403 / مفيش إضافة)', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'bf1' })], prefs: {} } });
+  app.fbPanel('bytesfail', { id: 'bf1', url: 'https://www.facebook.com/reel/1' }, { reason: 'http-403' });
+  assert.match(doc.getElementById('watchFrame').textContent, /رفض التنزيل \(403\/401\)/);
+  app.fbPanel('bytesfail', { id: 'bf1', url: 'https://www.facebook.com/reel/1' }, { reason: 'no-ext' });
+  assert.match(doc.getElementById('watchFrame').textContent, /الإضافة مش ظاهرة للصفحة/);
+});
+
+test('v187: مساعد الأرشيف — بيرجّع ملف محلي والأرشيف بيشغّله في مشغّله هو', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'h1', url: 'https://www.facebook.com/share/r/CfCghg8rx' })], prefs: {} } });
+  const asked = [];
+  w.fetch = async (u) => {
+    const s = String(u);
+    asked.push(s);
+    if (s.includes('/health')) return { ok: true, json: async () => ({ ok: true, version: '1.0', ytdlp: true }) };
+    if (s.includes('/resolve')) return { ok: true, json: async () => ({ ok: true, url: 'http://127.0.0.1:8787/media/abc.mp4', file: 'abc.mp4', size: 7340032 }) };
+    return { ok: false, status: 404, json: async () => null };
+  };
+  const ok = await app.playFbHelper({ id: 'h1', url: 'https://www.facebook.com/share/r/CfCghg8rx' }, 0);
+  assert.equal(ok, true, 'المساعد اشتغل');
+  assert.ok(asked.some((u) => u.includes('/resolve?url=') && u.includes('CfCghg8rx')), 'طلب التنزيل اتبعت بالرابط: ' + asked.join(' | '));
+  const vid = doc.querySelector('#watchFrame video.stage-video');
+  assert.ok(vid, 'فيه <video> في مشغل الأرشيف');
+  assert.match(vid.getAttribute('src'), /127\.0\.0\.1:8787\/media\/abc\.mp4/, 'بيتشغّل من المساعد مش من فيسبوك');
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
+});
+
+test('v187: المساعد مش شغال → رسالة صريحة بالخطوة (شغّل start.bat)', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'h2', url: 'https://www.facebook.com/share/r/xyz' })], prefs: {} } });
+  w.fetch = async () => { throw new Error('ECONNREFUSED'); };
+  await app.playFbHelper({ id: 'h2', url: 'https://www.facebook.com/share/r/xyz' }, 0);
+  const t = doc.getElementById('watchFrame').textContent;
+  assert.match(t, /مساعد الأرشيف مش شغال|start\.bat/, 'بيقول شغّل المساعد: ' + t.slice(0, 140));
+});
+
+test('v187: فيسبوك رفض الريل في المساعد → سبب حقيقي بالعربي (خاص / دخول / بلد)', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'h3' })], prefs: {} } });
+  for (const [reason, re] of [['private', /خاص/], ['login-required', /تسجيل دخول/], ['region', /بلدك/]]) {
+    w.fetch = async (u) => (String(u).includes('/health')
+      ? { ok: true, json: async () => ({ ok: true, version: '1.0', ytdlp: true }) }
+      : { ok: true, json: async () => ({ ok: false, reason: reason }) });
+    await app.playFbHelper({ id: 'h3', url: 'https://www.facebook.com/reel/1' }, 0);
+    assert.match(doc.getElementById('watchFrame').textContent, re, 'سبب ' + reason);
+  }
 });

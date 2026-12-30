@@ -3226,6 +3226,110 @@
     });
   }
 
+  /* ===== v187: مساعد الأرشيف المحلي (fb-helper) — لآخر الريلز اللي فيسبوك بيقفلها =====
+     سيرفر صغير على 127.0.0.1:8787 بينزّل الريل بجلسة كروم صاحبه وبيقدّمه للأرشيف. */
+  const FB_HELPER = 'http://127.0.0.1:8787';
+  let fbHelperUp = null;
+
+  function fbHelperFetch(path, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms) : 0;
+    return fetch(FB_HELPER + path, { signal: ctl ? ctl.signal : undefined, cache: 'no-store' })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .catch(() => null)
+      .finally(() => { if (timer) clearTimeout(timer); });
+  }
+
+  /* up = المساعد رد رد صح | down = المنفذ مقفول | unknown = في حاجة ردت بس مش مساعدنا */
+  async function fbHelperHealth() {
+    let raw = null;
+    try {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 2500) : 0;
+      const res = await fetch(FB_HELPER + '/health', { signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
+      if (timer) clearTimeout(timer);
+      if (!res) { fbHelperUp = false; return 'down'; }
+      if (!res.ok) { fbHelperUp = false; return 'down'; }
+      try { raw = await res.json(); } catch (e) { fbHelperUp = null; return 'unknown'; }
+      if (!raw || raw.ok !== true) { fbHelperUp = null; return 'unknown'; }
+    } catch (e) { fbHelperUp = false; return 'down'; }
+    fbHelperUp = !!(raw && raw.ok);
+    return fbHelperUp ? 'up' : 'unknown';
+  }
+
+  async function fbHelperResolve(url, id) {
+    if (!url) return null;
+    const j = await fbHelperFetch('/resolve?url=' + encodeURIComponent(url) + (id ? '&id=' + encodeURIComponent(id) : ''), 240000);
+    if (j && j.ok && j.url) { fbHelperUp = true; return j; }
+    if (j && !j.ok) fbHelperUp = true; // شغال بس رفض الريل
+    return j;
+  }
+
+  /* بينزّل الريل من المساعد ويشغّله في مشغّلنا. بيرجّع true لو نجح. */
+  async function playFbHelper(entry, token) {
+    const info = F.normalizeUrl(entry && entry.url);
+    const target = (info && info.url) || (entry && entry.url) || '';
+    if (!target) return false;
+    mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
+      '<p class="media-prep-t">' + L('بنجهّز الريل من مساعد الأرشيف…', 'Preparing the reel from the local helper…') + '</p>' +
+      '<div class="media-bar"><i></i></div>' +
+      '<p class="media-prep-n">' + L('بينزّله بجلسة كروم على جهازك — أول مرة بس، بعدها من الكاش.', 'It downloads with your Chrome session on your machine — first time only, then cached.') + '</p></div>');
+    const state0 = await fbHelperHealth();
+    if (state0 === 'unknown') return false;      // في حاجة على المنفذ بس مش مساعدنا — منلمسهاش
+    if (state0 === 'down') {
+      fbPanel('helperfail', entry, { reason: 'not-running', copy: L('مساعد الأرشيف مش شغال — شغّله من فولدر fb-helper (دوبل كليك على start.bat) وسيب نافذته مفتوحة، وبعدها «جرّب تاني».', 'The local helper is not running — start it from the fb-helper folder (double-click start.bat), keep its window open, then retry.') });
+      return true;
+    }
+    const got = await fbHelperResolve(target, entry && entry.id);
+    if (token && token !== fbDirectToken) return true;
+    if (!got || !got.ok || !got.url) {
+      const why = got && got.reason ? String(got.reason) : 'not-running';
+      const copy = why === 'private' ? L('الريل ده خاص — فيسبوك مش بيسمح بيه غير لصاحبه.', 'This reel is private — Facebook only shows it to its owner.')
+        : why === 'login-required' ? L('فيسبوك طلب تسجيل دخول — افتح facebook.com في كروم وسجّل دخول وبعدها جرّب تاني.', 'Facebook asked for a login — sign in to facebook.com in Chrome and try again.')
+        : why === 'region' ? L('الريل ده مقفول في بلدك.', 'This reel is region-restricted.')
+        : why === 'unavailable' ? L('فيسبوك بيقول الريل مش متاح (اتشال أو اتقفل).', 'Facebook says the reel is unavailable (removed or disabled).')
+        : why === 'unsupported' ? L('المساعد مش عارف ينزّل النوع ده من الروابط.', 'The helper cannot handle this kind of link.')
+        : L('مساعد الأرشيف مش شغال — شغّله من فولدر fb-helper (start.bat) وجرّب تاني.', 'The local helper is not running — start it from the fb-helper folder (start.bat) and retry.');
+      fbPanel('helperfail', entry, { reason: why, copy: copy });
+      return true;
+    }
+    const key = (info && info.url) || String(entry.url || '');
+    fbMediaCacheSet(key, got.url);
+    fbStateSet(key, { path: 'helper', file: got.file || '', size: Number(got.size) || 0, exp: Date.now() + 30 * 24 * 3600 * 1000 }, true);
+    fbDirectMount(entry, got.url, {
+      fromHelper: true,
+      onFallback: () => { mediaFallback(entry); },
+      onError: () => { fbMediaCacheDrop(key); fbPanel('helperfail', entry, { reason: 'playback', copy: L('المساعد نزّل الملف بس المتصفح مش قادر يشغّله — جرّب تاني أو افتحه على فيسبوك.', 'The helper downloaded the file but the browser could not play it — retry or open on Facebook.') }); }
+    });
+    if (els.watchNote) {
+      const mb = got.size ? (Math.round((Number(got.size) / (1024 * 1024)) * 10) / 10) + ' ميجا' : '';
+      els.watchNote.textContent = L('بيتشغّل من مساعد الأرشيف على جهازك' + (mb ? ' — الملف ' + mb + ' ومحفوظ عندك' : '') + '.', 'Playing from the local helper' + (mb ? ' — ' + mb + ' saved on your disk' : '') + '.');
+    }
+    return true;
+  }
+
+  /* v186: الإضافة بتنزّل البايتات بنفسها (صلاحياتها + كوكيز جلسة فيسبوك) وبعدين الصفحة
+     بتعمل blob URL وتشغّله. مفيش CDN URL خام للصفحة، فمفيش CORS ولا referer ولا رابط منتهي. */
+  const fbBlobCache = new Map();   // مفتاح الريل → { video, audio, at }
+
+  function fbExtBytes(url, ms) {
+    return new Promise((resolve) => {
+      if (!url || !fraExtPresent()) { resolve({ ok: false, reason: 'no-ext' }); return; }
+      const reqId = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let settled = false;
+      const finish = (v) => { if (settled) return; settled = true; window.removeEventListener('message', onMsg); resolve(v); };
+      const onMsg = (ev) => {
+        const d = ev && ev.data;
+        if (!d || d.reqId !== reqId) return;
+        if (d.type === 'fra-media-ready') finish({ ok: true, blobUrl: d.blobUrl, mime: d.mime, size: d.size, hasAudio: !!d.hasAudio });
+        else if (d.type === 'fra-media-error') finish({ ok: false, reason: d.reason || 'error', message: d.message || '' });
+      };
+      window.addEventListener('message', onMsg);
+      try { window.postMessage({ type: 'fra-media-request', url: url, reqId: reqId }, '*'); } catch (e) { finish({ ok: false, reason: 'bridge' }); return; }
+      setTimeout(() => finish({ ok: false, reason: 'timeout' }), Number(ms) || 90000);
+    });
+  }
+
   /* v154: الإضافة ممكن تكون متسطّبة بس مش بترد (الكونتنت سكريبت مات بعد تحديث الإضافة،
      أو الإضافة اتشالت من غير ريفريش). بنسألها «إنت موجودة؟» قبل ما نستناها 45 ثانية. */
   const EXT_PING_MS = 1200;
@@ -3292,12 +3396,11 @@
       if (r) r.addEventListener('click', () => playFbMedia(entry));
       const f = document.getElementById('mediaFallback');
       if (f) f.addEventListener('click', () => { mediaFallback(entry); });
-      // v160: مش بنسيب المستخدم في طريق مسدود — بنفتح المشغل العادي تلقائيًا كمان
+      // v186: مفيش فتح تلقائي لمشغل فيسبوك — بانل فشل صريح، والمشغل الرسمي اختيار المستخدم
       setTimeout(() => {
         if (!document.querySelector('.media-prep.is-bad')) return;
-        mediaFallback(entry);
-        toast(L('الإضافة مش قادرة تجيب الفيديو — فتحت مشغل فيسبوك العادي.', 'The extension could not fetch the video — opened the normal Facebook player.'), 'warn', 6000);
-      }, 2500);
+        fbPanel('bytesfail', entry, { reason: 'download-failed' });
+      }, 1200);
     };
     const done = (data) => {
       if (mediaWait) { window.removeEventListener('message', mediaWait); mediaWait = null; }
@@ -3541,6 +3644,28 @@
             d: L('الطلب لفيسبوك فشل (الشبكة أو المصدر رفض). جرّب تاني بعد شوية، أو افتحه على فيسبوك — الرابط نفسه شغال.', 'The request to Facebook failed (network or source refused). Try again in a moment, or open it on Facebook — the link itself works.'),
             retry: true
           }
+          : state === 'helperfail'
+            ? {
+              t: L('مش قادر أشغّل الريل ده حتى بمساعد الأرشيف', 'Even the local helper could not play this reel'),
+              d: String((pick && pick.copy) || L('جرّب تاني، أو افتحه على فيسبوك.', 'Retry, or open it on Facebook.')),
+              retry: true
+            }
+          : state === 'bytesfail'
+            ? {
+              t: L('مش قادر أنزّل الفيديو من فيسبوك', 'Cannot download the video from Facebook'),
+              d: (function () {
+                const r = String((pick && pick.reason) || '');
+                const why = r === 'http-403' || r === 'http-401'
+                  ? L('فيسبوك رفض التنزيل (403/401) — يعني الريل ده مش متاح لحسابك أو محتاج دخول تاني.', 'Facebook refused the download (403/401) — this reel is not available to your account or needs a fresh sign-in.')
+                  : r === 'no-ext'
+                    ? L('الإضافة مش ظاهرة للصفحة — اتأكد إنها متسطّبة وإن Site access عليها On، وبعدها refresh.', 'The extension is not visible to the page — check it is installed and Site access is On, then refresh.')
+                    : r === 'timeout'
+                      ? L('التنزيل واخد وقت طويل — جرّب تاني، أو افتحه على فيسبوك.', 'The download timed out — try again, or open it on Facebook.')
+                      : L('التنزيل فشل (' + (r || 'شبكة') + '). جرّب تاني، أو افتحه على فيسبوك.', 'The download failed (' + (r || 'network') + '). Try again, or open it on Facebook.');
+                return why + ' · ' + L('التطبيق v' + (appVersion() || ''), 'App v' + (appVersion() || ''));
+              })(),
+              retry: true
+            }
           : (() => {
             /* v184: سبب واحد واضح بالعربي + نسخ التطبيق والإضافة — بدل مشغل فيسبوك ميت */
             const extV = fbExtVersion();
@@ -3550,7 +3675,7 @@
             const why = asleep || fbLastExt.reason === 'timeout'
               ? L('الإضافة مش بترد — اعمل refresh للصفحة دي، ولو لسه: شيل الإضافة من chrome://extensions وثبّتها من جديد (v' + EXT_REQUIRED + ' أو أحدث).', 'The extension is not answering — refresh this page; if it persists, remove and re-install the extension (v' + EXT_REQUIRED + ' or newer).')
               : !present
-              ? L('الإضافة مش متسطّبة — ثبّتها من الأرشيف (زرار «حمّل الإضافة») واعمل refresh للصفحة دي.', 'The extension is not installed — install it from the archive and refresh this page.')
+              ? L('الإضافة مش ظاهرة للصفحة — ثبّتها من الأرشيف، وفي chrome://extensions افتح تفاصيلها وتأكد إن Site access عليها On، وبعدها refresh للصفحة.', 'The extension is not visible to this page — install it, then in chrome://extensions open its details and make sure Site access is On, then refresh.')
               : older
                 ? L('الإضافة قديمة (v' + extV + ') — حدّثها لـv' + EXT_REQUIRED + ' من الأرشيف واعمل refresh.', 'The extension is old (v' + extV + ') — update it to v' + EXT_REQUIRED + ' and refresh.')
                 : fbLastExt.reason === 'no-fb-session' || fbLastExt.reason === 'login-wall'
@@ -3565,6 +3690,13 @@
               retry: true
             };
           })();
+    // v186: لو الإضافة مش ظاهرة للصفحة، دي غالبًا السبب الحقيقي — بنضيفها لكل رسالة فشل
+    if (fbHelperUp === false && (state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail')) {
+      copy.d = copy.d + ' · ' + L('ومساعد الأرشيف مش شغال على جهازك — شغّله (start.bat) عشان الريلز اللي فيسبوك بيقفلها تشتغل.', 'And the local helper is not running — start it (start.bat) so Facebook-blocked reels can play.');
+    }
+    if (!fraExtPresent() && (state === 'unavailable' || state === 'netfail' || state === 'bytesfail')) {
+      copy.d = copy.d + ' · ' + L('والإضافة مش ظاهرة للصفحة — اتأكد إنها متسطّبة وإن Site access عليها On من chrome://extensions، وبعدها refresh.', 'Also the extension is not visible to this page — check it is installed and Site access is On in chrome://extensions, then refresh.');
+    }
     if (els.watchSkeleton) els.watchSkeleton.hidden = true;
     if (els.stageTools) els.stageTools.hidden = true;
     if (els.watchStage) els.watchStage.classList.remove('is-own');
@@ -3581,7 +3713,8 @@
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbPanelCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
       (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
-      ((state === 'netfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' : '') +
+      ((state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail') ? '<button type="button" class="btn primary small" id="fbPanelDownload">' + L('نزّل الريل ده على جهازك', 'Download this reel locally') + '</button>' : '') +
+      ((state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي (آخر حل)', 'Official player (last resort)') + '</button>' : '') +
       '</div></div>';
     // v158: «انسخ الرابط» — ينسخ الرابط المحفوظ زي ما هو (عشان المستخدم يبعته بضغطة)
     const copyBtn = document.getElementById('fbPanelCopy');
@@ -3590,6 +3723,10 @@
         const ok = await copyText(openUrl);
         toast(ok ? L('اتنسخ الرابط — ابعته زي ما هو.', 'Link copied — send it as it is.') : L('المتصفح منع النسخ — علّم على الرابط وانسخه يدوي.', 'The browser blocked copying — select the link and copy it manually.'), ok ? 'ok' : 'warn', 4000);
       });
+    }
+    const dlBtn = document.getElementById('fbPanelDownload');
+    if (dlBtn) {
+      dlBtn.addEventListener('click', () => { void playFbHelper(entry, 0); });
     }
     const retry = document.getElementById('fbPanelRetry');
     if (retry) {
@@ -3967,6 +4104,17 @@
     const info = F.normalizeUrl(entry.url);
     const key = (info && info.url) || String(entry.url || '');
     const savedState = fbStateGet(key) || {};
+    // v187: الريل اللي اتنزّل عند المستخدم بيتشغّل من ملفه المحلي على طول — مفيش شبكة
+    if (savedState.path === 'helper' && savedState.file) {
+      const localUrl = FB_HELPER + '/media/' + encodeURIComponent(savedState.file);
+      fbDirectMount(entry, localUrl, {
+        fromHelper: true,
+        onFallback: () => { mediaFallback(entry); },
+        onError: () => { fbStateSet(key, { path: '', file: '' }, true); void playFbDirect(entry, width, height); }
+      });
+      if (els.watchNote) els.watchNote.textContent = L('بيتشغّل من الملف المحفوظ على جهازك.', 'Playing from the file saved on your machine.');
+      return;
+    }
     const cached = savedState.src || fbMediaCacheGet(key);
     const cachedAudio = fbMediaCacheGetAudio(key);
     if (cached) {
@@ -3993,6 +4141,41 @@
     fbMediaCacheSet(key, got.src, got.audio);
     fbStateSet(key, { src: got.src, exp: Number(got.exp) || F.fbMediaExpiry(got.src, Date.now()) }, true);
     const alt = got.sd && got.sd !== got.src ? got.sd : '';
+    /* v186: بنجيب البايتات من الإضافة الأول (تشغيل مضمون)، والرابط الخام بيفضل احتياطي
+       بس لو الفيديو أكبر من حد التنزيل — عشان ما نعرضش مشغل ميت ولا نعلّق الصفحة. */
+    if (fraExtPresent() && got.via === 'ext') {
+      mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
+        '<p class="media-prep-t">' + L('بننزّل الفيديو من فيسبوك…', 'Downloading the video from Facebook…') + '</p>' +
+        '<div class="media-bar"><i></i></div>' +
+        '<p class="media-prep-n">' + L('الإضافة بتنزّله بجلسة المتصفح — أول مرة بس، بعدها بيتشغّل من الكاش.', 'The extension downloads it with your browser session — first time only, then it plays from cache.') +
+        '</p></div>');
+      const cachedBlob = fbBlobCache.get(key);
+      let vBytes = cachedBlob && cachedBlob.video ? { ok: true, blobUrl: cachedBlob.video } : null;
+      if (!vBytes) vBytes = await fbExtBytes(got.src);
+      if (token !== fbDirectToken) return;
+      if (vBytes && vBytes.ok) {
+        let aBlob = cachedBlob && cachedBlob.audio ? cachedBlob.audio : '';
+        if (got.audio && !aBlob) {
+          const a = await fbExtBytes(got.audio);
+          if (a && a.ok) aBlob = a.blobUrl;
+        }
+        fbBlobCache.set(key, { video: vBytes.blobUrl, audio: aBlob, at: Date.now() });
+        fbDirectMount(entry, vBytes.blobUrl, {
+          audio: aBlob,
+          viaBytes: true,
+          onFallback: () => { mediaFallback(entry); },
+          onError: () => { fbBlobCache.delete(key); fbMediaCacheDrop(key); mediaFallback(entry); }
+        });
+        if (els.watchNote) els.watchNote.textContent = L('الفيديو اتنزّل من فيسبوك بجلسة المتصفح وبيتشغّل من كاش الصفحة — مفيش اعتماد على مشغل فيسبوك.', 'Downloaded with your browser session and played from the page cache — no Facebook player involved.');
+        return;
+      }
+      // التنزيل نفسه اترفض: نقول السبب بصراحة بدل مشغل ميت
+      if (vBytes && vBytes.reason && vBytes.reason !== 'too-large') {
+        fbPanel('bytesfail', entry, { reason: vBytes.reason, message: vBytes.message });
+        return;
+      }
+      // كبير أوي للتنزيل → بنجرّب الرابط الخام (بث) قبل ما نستسلم
+    }
     fbDirectMount(entry, got.src, {
       audio: got.audio || '',
       onFallback: () => { fbMediaCacheDrop(key); mediaFallback(entry); },
@@ -4499,8 +4682,10 @@
       els.watchPlay.hidden = true;
       els.watchPoster.hidden = true;
       els.watchPh.hidden = true;
+      // المسار (١) مع الإضافة: تنزيل البايتات وإدّتها للصفحة كـblob
       if (fraExtPresent()) { playFbMedia(entry); return; }
-      // v167: التشغيل المباشر الأول (MP4 في <video> بتاعنا)، والمشغل الرسمي احتياطي
+      // من غير إضافة: بنجرّب الحل الخارجي (مسار ٤) — ولو فشل بيطلع بانل فشل صريح، مفيش iframe تلقائي
+      fbLastExt = { reason: '', version: '' };
       void playFbDirect(entry, width, height);
       return;
     }
@@ -6448,6 +6633,7 @@
     syncSettingsUI();
     renderErrors();
     renderVersionLine();
+    void renderHelperBox();
     renderCloudSettings();
     void refreshStorage();
     void renderSnapshots();
@@ -7140,7 +7326,17 @@
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
+    const hRefresh = document.getElementById('helperRefresh');
+    if (hRefresh) hRefresh.addEventListener('click', () => { void renderHelperBox(); });
+    const hClear = document.getElementById('helperClear');
+    if (hClear) hClear.addEventListener('click', async () => {
+      const r = await fbHelperFetch('/clear', 30000);
+      toast(r && r.ok ? L('اتمسح ' + (r.removed || 0) + ' ملف (' + (Math.round((Number(r.bytes || 0) / (1024 * 1024)) * 10) / 10) + ' ميجا).', 'Removed ' + (r.removed || 0) + ' file(s).') : L('مقدرتش أمسح الملفات — المساعد شغال؟', 'Could not clear the files — is the helper running?'), r && r.ok ? 'ok' : 'warn', 4000);
+      void renderHelperBox();
+    });
     if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
+    const stDl = document.getElementById('stDownload');
+    if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
     document.addEventListener('touchstart', onSwipeTouchStart, { passive: true });
     document.addEventListener('touchend', onSwipeTouchEnd, { passive: true });
@@ -7664,6 +7860,39 @@
       .find((s) => /app\.js/.test(s));
     const m = src && src.match(/[?&]v=(\d+)/);
     return m ? m[1] : '';
+  }
+
+  /* v187: قسم «مساعد الأرشيف» في الإعدادات — الفولدر، الملفات المحفوظة، وحجمها */
+  async function renderHelperBox() {
+    const st = document.getElementById('helperState');
+    const folder = document.getElementById('helperFolder');
+    const list = document.getElementById('helperFiles');
+    if (!st || !folder || !list) return;
+    const up = await fbHelperHealth();
+    if (up !== 'up') {
+      st.textContent = L('المساعد مش شغال دلوقتي — شغّله من فولدر fb-helper (دوبل كليك على start.bat) وسيب نافذته مفتوحة.', 'The helper is not running — start it from the fb-helper folder (double-click start.bat) and keep its window open.');
+      st.dataset.kind = 'bad';
+      folder.textContent = '';
+      list.innerHTML = '';
+      return;
+    }
+    st.textContent = L('المساعد شغال ✓', 'The helper is running ✓');
+    st.dataset.kind = 'ok';
+    const j = await fbHelperFetch('/status', 6000);
+    const dir = (j && j.dir) || '';
+    const files = (j && j.files) || [];
+    const total = Number((j && j.totalBytes) || 0);
+    folder.textContent = L('الفولدر: ' + (dir || '—') + ' · ' + files.length + ' ريل · ' + (Math.round((total / (1024 * 1024)) * 10) / 10) + ' ميجا',
+      'Folder: ' + (dir || '—') + ' · ' + files.length + ' reels · ' + (Math.round((total / (1024 * 1024)) * 10) / 10) + ' MB');
+    list.innerHTML = '';
+    files.slice(0, 12).forEach((f) => {
+      const li = document.createElement('li');
+      const entryId = String(f.id || '').replace(/\.mp4$/i, '');
+      const e = findEntry(entryId);
+      const title = e && e.title ? e.title : (f.id || f.file || '');
+      li.textContent = title + ' — ' + (Math.round((Number(f.size || 0) / (1024 * 1024)) * 10) / 10) + ' ميجا';
+      list.appendChild(li);
+    });
   }
 
   function renderVersionLine() {
@@ -9173,6 +9402,9 @@
     swipeOn: swipeOn,
     fbResolveViaExt: fbResolveViaExt,
     fbPanel: fbPanel,
+    fbExtBytes: fbExtBytes,
+    playFbHelper: playFbHelper,
+    fbHelperHealth: fbHelperHealth,
     fbExtVersion: fbExtVersion,
     setSwipe: setSwipe,
     stepWatch: stepWatch,
