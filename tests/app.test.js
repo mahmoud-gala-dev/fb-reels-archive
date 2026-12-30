@@ -1884,3 +1884,36 @@ test('v188: الإحصائيات بتتحسب من نفس store الأرشيف �
   assert.ok(rows.every((r) => r.title && r.title.length > 5), 'كل رقم ليه شرح');
   assert.match(doc.getElementById('railStats').textContent, /المصدر: بيانات الأرشيف على جهازك/, 'سطر المصدر موجود');
 });
+
+test('v189: سيرفر الأرشيف — بينزّل الريل ويشغّله من رابطه المحفوظ، وبيفتكر المسار', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 's1', url: 'https://www.facebook.com/share/r/abc' })], prefs: { helperUrl: 'https://helper.example', helperToken: 'tk' } } });
+  const calls = [];
+  w.fetch = async (u, o) => {
+    const s = String(u);
+    calls.push({ url: s, headers: (o && o.headers) || {} });
+    if (s.includes('/resolve')) return { ok: true, json: async () => ({ ok: true, url: 'https://proj.supabase.co/storage/v1/object/public/reels/s1.mp4', size: 1048576 }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const ok = await app.playFbServer({ id: 's1', url: 'https://www.facebook.com/share/r/abc' });
+  assert.equal(ok, true);
+  const req = calls.find((c) => c.url.includes('/resolve'));
+  assert.ok(req, 'طلب resolve اتبعت');
+  assert.match(req.url, /helper\.example\/resolve\?url=/, 'بيروح للسيرفر المتظبّط');
+  assert.match(req.url, /id=s1/, 'وبيبعت معرّف الريل');
+  assert.equal(req.headers['x-helper-token'], 'tk', 'التوكن في الهيدر');
+  const vid = doc.querySelector('#watchFrame video.stage-video');
+  assert.ok(vid, 'فيه مشغل');
+  assert.match(vid.getAttribute('src'), /supabase\.co\/storage\/v1\/object\/public\/reels\/s1\.mp4/, 'بيتشغّل من التخزين');
+});
+
+test('v189: سيرفر مش متظبّط أو رافض → رسالة صريحة بالسبب', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 's2' })], prefs: {} } });
+  await app.playFbServer({ id: 's2', url: 'https://www.facebook.com/reel/1' });
+  assert.match(doc.getElementById('watchFrame').textContent, /مفيش سيرفر متظبّط/, 'بيقوال إن مفيش سيرفر');
+  app.state().prefs.helperUrl = 'https://helper.example';
+  for (const [reason, re] of [['login-required', /كوكيز/], ['private', /خاص/], ['netfail', /نايم|مش قادر أوصل/], ['bad-token', /التوكن غلط/]]) {
+    w.fetch = async () => ({ ok: true, json: async () => ({ ok: false, reason: reason }) });
+    await app.playFbServer({ id: 's2', url: 'https://www.facebook.com/reel/1' });
+    assert.match(doc.getElementById('watchFrame').textContent, re, 'سبب ' + reason);
+  }
+});

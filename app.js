@@ -3328,6 +3328,58 @@
     return true;
   }
 
+  /* ===== v189: سيرفر الأرشيف (Render) — للريلز اللي فيسبوك بيقفلها، والتشغيل من رابط التخزين ===== */
+  function serverCfg() {
+    const p = state.prefs || {};
+    return { url: String(p.helperUrl || '').replace(/\/+$/, ''), token: String(p.helperToken || '') };
+  }
+
+  async function serverFetch(path, ms) {
+    const cfg = serverCfg();
+    if (!cfg.url) return { ok: false, reason: 'not-configured' };
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms) : 0;
+    try {
+      const res = await fetch(cfg.url + path, {
+        headers: cfg.token ? { 'x-helper-token': cfg.token } : {},
+        signal: ctl ? ctl.signal : undefined,
+        cache: 'no-store'
+      });
+      if (!res) return { ok: false, reason: 'netfail' };
+      const j = await res.json().catch(() => null);
+      return j && typeof j === 'object' ? j : { ok: false, reason: 'bad-answer' };
+    } catch (e) {
+      return { ok: false, reason: 'netfail' };
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  async function serverHealth() { return serverFetch('/health', 15000); }
+
+  /* بينزّل الريل عن طريق السيرفر ويشغّله من رابطه — وبيفتكر إن الريل ده مساره السيرفر */
+  async function playFbServer(entry) {
+    const cfg = serverCfg();
+    if (!cfg.url) { fbPanel('serverfail', entry, { reason: 'not-configured' }); return false; }
+    const info = F.normalizeUrl(entry && entry.url);
+    const target = (info && info.url) || (entry && entry.url) || '';
+    mediaPrep('<div class="media-prep" role="status" aria-live="polite">' +
+      '<p class="media-prep-t">' + L('بنجهّز الريل من سيرفر الأرشيف…', 'Preparing the reel on the archive server…') + '</p>' +
+      '<div class="media-bar"><i></i></div>' +
+      '<p class="media-prep-n">' + L('بينزّله مرة واحدة ويحفظه، بعدها بيتشغّل من التخزين على طول.', 'It downloads once and stores it, then it plays from storage.') + '</p></div>');
+    const got = await serverFetch('/resolve?url=' + encodeURIComponent(target) + '&id=' + encodeURIComponent(entry && entry.id || ''), 260000);
+    if (!got || !got.ok || !got.url) {
+      fbPanel('serverfail', entry, { reason: (got && got.reason) || 'failed' });
+      return true;
+    }
+    const key = (info && info.url) || String(entry.url || '');
+    fbStateSet(key, { path: 'server', url: got.url, size: Number(got.size) || 0, exp: Date.now() + 365 * 24 * 3600 * 1000 }, true);
+    fbDirectMount(entry, got.url, {
+      onFallback: () => { mediaFallback(entry); },
+      onError: () => { fbStateSet(key, { path: '', url: '' }, true); fbPanel('serverfail', entry, { reason: 'playback' }); }
+    });
+    if (els.watchNote) els.watchNote.textContent = L('بيتشغّل من سيرفر الأرشيف — الريل اتحفظ مرة واحدة وخلاص.', 'Playing from the archive server — downloaded once, stored for good.');
+    return true;
+  }
+
   /* v186: الإضافة بتنزّل البايتات بنفسها (صلاحياتها + كوكيز جلسة فيسبوك) وبعدين الصفحة
      بتعمل blob URL وتشغّله. مفيش CDN URL خام للصفحة، فمفيش CORS ولا referer ولا رابط منتهي. */
   const fbBlobCache = new Map();   // مفتاح الريل → { video, audio, at }
@@ -3664,6 +3716,22 @@
             d: L('الطلب لفيسبوك فشل (الشبكة أو المصدر رفض). جرّب تاني بعد شوية، أو افتحه على فيسبوك — الرابط نفسه شغال.', 'The request to Facebook failed (network or source refused). Try again in a moment, or open it on Facebook — the link itself works.'),
             retry: true
           }
+          : state === 'serverfail'
+            ? {
+              t: L('سيرفر الأرشيف مش قادر يجيب الريل', 'The archive server could not fetch this reel'),
+              d: (function () {
+                const r = String((pick && pick.reason) || '');
+                return r === 'not-configured' ? L('مفيش سيرفر متظبّط — حط عنوانه والتوكن في الإعدادات (سيرفر الأرشيف).', 'No server configured — set its URL and token in Settings.')
+                  : r === 'bad-token' ? L('التوكن غلط — راجع HELPER_TOKEN في الإعدادات.', 'Wrong token — check HELPER_TOKEN in Settings.')
+                  : r === 'private' ? L('الريل ده خاص — فيسبوك مش بيسمح بيه.', 'This reel is private.')
+                  : r === 'login-required' ? L('السيرفر محتاج كوكيز فيسبوك جديدة — حدّث FB_COOKIES_B64 على السيرفر.', 'The server needs fresh Facebook cookies — update FB_COOKIES_B64.')
+                  : r === 'region' ? L('الريل مقفول في بلد السيرفر.', 'The reel is region-locked for the server.')
+                  : r === 'netfail' ? L('مش قادر أوصل للسيرفر — يمكن نايم (الخطة المجانية بتنام بعد 15 دقيقة)؛ جرّب تاني بعد دقيقة.', 'Cannot reach the server — free plans sleep after 15 minutes; retry in a minute.')
+                  : r === 'no-storage' ? L('السيرفر نزّل الريل بس مفيهوش تخزين متظبّط (Supabase).', 'The server downloaded it but storage is not configured (Supabase).')
+                  : L('فشل (' + (r || 'غير معروف') + ') — جرّب تاني أو افتحه على فيسبوك.', 'Failed (' + (r || 'unknown') + ') — retry or open on Facebook.');
+              })(),
+              retry: true
+            }
           : state === 'helperfail'
             ? {
               t: L('مش قادر أشغّل الريل ده حتى بمساعد الأرشيف', 'Even the local helper could not play this reel'),
@@ -3733,6 +3801,7 @@
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbPanelCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
       (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
+      ((state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail' || state === 'serverfail') && serverCfg().url ? '<button type="button" class="btn primary small" id="fbPanelServer">' + L('جرّب سيرفر الأرشيف', 'Try the archive server') + '</button>' : '') +
       ((state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail') ? '<button type="button" class="btn primary small" id="fbPanelDownload">' + L('نزّل الريل ده على جهازك', 'Download this reel locally') + '</button>' : '') +
       ((state === 'unavailable' || state === 'netfail' || state === 'bytesfail' || state === 'helperfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي (آخر حل)', 'Official player (last resort)') + '</button>' : '') +
       '</div></div>';
@@ -3744,6 +3813,8 @@
         toast(ok ? L('اتنسخ الرابط — ابعته زي ما هو.', 'Link copied — send it as it is.') : L('المتصفح منع النسخ — علّم على الرابط وانسخه يدوي.', 'The browser blocked copying — select the link and copy it manually.'), ok ? 'ok' : 'warn', 4000);
       });
     }
+    const srvBtn = document.getElementById('fbPanelServer');
+    if (srvBtn) srvBtn.addEventListener('click', () => { void playFbServer(entry); });
     const dlBtn = document.getElementById('fbPanelDownload');
     if (dlBtn) {
       dlBtn.addEventListener('click', () => { void playFbHelper(entry, 0); });
@@ -4124,6 +4195,15 @@
     const info = F.normalizeUrl(entry.url);
     const key = (info && info.url) || String(entry.url || '');
     const savedState = fbStateGet(key) || {};
+    // v189: الريل اللي اتحفظ على السيرفر بيتشغّل من رابطه المحفوظ — مفيش تنزيل تاني
+    if (savedState.path === 'server' && savedState.url) {
+      fbDirectMount(entry, savedState.url, {
+        onFallback: () => { mediaFallback(entry); },
+        onError: () => { fbStateSet(key, { path: '', url: '' }, true); void playFbDirect(entry, width, height); }
+      });
+      if (els.watchNote) els.watchNote.textContent = L('بيتشغّل من سيرفر الأرشيف.', 'Playing from the archive server.');
+      return;
+    }
     // v187: الريل اللي اتنزّل عند المستخدم بيتشغّل من ملفه المحلي على طول — مفيش شبكة
     if (savedState.path === 'helper' && savedState.file) {
       const localUrl = FB_HELPER + '/media/' + encodeURIComponent(savedState.file);
@@ -6654,6 +6734,8 @@
     renderErrors();
     renderVersionLine();
     void renderHelperBox();
+    if ($('setServerUrl')) $('setServerUrl').value = serverCfg().url;
+    if ($('setServerToken')) $('setServerToken').value = serverCfg().token;
     renderCloudSettings();
     void refreshStorage();
     void renderSnapshots();
@@ -7346,6 +7428,26 @@
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
+    const sSave = document.getElementById('setServerSave');
+    if (sSave) sSave.addEventListener('click', () => {
+      state.prefs.helperUrl = String(($('setServerUrl') || {}).value || '').trim().replace(/\/+$/, '');
+      state.prefs.helperToken = String(($('setServerToken') || {}).value || '').trim();
+      save();
+      const h = document.getElementById('setServerHint');
+      if (h) { h.textContent = L('اتحفظ.', 'Saved.'); h.dataset.kind = 'ok'; }
+    });
+    const sTest = document.getElementById('setServerTest');
+    if (sTest) sTest.addEventListener('click', async () => {
+      const h = document.getElementById('setServerHint');
+      if (h) { h.textContent = L('بجرّب…', 'Testing…'); h.dataset.kind = ''; }
+      const j = await serverHealth();
+      if (h) {
+        h.textContent = j && j.ok
+          ? L('السيرفر شغال ✓ · yt-dlp: ' + (j.ytdlp || '؟') + ' · كوكيز: ' + (j.cookies ? 'موجودة' : 'مش موجودة') + ' · تخزين: ' + (j.storage ? 'جاهز' : 'مش متظبّط'), 'Server is up ✓')
+          : L('السيرفر مش بيرد (' + ((j && j.reason) || 'netfail') + ') — اتأكد من العنوان والتوكن.', 'Server did not answer.');
+        h.dataset.kind = j && j.ok ? 'ok' : 'bad';
+      }
+    });
     const hRefresh = document.getElementById('helperRefresh');
     if (hRefresh) hRefresh.addEventListener('click', () => { void renderHelperBox(); });
     const hClear = document.getElementById('helperClear');
@@ -9424,6 +9526,8 @@
     fbPanel: fbPanel,
     fbExtBytes: fbExtBytes,
     playFbHelper: playFbHelper,
+    playFbServer: playFbServer,
+    serverCfg: serverCfg,
     fbHelperHealth: fbHelperHealth,
     fbExtVersion: fbExtVersion,
     setSwipe: setSwipe,
