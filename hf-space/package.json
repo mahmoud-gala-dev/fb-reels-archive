@@ -1,0 +1,8 @@
+{
+  "name": "fb-helper-render",
+  "version": "1.0.0",
+  "private": true,
+  "description": "مساعد أرشيف الريلز على Render — تنزيل ريل واحد ورفعه على Supabase Storage",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}
