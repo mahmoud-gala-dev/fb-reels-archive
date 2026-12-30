@@ -5695,8 +5695,9 @@
       SWIPE.accX += dx;
       if (Math.abs(SWIPE.accX) >= 70) swipeFire(1);
     } else {
+      /* v207: زي ما هو طالب بالحرف — عجلة لتحت (deltaY موجب) = الريل التالي، ولفوق = اللي قبله */
       SWIPE.accY += dy;
-      if (Math.abs(SWIPE.accY) >= 70) swipeFire(-1);
+      if (Math.abs(SWIPE.accY) >= 70) swipeFire(dy > 0 ? 1 : -1);
     }
     clearTimeout(SWIPE.resetTimer);
     SWIPE.resetTimer = setTimeout(() => { SWIPE.accX = 0; SWIPE.accY = 0; }, 400);

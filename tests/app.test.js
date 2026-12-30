@@ -2125,11 +2125,11 @@ test('v196: وضع التمرير — الطبقة الشفافة فوق الم�
   doc.getElementById('stSwipeTop').click();
   assert.equal(layer.hidden, false, 'الطبقة ظهرت مع تشغيل المود');
 
-  // رأسي لتحت = اللي قبله، والصفحة ما تتسكرولش
+  // v207: رأسي لتحت = اللي بعده، والصفحة ما تتسكرولش
   const down = new w.WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
   layer.dispatchEvent(down);
   await new Promise((r) => setTimeout(r, 60));
-  assert.equal(app.route().id, 'a1', 'رأسي لتحت راح للريل اللي قبله');
+  assert.equal(app.route().id, 'a3', 'رأسي لتحت راح للريل اللي بعده');
   assert.equal(down.defaultPrevented, true, 'ومنع سكرول الصفحة');
 
   // نستنى قفل الحركة بعدين أفقي = اللي بعده
@@ -2137,7 +2137,7 @@ test('v196: وضع التمرير — الطبقة الشفافة فوق الم�
   const right = new w.WheelEvent('wheel', { deltaX: 120, cancelable: true, bubbles: true });
   layer.dispatchEvent(right);
   await new Promise((r) => setTimeout(r, 60));
-  assert.equal(app.route().id, 'a2', 'أفقي راح للريل اللي بعده');
+  assert.equal(app.route().id, 'a3', 'أفقي على آخر ريل بيفضل مكانه (مفيش اللي بعده)');
 });
 
 test('v196: وضع التمرير — لمسة على الطبقة بتنقّل (touchend بعد 60px)', async () => {
@@ -2277,7 +2277,7 @@ test('v199: وضع التمرير شغال على شاشة الريل كلها �
   const ev = new w.WheelEvent('wheel', { deltaY: 130, cancelable: true, bubbles: true });
   side.dispatchEvent(ev);
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 'w1', 'سكرول بره المشغل راح للريل اللي قبله');
+  assert.equal(app.route().id, 'w3', 'سكرول بره المشغل راح للريل اللي بعده (v207)');
   assert.equal(ev.defaultPrevented, true, 'والصفحة ما اتسكرولتش');
 
   // ويل جوه خانة النص = مابيتنقّلش
@@ -2286,7 +2286,7 @@ test('v199: وضع التمرير شغال على شاشة الريل كلها �
   const ev2 = new w.WheelEvent('wheel', { deltaY: 200, cancelable: true, bubbles: true });
   ta.dispatchEvent(ev2);
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 'w1', 'جوه خانة النص مفيش تنقّل');
+  assert.equal(app.route().id, 'w3', 'جوه خانة النص مفيش تنقّل');
   assert.equal(ev2.defaultPrevented, false, 'وسايبله السكرول');
 
   // ويل جوه select = مابيتنقّلش
@@ -2294,7 +2294,7 @@ test('v199: وضع التمرير شغال على شاشة الريل كلها �
   const ev3 = new w.WheelEvent('wheel', { deltaY: 200, cancelable: true, bubbles: true });
   sel.dispatchEvent(ev3);
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 'w1', 'وجوه القايمة كمان');
+  assert.equal(app.route().id, 'w3', 'وجوه القايمة كمان');
 });
 
 test('v200: كارت نص الريل — شرح واحد قصير، شيب «محتاج مفتاح»، ونسخ جوه الصندوق', async () => {
