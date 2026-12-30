@@ -3057,9 +3057,9 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .stage-tools .st-label { font-size: 11px; opacity: .65; margin-inline-end: 3px; }
 .stage-tools .st-lock { font-size: 11px; opacity: .8; }
 /* المشغل مش بيدخل تحت الشريط: بنحجز له المكان */
-.watch-stage.is-own .stage-frame { bottom: 132px; }
+.watch-stage.is-own .stage-frame { bottom: 160px; }
 @media (max-width: 900px) {
-  .watch-stage.is-own .stage-frame { bottom: 150px; }
+  .watch-stage.is-own .stage-frame { bottom: 178px; }
 }
 /* الموبايل: الشريط ٣ صفوف، كل مجموعة سطر، والأزرار بتلتف بدل ما تتزنق */
 @media (max-width: 620px) {
@@ -3077,10 +3077,42 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   .stage-tools .st-chip { min-width: 33px; }
   .stage-tools .st-label { font-size: 10px; }
   .stage-tools .st-hint { padding-top: 5px; font-size: 10px; line-height: 1.6; }
-  .watch-stage.is-own .stage-frame { bottom: 150px; }
+  .watch-stage.is-own .stage-frame { bottom: 178px; }
 }
 /* مشغل فيسبوك الرسمي (iframe): مفيش سرعة ولا تقديم من برّه — سطر واحد مرتب */
 .stage-tools.is-fb { grid-template-areas: "actions" "hint"; grid-template-columns: 1fr; }
 .stage-tools.is-fb .st-rate { display: none; }
 .stage-tools.is-fb .st-actions { flex-wrap: wrap; justify-content: flex-start; }
 .stage-tools.is-fb .st-hint { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* ===== v175: تلميحات الاختصارات جوه المشغل — بنفس لغة شريط الأدوات ===== */
+.stage-tools .st-keys {
+  grid-area: keys;
+  margin: 0; padding-top: 6px;
+  font-size: 10.5px; color: rgba(232, 236, 244, .62);
+  border-top: 1px solid rgba(255, 255, 255, .06);
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.stage-tools { grid-template-areas: "rate actions" "hint hint" "keys keys"; }
+.stage-tools .st-keys kbd,
+.watch-keys kbd,
+.watch-nav .k-hint {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: 5px; font-size: 10px; font-family: inherit;
+  border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08);
+  color: #e8ecf4;
+}
+.watch-nav .k-hint { min-width: 16px; height: 16px; font-size: 9.5px; margin-inline-start: 3px; opacity: .8; }
+.watch-keys {
+  margin: 6px 0 0; font-size: 11px; color: var(--muted);
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.watch-keys kbd {
+  border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+}
+@media (max-width: 620px) {
+  .stage-tools { grid-template-areas: "rate" "actions" "hint" "keys"; }
+  .stage-tools .st-keys { font-size: 10px; gap: 5px; padding-top: 5px; }
+  .watch-keys { font-size: 10.5px; }
+}

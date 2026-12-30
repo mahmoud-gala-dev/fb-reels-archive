@@ -7458,15 +7458,33 @@
     setTimeout(() => { try { location.reload(); } catch (e) { /* تجاهل */ } }, 500);
   }
 
+  /* v175: نسخة جديدة تتطبّق لوحدها — من غير ما المستخدم يدوس «تحديث».
+     قبل كده لو الصفحة مفتوحة من قبل النشر، كانت تفضل شغالة بالكود القديم،
+     فإصلاح زي ريلز روابط المشاركة ما كانش بيوصله غير بعد ريفريش يدوي. */
+  function autoApplyUpdate(worker) {
+    if (!worker || !worker.postMessage) return;
+    if (document.querySelector('.swal2-container')) return; // مبنقطعش مودال مفتوح
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return; // ولا بنقطع كتابة
+    try { worker.postMessage('skip-waiting'); } catch (e) { logError('sw', 'skip-waiting auto failed'); }
+    swShouldReload = true;
+  }
+
   function watchSw(reg) {
     if (!reg) return;
-    if (reg.waiting && navigator.serviceWorker && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+    if (reg.waiting && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      showUpdate(reg.waiting);
+      autoApplyUpdate(reg.waiting);
+    }
     if (typeof reg.addEventListener !== 'function') return;
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       if (!w || typeof w.addEventListener !== 'function') return;
       w.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker && navigator.serviceWorker.controller) showUpdate(w);
+        if (w.state === 'installed' && navigator.serviceWorker && navigator.serviceWorker.controller) {
+          showUpdate(w);
+          autoApplyUpdate(w);
+        }
       });
     });
   }
