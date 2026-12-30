@@ -62,7 +62,7 @@
       'watchStage', 'watchPoster', 'watchPh', 'watchPlay', 'watchFrame', 'watchBadge',
       'watchSkeleton', 'watchSideSkeleton', 'watchTitle', 'watchMeta', 'watchLink', 'watchTags',
       'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'stHint', 'sqTagSelect', 'sqDates', 'sqDatesClear',
-      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft',
+      'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeHint', 'watchStage',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
       'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
@@ -2396,6 +2396,7 @@
     }
     const snd = document.getElementById('stSoundRetry');
     if (snd) snd.hidden = !isFb || fraExtPresent();
+    renderSwipe();
     ['stLoop', 'stMute'].forEach((id) => {
       const b = document.getElementById(id);
       if (!b) return;
@@ -4452,6 +4453,89 @@
     const next = F.stepId(ids, route.id, delta);
     if (next && next !== route.id) { navigateTo('#/watch/' + next); return; }
     if (ids.length <= 1) toast(L('مفيش ريلز تانية في القائمة الحالية.', 'No other reels in this list.'), 'warn', 3000);
+  }
+
+  /* ===== v182: وضع التمرير — أفقي = التالي، رأسي = السابق، مقفول افتراضيًا =====
+     عتبة ٧٠px للماوس/التراكباد و٥٠px للمس + قفل ٥٥٠ms عشان إيماءة واحدة ماتنطش أكتر من ريل. */
+  const SWIPE = { accX: 0, accY: 0, lockUntil: 0, sx: 0, sy: 0, resetTimer: 0 };
+  function swipeOn() { return !!(state.prefs && state.prefs.swipeNav); }
+
+  function renderSwipe() {
+    const on = swipeOn();
+    if (els.stSwipe) {
+      els.stSwipe.setAttribute('aria-pressed', on ? 'true' : 'false');
+      els.stSwipe.textContent = on ? 'تمرير ✓' : 'تمرير';
+      els.stSwipe.title = on
+        ? 'وضع التمرير شغال — دوس تاني عشان تقفله'
+        : 'وضع التمرير: تمرير أفقي = الريل التالي، رأسي = اللي قبله';
+    }
+    if (els.stSwipeHint) els.stSwipeHint.hidden = !on;
+  }
+
+  function setSwipe(on) {
+    state.prefs.swipeNav = !!on;
+    SWIPE.accX = 0; SWIPE.accY = 0; SWIPE.lockUntil = 0;
+    renderSwipe();
+    save();
+    toast(on ? L('وضع التمرير شغال — أفقي للتالي، رأسي للسابق.', 'Swipe mode on — horizontal next, vertical previous.') : L('وضع التمرير اتقفل.', 'Swipe mode off.'), on ? 'ok' : '', 2500);
+  }
+
+  function swipeFire(dir) {
+    const now = Date.now();
+    if (now < SWIPE.lockUntil) return false;
+    SWIPE.lockUntil = now + 550;
+    SWIPE.accX = 0; SWIPE.accY = 0;
+    stepWatch(dir);
+    return true;
+  }
+
+  function swipeAllowed(ev) {
+    if (!swipeOn() || route.view !== 'watch') return false;
+    const t = ev && ev.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return false;
+    return true;
+  }
+
+  function onSwipeWheel(ev) {
+    if (!swipeAllowed(ev)) return;
+    if (Date.now() < SWIPE.lockUntil) { if (ev.cancelable) ev.preventDefault(); return; }
+    const dx = Number(ev.deltaX || 0);
+    const dy = Number(ev.deltaY || 0);
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (Math.max(adx, ady) < 4) return;
+    if (adx > ady) {
+      // أفقي: مفيش سكرول أفقي في الصفحة، فبنمسكه على طول
+      if (ev.cancelable) ev.preventDefault();
+      SWIPE.accX += dx;
+      if (Math.abs(SWIPE.accX) >= 70) swipeFire(1);
+    } else {
+      // رأسي: بنمسك السكرول بس جوه منطقة المشغل، والباقي بيسكرول عادي
+      const inStage = ev.target && ev.target.closest && ev.target.closest('#watchStage');
+      if (!inStage) return;
+      if (ev.cancelable) ev.preventDefault();
+      SWIPE.accY += dy;
+      if (Math.abs(SWIPE.accY) >= 70) swipeFire(-1);
+    }
+    clearTimeout(SWIPE.resetTimer);
+    SWIPE.resetTimer = setTimeout(() => { SWIPE.accX = 0; SWIPE.accY = 0; }, 400);
+  }
+
+  function onSwipeTouchStart(ev) {
+    if (!swipeAllowed(ev)) return;
+    const t = (ev.touches || [])[0];
+    if (!t) return;
+    SWIPE.sx = t.clientX; SWIPE.sy = t.clientY;
+  }
+
+  function onSwipeTouchEnd(ev) {
+    if (!swipeAllowed(ev)) return;
+    const t = (ev.changedTouches || [])[0];
+    if (!t) return;
+    const dx = t.clientX - SWIPE.sx;
+    const dy = t.clientY - SWIPE.sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
+    if (Math.abs(dx) > Math.abs(dy)) swipeFire(1);
+    else swipeFire(-1);
   }
 
   /* ===== إدارة التاجات ===== */
@@ -6942,6 +7026,11 @@
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
+    if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
+    document.addEventListener('wheel', onSwipeWheel, { passive: false });
+    document.addEventListener('touchstart', onSwipeTouchStart, { passive: true });
+    document.addEventListener('touchend', onSwipeTouchEnd, { passive: true });
+    renderSwipe();
     const stCinema = document.getElementById('stCinema');
     if (stCinema) stCinema.addEventListener('click', () => {
       const on = !els.watchStage.classList.contains('is-cinema');
@@ -8967,6 +9056,9 @@
   /* واجهة للاختبارات الآلية بس (مش مستخدمة في الواجهة ولا بتظهر للمستخدم) */
   window.FRA_APP = {
     booted: () => !!bootedOnce,
+    swipeOn: swipeOn,
+    setSwipe: setSwipe,
+    stepWatch: stepWatch,
     state: () => state,
     route: () => route,
     filter: () => filter,

@@ -1652,3 +1652,55 @@ test('v171: الحذف من صفحة الريل بينقل للريل اللي �
   assert.equal(r.id, 'd3', 'راح للريل اللي بعده');
   assert.equal(app.state().entries.some((e) => e.id === 'd2'), false, 'الريل اتشال من القائمة');
 });
+
+test('v182: وضع التمرير — مقفول افتراضيًا، أفقي = التالي، رأسي = السابق، وإيماءة واحدة بتنقّل ريل واحد', async () => {
+  const entries = [entry({ id: 's1' }), entry({ id: 's2' }), entry({ id: 's3' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/s1');
+  await new Promise((r) => setTimeout(r, 80));
+  const btn = doc.getElementById('stSwipe');
+  assert.ok(btn, 'زرار التمرير موجود');
+  assert.equal(btn.getAttribute('aria-pressed'), 'false', 'مقفول افتراضيًا');
+  assert.equal(app.swipeOn(), false);
+
+  btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(app.swipeOn(), true, 'اتشغّل');
+  assert.equal(btn.getAttribute('aria-pressed'), 'true', 'شكله بيبان إنه شغال');
+
+  const stage = doc.getElementById('watchStage');
+  const wheel = (o) => stage.dispatchEvent(new w.WheelEvent('wheel', Object.assign({ bubbles: true, cancelable: true }, o)));
+  // إيماءة أفقية واحدة (٦ أحداث صغيرة) = ريل واحد بس
+  for (let i = 0; i < 6; i += 1) wheel({ deltaX: 20 });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 's2', 'أفقي ودّاه على التالي');
+  // نفس اللحظة: أحداث زيادة مش هتنقّل تاني (قفل)
+  for (let i = 0; i < 6; i += 1) wheel({ deltaX: 20 });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 's2', 'إيماءة واحدة ماتنطش أكتر من ريل');
+  // بعد القفل: رأسي = السابق
+  await new Promise((r) => setTimeout(r, 620));
+  for (let i = 0; i < 4; i += 1) wheel({ deltaY: 25 });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 's1', 'رأسي رجّعه للسابق');
+
+  // المس: سحب أفقي = التالي
+  await new Promise((r) => setTimeout(r, 620));
+  const touch = (type, x, y) => {
+    const t = new w.Event(type, { bubbles: true, cancelable: true });
+    t.touches = type === 'touchstart' ? [{ clientX: x, clientY: y }] : [];
+    t.changedTouches = type === 'touchend' ? [{ clientX: x, clientY: y }] : [];
+    stage.dispatchEvent(t);
+  };
+  touch('touchstart', 200, 200);
+  touch('touchend', 60, 205);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 's2', 'سحب أفقي باللمس = التالي');
+
+  // القفل التاني: الزرار بيقفل الوضع
+  btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(app.swipeOn(), false, 'اتقفل');
+  await new Promise((r) => setTimeout(r, 620));
+  for (let i = 0; i < 6; i += 1) wheel({ deltaX: 20 });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 's2', 'وهو مقفول مفيش تنقّل بالتمرير');
+});
