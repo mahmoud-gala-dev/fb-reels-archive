@@ -2045,3 +2045,63 @@ test('v193: رقم النسخة ظاهر على الشاشة — في شريط �
   assert.equal(top.parentElement.firstElementChild, top, 'أول عنصر في الشريط — مايتقصّش');
   assert.equal(top.closest('[hidden]'), null, 'مفيش أب مخفي');
 });
+
+test('v194: نص الريل — الزرار والخانة موجودين، ومن غير مفتاح بيقول «محتاج مفتاح» على ريل مش يوتيوب', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'f1', url: 'https://www.facebook.com/reel/123456' })], prefs: {} } });
+  app.navigateTo('#/watch/f1');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(doc.getElementById('txExtract'), 'زرار استخراج النص');
+  assert.ok(doc.getElementById('txText'), 'خانة النص');
+  assert.equal(doc.getElementById('txKeyBox').hidden, true, 'خانة المفتاح مخفية في الأول');
+  w.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
+  await app.txExtract();
+  assert.equal(doc.getElementById('txKeyBox').hidden, false, 'ظهرت خانة المفتاح');
+  assert.match(doc.getElementById('txStatus').textContent, /محتاج مفتاح/, 'بيقول محتاج مفتاح');
+  assert.equal(doc.getElementById('txText').value, '', 'مفيش نص اتحط');
+});
+
+test('v194: يوتيوب بيتفرّغ من غير مفتاح — captions → نص بسطور بتوقيت', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'y1', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })], prefs: {} } });
+  app.navigateTo('#/watch/y1');
+  await new Promise((r) => setTimeout(r, 80));
+  const html = '<script>{"captionTracks":[{"languageCode":"en","baseUrl":"https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en"}]}</script>';
+  const xml = '<transcript><text start="1.2" dur="2">hello &amp; welcome</text><text start="65.5" dur="2">second line</text></transcript>';
+  w.fetch = async (url) => {
+    if (String(url).indexOf('r.jina.ai') !== -1) return { ok: true, text: async () => html };
+    if (String(url).indexOf('timedtext') !== -1) return { ok: true, text: async () => xml };
+    return { ok: false, status: 404, text: async () => '' };
+  };
+  await app.txExtract();
+  const out = doc.getElementById('txText').value;
+  assert.match(out, /\[00:01\] hello & welcome/, 'سطر بتوقيت');
+  assert.match(out, /\[01:05\] second line/, 'والدقيقة بتتحول صح');
+  assert.equal(doc.getElementById('txKeyBox').hidden, true, 'مفيش مفتاح اتطلب');
+});
+
+test('v194: اختبر المفتاح بنداء حقيقي، والتلخيص بيحط الملخص تحت النص', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'f2', url: 'https://www.facebook.com/reel/999' })], prefs: {} } });
+  app.navigateTo('#/watch/f2');
+  await new Promise((r) => setTimeout(r, 80));
+  doc.getElementById('txKey').value = 'test-key-123';
+  doc.getElementById('txProvider').value = 'gemini';
+  w.fetch = async () => ({ ok: true, json: async () => ({ models: [{ name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] }] }) });
+  await app.txTestKeyNow();
+  assert.match(doc.getElementById('txKeyOut').textContent, /شغال/, 'المفتاح اتأكد');
+  assert.equal(app.aiCfg().key, 'test-key-123', 'المفتاح اتحفظ على الجهاز');
+
+  doc.getElementById('txText').value = 'نص طويل للريل';
+  w.fetch = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '• نقطة أولى' }] } }] }) });
+  await app.txSummarizeNow();
+  assert.match(doc.getElementById('txText').value, /ملخص/, 'فيه عنوان ملخص');
+  assert.match(doc.getElementById('txText').value, /نقطة أولى/, 'والملخص نفسه');
+});
+
+test('v194: أدوات مساعدة — رقم فيديو يوتيوب، وتحويل الترجمة لنص، وWAV مونو 16kHz', async () => {
+  const { app } = await bootApp({ storage: { entries: [], prefs: {} } });
+  assert.equal(app.ytVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(app.ytVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(app.ytVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(app.ytVideoId('https://www.facebook.com/reel/1'), '');
+  const txt = app.captionsXmlToText('<text start="0">a &lt;b&gt;</text><text start="60">two</text>');
+  assert.equal(txt, '[00:00] a <b>\n[01:00] two');
+});

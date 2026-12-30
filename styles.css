@@ -3142,3 +3142,20 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   direction: ltr; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px;
   margin-inline-start: auto;
 }
+
+/* ===== v194: نص الريل — استخراج وتلخيص ===== */
+.tx-block { display: grid; gap: 8px; }
+.tx-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tx-key { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.tx-key-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tx-key-row select, .tx-key-row input { min-width: 0; flex: 1 1 120px; }
+.tx-key-row input { direction: ltr; }
+#txText {
+  width: 100%; min-height: 120px; resize: vertical; line-height: 1.9;
+  font-size: 12.5px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel, rgba(255,255,255,.03)); color: inherit;
+}
+#txStatus[data-kind="ok"] { color: var(--ok, #35c46b); }
+#txStatus[data-kind="warn"] { color: var(--warn, #e0a33a); }
+#txStatus[data-kind="bad"], #txKeyOut[data-kind="bad"] { color: var(--danger, #e5534b); }
+#txKeyOut[data-kind="ok"] { color: var(--ok, #35c46b); }

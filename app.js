@@ -65,6 +65,7 @@
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeTop', 'stSwipeHint', 'watchStage',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
+      'txExtract', 'txSummarize', 'txCopy', 'txToNote', 'txStatus', 'txKeyBox', 'txProvider', 'txKey', 'txKeyTest', 'txKeyOut', 'txText',
       'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
       'artCard', 'artCardEmpty', 'artCardHas', 'artCardTitle', 'artCardExcerpt', 'artAdd', 'artOpen', 'artEditCard', 'artBack', 'artSaved', 'artRead', 'artEdit', 'artFull', 'artReadView', 'artTitle', 'artMeta', 'artProse', 'artEditor', 'artMd', 'artPreview', 'artWords', 'artImport', 'artImportInfo', 'artImportPeek', 'artImportBase', 'artImportOk', 'artImportPlain', 'artImportNo', 'artToolbar', 'installBtn', 'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'railFolders', 'railSections',
       'collectNewRow', 'collectNewName', 'collectNewSave', 'collectNewCancel', 'watchFolderNew', 'watchSectionNew',
@@ -2856,17 +2857,416 @@
     if (els.artImportNo) els.artImportNo.addEventListener('click', () => { if (els.artImport) els.artImport.hidden = true; artImportMd = null; });
   }
 
+  /* ===== v194: استخراج نص الريل + تلخيص =====
+     يوتيوب: من غير مفتاح — بنقرا HTML صفحة الريل من قارئ jina (x-respond-with: html)،
+     نطلّع مسارات الترجمة (captionTracks)، ونجيب الـXML بتاع المسار (مباشر وبعدها بروكسي).
+     الباقي (فيسبوك/إنستجرام/تيك توك): بنفكّ صوت الريل ونبعته للمزوّد اللي مفتاحه متسجّل على الجهاز.
+     مفيش أي حفظ تلقائي — النص بيقعد في الخانة، وهو اللي بيقرر يحفظ أو لأ. */
+  const TX_WAV_MAX_SEC = 180;
+
+  /* نفس مخزن مفتاح الـAI اللي في الإعدادات (fra.ai.v1) — مفتاح واحد للتطبيق كله */
+  function txCfg() {
+    const c = aiCfg() || {};
+    return { provider: c.provider || 'gemini', key: c.key || '', model: c.model || '' };
+  }
+
+  function txCfgSave(next) {
+    const c = aiCfg() || {};
+    setAiCfg(Object.assign(c, next || {}));
+  }
+
+  function aiDefaultModel(provider) {
+    return provider === 'groq' ? 'llama-3.1-8b-instant' : 'gemini-2.0-flash';
+  }
+
+  function txStatus(msg, kind) {
+    if (!els.txStatus) return;
+    els.txStatus.textContent = msg || '';
+    els.txStatus.dataset.kind = kind || '';
+  }
+
+  function txKeyBox(show) {
+    if (els.txKeyBox) els.txKeyBox.hidden = !show;
+  }
+
+  function txKeyOut(msg, kind) {
+    if (!els.txKeyOut) return;
+    els.txKeyOut.textContent = msg || '';
+    els.txKeyOut.dataset.kind = kind || '';
+  }
+
+  function txSyncKeyBox() {
+    const cfg = txCfg();
+    if (els.txProvider) els.txProvider.value = cfg.provider || 'gemini';
+    if (els.txKey) els.txKey.value = cfg.key || '';
+    txKeyOut(cfg.key ? L('مفتاح محفوظ على الجهاز ده — دوس «اختبر المفتاح» للتأكد.', 'Key saved on this device — press "Test key" to check.') : '');
+  }
+
+  function txReadKey() {
+    const provider = (els.txProvider && els.txProvider.value) || 'gemini';
+    const key = String((els.txKey && els.txKey.value) || '').trim();
+    if (key) {
+      const prev = aiCfg() || {};
+      const model = (!prev.model || (prev.provider || 'gemini') !== provider) ? aiDefaultModel(provider) : prev.model;
+      txCfgSave({ provider: provider, key: key, model: model });
+    }
+    return { provider: provider, key: key, model: (txCfg().model || aiDefaultModel(provider)) };
+  }
+
+  function txSetText(t) {
+    if (els.txText) els.txText.value = t || '';
+  }
+
+  function txGetText() {
+    return els.txText ? String(els.txText.value || '') : '';
+  }
+
+  function unescapeXml(s) {
+    return String(s || '')
+      .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(Number(d)))
+      .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+  }
+
+  /** [mm:ss] لكل سطر — نفس الشكل اللي بيخلي الملاحظات بالتوقيت تنطّ على اللحظة */
+  function txStamp(sec) {
+    const n = Math.max(0, Math.floor(Number(sec) || 0));
+    return '[' + String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') + ']';
+  }
+
+  function captionsXmlToText(xml) {
+    const out = [];
+    const re = /<text[^>]*\bstart="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+    let m;
+    while ((m = re.exec(String(xml || '')))) {
+      const line = unescapeXml(m[2]).replace(/\s+/g, ' ').trim();
+      if (!line) continue;
+      out.push(txStamp(m[1]) + ' ' + line);
+    }
+    return out.join('\n');
+  }
+
+  function ytVideoId(url) {
+    const u = String(url || '');
+    const m = u.match(/[?&]v=([A-Za-z0-9_-]{6,})/) ||
+      u.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/) ||
+      u.match(/\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : '';
+  }
+
+  /** بيجرّب الرابط مباشرة وبعدين بروكسيين — أول واحد بيرجّع نص بيكسب */
+  async function txFetchText(url) {
+    const tries = [
+      url,
+      'https://api.allorigins.win/raw?url=' + encodeURIComponent(url),
+      'https://corsproxy.io/?url=' + encodeURIComponent(url)
+    ];
+    for (let i = 0; i < tries.length; i += 1) {
+      try {
+        const res = await fetch(tries[i], { cache: 'no-store' });
+        if (!res || !res.ok) continue;
+        const text = await res.text();
+        if (text && text.trim()) return text;
+      } catch (e) { /* جرّب اللي بعده */ }
+    }
+    return '';
+  }
+
+  function pickTrack(tracks) {
+    if (!Array.isArray(tracks) || !tracks.length) return null;
+    const byLang = (re) => tracks.find((t) => re.test(String(t.languageCode || '')));
+    return byLang(/^ar/i) || byLang(/^en/i) || tracks[0];
+  }
+
+  async function txYoutubeCaptions(entry) {
+    const id = ytVideoId(entry && entry.url);
+    if (!id) return { ok: false, reason: 'noid' };
+    txStatus(L('بقرا صفحة الريل من يوتيوب…', 'Reading the YouTube page…'));
+    let html = '';
+    try {
+      const res = await fetch('https://r.jina.ai/' + String(entry.url), {
+        headers: { 'x-respond-with': 'html' },
+        cache: 'no-store'
+      });
+      if (res && res.ok) html = await res.text();
+    } catch (e) { html = ''; }
+    if (!html) return { ok: false, reason: 'nopage' };
+    const m = html.match(/"captionTracks":(\[[\s\S]*?\])/);
+    if (!m) return { ok: false, reason: 'nocaptions' };
+    let tracks = [];
+    try { tracks = JSON.parse(m[1]); } catch (e) { tracks = []; }
+    const track = pickTrack(tracks);
+    if (!track || !track.baseUrl) return { ok: false, reason: 'nocaptions' };
+    txStatus(L('بجيب الترجمة…', 'Fetching the captions…'));
+    const xml = await txFetchText(track.baseUrl);
+    const text = captionsXmlToText(xml);
+    if (!text) return { ok: false, reason: 'nocaptions' };
+    return { ok: true, text: text, lang: track.languageCode || '', auto: track.kind === 'asr' };
+  }
+
+  /** WAV مونو 16kHz — صغير ومقبول عند Gemini وGroq */
+  function audioBufferToWav(buf, maxSec) {
+    const src = buf.getChannelData(0);
+    const srcRate = buf.sampleRate || 48000;
+    const wantRate = 16000;
+    const srcLen = Math.min(src.length, Math.floor(srcRate * (maxSec || TX_WAV_MAX_SEC)));
+    const outLen = Math.max(1, Math.floor(srcLen * wantRate / srcRate));
+    const bytes = 44 + outLen * 2;
+    const ab = new ArrayBuffer(bytes);
+    const view = new DataView(ab);
+    const str = (off, s) => { for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); view.setUint32(4, bytes - 8, true); str(8, 'WAVE');
+    str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, wantRate, true); view.setUint32(28, wantRate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    str(36, 'data'); view.setUint32(40, outLen * 2, true);
+    const ratio = srcRate / wantRate;
+    for (let i = 0; i < outLen; i += 1) {
+      const pos = i * ratio;
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(srcLen - 1, i0 + 1);
+      const frac = pos - i0;
+      const sample = (src[i0] || 0) * (1 - frac) + (src[i1] || 0) * frac;
+      const clamped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    }
+    return ab;
+  }
+
+  function abToBase64(ab) {
+    const bytes = new Uint8Array(ab);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  /** بيفكّ صوت الريل من البايتات اللي بتيجي من الإضافة (أو من رابط مباشر) */
+  async function txGrabAudio(entry) {
+    let ab = null;
+    const got = await fbExtBytes(entry.url, 90000);
+    if (got && got.ok && got.blobUrl) {
+      const res = await fetch(got.blobUrl);
+      ab = await res.arrayBuffer();
+    } else if (entry && /^https?:\/\//i.test(String(entry.mediaUrl || ''))) {
+      const res = await fetch(entry.mediaUrl);
+      ab = await res.arrayBuffer();
+    }
+    if (!ab) return { ok: false, reason: (got && got.reason) || 'nobytes' };
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return { ok: false, reason: 'noaudio' };
+    const ctx = new Ctx();
+    let decoded = null;
+    try { decoded = await new Promise((resolve, reject) => { ctx.decodeAudioData(ab.slice(0), resolve, reject); }); }
+    catch (e) { decoded = null; }
+    try { if (ctx.close) ctx.close(); } catch (e) { /* تجاهل */ }
+    if (!decoded) return { ok: false, reason: 'noaudio' };
+    return { ok: true, wav: audioBufferToWav(decoded, TX_WAV_MAX_SEC) };
+  }
+
+  async function aiTestKey(provider, key, model) {
+    try {
+      if (provider === 'groq') {
+        const res = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + key } });
+        if (!res || !res.ok) return { ok: false, reason: 'bad-key' };
+        const j = await res.json();
+        const ids = (j.data || []).map((m) => m.id).filter(Boolean);
+        const pick = ids.find((id) => /whisper/.test(id)) || ids[0] || model;
+        return { ok: true, models: ids.length, model: pick };
+      }
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key));
+      if (!res || !res.ok) return { ok: false, reason: 'bad-key' };
+      const j = await res.json();
+      const ids = (j.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1)
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter(Boolean);
+      const pick = ids.find((id) => /flash/.test(id)) || ids[0] || model;
+      return { ok: true, models: ids.length, model: pick };
+    } catch (e) {
+      return { ok: false, reason: 'net' };
+    }
+  }
+
+  async function aiTranscribe(cfg, wavAb) {
+    const b64 = abToBase64(wavAb);
+    if (cfg.provider === 'groq') {
+      const fd = new FormData();
+      fd.append('file', new Blob([wavAb], { type: 'audio/wav' }), 'reel.wav');
+      fd.append('model', 'whisper-large-v3');
+      fd.append('response_format', 'text');
+      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + cfg.key }, body: fd
+      });
+      if (!res || !res.ok) return { ok: false, reason: res && res.status === 401 ? 'bad-key' : 'fail' };
+      const text = (await res.text() || '').trim();
+      return text ? { ok: true, text: text } : { ok: false, reason: 'empty' };
+    }
+    const model = cfg.model || aiDefaultModel('gemini');
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [
+          { text: 'فرّغ الصوت ده نصًا حرفيًا بنفس لغته. اكتب النص بس، من غير أي مقدمة أو تعليق.' },
+          { inline_data: { mime_type: 'audio/wav', data: b64 } }
+        ] }]
+      })
+    });
+    if (!res || !res.ok) return { ok: false, reason: res && (res.status === 400 || res.status === 403) ? 'bad-key' : 'fail' };
+    const j = await res.json();
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = parts.map((p) => p.text || '').join('').trim();
+    return text ? { ok: true, text: text } : { ok: false, reason: 'empty' };
+  }
+
+  async function aiSummarize(cfg, text) {
+    const prompt = 'لخّص النص ده في 3 لـ5 نقط قصيرة بالعربي، كل نقطة في سطر يبدأ بـ•. من غير مقدمات.\n\n' + String(text).slice(0, 12000);
+    if (cfg.provider === 'groq') {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        body: JSON.stringify({ model: cfg.model || aiDefaultModel('groq'), messages: [{ role: 'user', content: prompt }] })
+      });
+      if (!res || !res.ok) return { ok: false, reason: 'fail' };
+      const j = await res.json();
+      const text2 = ((((j.choices || [])[0] || {}).message || {}).content || '').trim();
+      return text2 ? { ok: true, text: text2 } : { ok: false, reason: 'empty' };
+    }
+    const model = cfg.model || aiDefaultModel('gemini');
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    if (!res || !res.ok) return { ok: false, reason: 'fail' };
+    const j = await res.json();
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const text2 = parts.map((p) => p.text || '').join('').trim();
+    return text2 ? { ok: true, text: text2 } : { ok: false, reason: 'empty' };
+  }
+
+  const TX_REASONS = {
+    nocaptions: ['مفيش ترجمة جاهزة للريل ده — ينفع يتفرّغ بمفتاح.', 'No captions on this reel — it can be transcribed with a key.'],
+    noid: ['مش عارف أطلّع رقم الفيديو من الرابط ده.', 'Could not read the video id from this link.'],
+    nopage: ['صفحة يوتيوب مجابتش حاجة — جرّب تاني.', 'The YouTube page returned nothing — try again.'],
+    nobytes: ['محتاج بايتات الريل من الإضافة الأول (أو ملف محفوظ عندك).', 'The reel bytes are needed first (extension or a saved file).'],
+    noaudio: ['الريل ده مفيهوش مسار صوت أقدر أفكّه.', 'This reel has no audio track I can decode.'],
+    'bad-key': ['المفتاح مرفوض — اتأكد منه أو جرّب مزوّد تاني.', 'The key was rejected — check it or try another provider.'],
+    empty: ['المزوّد رجّع نص فاضي — جرّب تاني.', 'The provider returned empty text — try again.'],
+    fail: ['الطلب فشل — جرّب تاني بعد شوية.', 'The request failed — try again in a bit.']
+  };
+
+  function txReasonText(reason) {
+    const r = TX_REASONS[reason];
+    if (!r) return L('مش عارف أكمّل (' + (reason || '?') + ') — جرّب تاني.', 'Could not continue (' + (reason || '?') + ') — try again.');
+    return L(r[0], r[1]);
+  }
+
+  async function txExtract() {
+    const entry = findEntry(route.id);
+    if (!entry) return;
+    const src = sourceInfo(entry).key;
+    txStatus(L('بجرّب…', 'Working…'));
+    if (src === 'youtube') {
+      const got = await txYoutubeCaptions(entry);
+      if (got.ok) {
+        txSetText(got.text);
+        txStatus(L('النص اتستخرج من ترجمة يوتيوب' + (got.lang ? ' (' + got.lang + ')' : '') + ' — عدّله وبعدها «حطّه في الملاحظات». مفيش حفظ تلقائي.', 'Extracted from YouTube captions' + (got.lang ? ' (' + got.lang + ')' : '') + ' — edit it, then "put it in the notes". Nothing auto-saves.'), 'ok');
+        return;
+      }
+      txStatus(txReasonText(got.reason), 'warn');
+      txKeyBox(true);
+      return;
+    }
+    const cfg = txCfg();
+    if (!cfg.key) {
+      txKeyBox(true);
+      txStatus(L('محتاج مفتاح: الريل ده مش يوتيوب، فالتفريغ بيحتاج مزوّد (Gemini أو Groq). حط المفتاح تحت ودوس «اختبر المفتاح» — بيتحفظ على الجهاز ده بس.', 'Needs a key: this is not YouTube, so transcribing needs a provider (Gemini or Groq). Put the key below and press "Test key" — it stays on this device.'), 'warn');
+      txSyncKeyBox();
+      return;
+    }
+    txStatus(L('بجيب صوت الريل من الإضافة…', 'Getting the reel audio from the extension…'));
+    const audio = await txGrabAudio(entry);
+    if (!audio.ok) {
+      txStatus(L('محتاج بايتات الريل: ') + txReasonText(audio.reason), 'warn');
+      return;
+    }
+    txStatus(L('بفرّغ الصوت… (الريل الطويل بياخد شوية)', 'Transcribing… (long reels take a moment)'));
+    const got = await aiTranscribe(cfg, audio.wav);
+    if (!got.ok) { txStatus(txReasonText(got.reason), 'bad'); return; }
+    txSetText(got.text);
+    txStatus(L('النص اتفّرغ — عدّله وبعدها «حطّه في الملاحظات». مفيش حفظ تلقائي.', 'Transcribed — edit it, then "put it in the notes". Nothing auto-saves.'), 'ok');
+  }
+
+  async function txSummarizeNow() {
+    const text = txGetText().trim();
+    if (!text) { txStatus(L('مفيش نص ألخّصه — استخرج النص الأول.', 'Nothing to summarize — extract the text first.'), 'warn'); return; }
+    const cfg = txCfg();
+    if (!cfg.key) {
+      txKeyBox(true);
+      txSyncKeyBox();
+      txStatus(L('محتاج مفتاح للتلخيص — حطه تحت ودوس «اختبر المفتاح».', 'Summarizing needs a key — add it below and press "Test key".'), 'warn');
+      return;
+    }
+    txStatus(L('بلخّص…', 'Summarizing…'));
+    const got = await aiSummarize(cfg, text);
+    if (!got.ok) { txStatus(txReasonText(got.reason), 'bad'); return; }
+    const box = L('— ملخص —', '— summary —');
+    txSetText(text + '\n\n' + box + '\n' + got.text);
+    txStatus(L('الملخص اتحط تحت النص — راجعه وعدّله زي ما تحب.', 'The summary is under the text — review and edit it.'), 'ok');
+  }
+
+  async function txTestKeyNow() {
+    const cfg = txReadKey();
+    if (!cfg.key) { txKeyOut(L('اكتب المفتاح الأول.', 'Type the key first.'), 'bad'); return; }
+    txKeyOut(L('بجرّب المفتاح نداء حقيقي…', 'Testing the key with a real call…'));
+    const res = await aiTestKey(cfg.provider, cfg.key, cfg.model);
+    if (!res.ok) { txKeyOut(L('المفتاح مرفوض أو الشبكة واقفة — اتأكد منه.', 'The key was rejected or the network failed — check it.'), 'bad'); return; }
+    txCfgSave({ provider: cfg.provider, key: cfg.key, model: res.model || cfg.model });
+    const c = txCfg();
+    txKeyOut(L('المفتاح شغال ✓ — ' + res.models + ' موديل متاح، والمستخدم: ' + c.model, 'Key works ✓ — ' + res.models + ' models available, using: ' + c.model), 'ok');
+    txStatus(L('المفتاح جاهز — دوس «استخرج النص» تاني.', 'Key ready — press "Extract text" again.'), 'ok');
+  }
+
+  async function txCopyText() {
+    const text = txGetText();
+    if (!text.trim()) { txStatus(L('مفيش نص تنسخه.', 'Nothing to copy.'), 'warn'); return; }
+    const ok = await copyText(text);
+    txStatus(ok ? L('اتنسخ ✓', 'Copied ✓') : L('النسخ مش متاح في المتصفح ده.', 'Copy is not available in this browser.'), ok ? 'ok' : 'warn');
+  }
+
+  function txToNotes() {
+    const text = txGetText().trim();
+    if (!text) { txStatus(L('مفيش نص تحطه في الملاحظات.', 'Nothing to put in the notes.'), 'warn'); return; }
+    openCommentModal(null, text);
+    txStatus(L('النص اتحط في نافذة الملاحظة — عدّله واضغط حفظ (أول ' + CMT_MAX + ' حرف).', 'The text is in the note window — edit it and press save (first ' + CMT_MAX + ' characters).'), 'ok');
+  }
+
+  function txWire() {
+    if (els.txExtract) els.txExtract.addEventListener('click', () => { void txExtract(); });
+    if (els.txSummarize) els.txSummarize.addEventListener('click', () => { void txSummarizeNow(); });
+    if (els.txKeyTest) els.txKeyTest.addEventListener('click', () => { void txTestKeyNow(); });
+    if (els.txCopy) els.txCopy.addEventListener('click', () => { void txCopyText(); });
+    if (els.txToNote) els.txToNote.addEventListener('click', () => { txToNotes(); });
+    txSyncKeyBox();
+  }
+
   /* ===== نافذة كتابة/تعديل التعليق ===== */
   const CMT_MAX = 500;
 
-  async function openCommentModal(comment) {
+  async function openCommentModal(comment, preset) {
     const entry = findEntry(route.id);
     if (!entry) return;
     if (!swalOn()) return;
     const editing = !!(comment && comment.id);
     const rtl = (document.documentElement.getAttribute('dir') || 'rtl') === 'rtl';
     const name0 = (state.prefs && state.prefs.commentAuthor) || me();
-    const value = editing ? String(comment.text || '') : '';
+    const value = editing ? String(comment.text || '') : String(preset || '').slice(0, CMT_MAX);
     const author0 = editing ? String(comment.author || name0) : name0;
 
     const res = await Swal.fire(swalOpts({
@@ -7534,6 +7934,7 @@
     if (sqSize) sqSize.addEventListener('change', () => { sState.size = Number(sqSize.value) || 50; sState.page = 1; renderSearch(); });
     if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
     if (els.stSwipeTop) els.stSwipeTop.addEventListener('click', () => setSwipe(!swipeOn()));
+    txWire();
     const swipeInline = document.getElementById('stSwipeInline');
     if (swipeInline) swipeInline.addEventListener('click', () => setSwipe(!swipeOn()));
     const stDl = document.getElementById('stDownload');
@@ -9684,6 +10085,14 @@
     playFbServer: playFbServer,
     serverCfg: serverCfg,
     pageVersion: pageVersion,
+    txExtract: txExtract,
+    txSummarizeNow: txSummarizeNow,
+    txTestKeyNow: txTestKeyNow,
+    txGetText: txGetText,
+    aiCfg: function () { return aiCfg(); },
+    captionsXmlToText: captionsXmlToText,
+    ytVideoId: ytVideoId,
+    audioBufferToWav: audioBufferToWav,
     paintVersion: paintVersion,
     checkAppVersion: checkAppVersion,
     healToVersion: healToVersion,
