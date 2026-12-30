@@ -1515,9 +1515,15 @@ test('v167: لو الـHD فشل، بنجرّب الـSD قبل ما نرجع ل
   await wait(80);
   doc.getElementById('watchPlay').click();
   await wait(400);
-  const vid = doc.querySelector('#watchFrame video');
-  vid.dispatchEvent(new window.Event('error'));
-  await wait(200);
+  // v177: أول فشل = إعادة نفس الرابط بدون crossorigin (عشان التشغيل يكمل)،
+  // والفشل التاني = التحويل للـSD
+  doc.querySelector('#watchFrame video').dispatchEvent(new window.Event('error'));
+  await wait(150);
+  const second = doc.querySelector('#watchFrame video');
+  assert.ok(second, 'لسه فيه فيديو');
+  assert.equal(second.hasAttribute('crossorigin'), false, 'أعاد المحاولة بدون crossorigin');
+  second.dispatchEvent(new window.Event('error'));
+  await wait(250);
   const again = doc.querySelector('#watchFrame video');
   assert.ok(again, 'لسه فيه فيديو');
   assert.match(again.getAttribute('src'), /video-sea5-2\.xx\.fbcdn\.net/, 'اتحوّل للـSD');

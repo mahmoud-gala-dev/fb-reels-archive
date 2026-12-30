@@ -3757,6 +3757,7 @@
     const openUrl = (entry && entry.url) || '';
     els.watchFrame.innerHTML =
       '<video class="stage-video" controls playsinline autoplay preload="metadata"' +
+      (o.noCors ? '' : ' crossorigin="anonymous"') +
       (poster ? ' poster="' + esc(poster) + '"' : '') +
       ' src="' + esc(src) + '"></video>' +
       '<button type="button" class="direct-play" id="fbDirectPlay" hidden>' +
@@ -3820,7 +3821,14 @@
     window.addEventListener('pagehide', () => savePos(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(true); });
     vid.addEventListener('ratechange', () => setRateChips(vid.playbackRate));
-    vid.addEventListener('error', () => { if (o.onError) o.onError(); }, { once: true });
+    vid.addEventListener('error', () => {
+      // v177: لو الفيديو ما اشتغلش بسبب crossorigin، بنشغّله من غيره (التشغيل أهم من اللقطة)
+      if (!o.noCors && o.retryNoCors !== false) {
+        fbDirectMount(entry, src, Object.assign({}, o, { noCors: true, retryNoCors: false }));
+        return;
+      }
+      if (o.onError) o.onError();
+    }, { once: true });
     // v168: لو المتصفح رفض التشغيل التلقائي (سياسة الصوت في كروم)، بنعرض زرار تشغيل
     // كبير فوق الفيديو — ضغطة واحدة وبيشتغل بالصوت، بدل ما يفضل واقف على أول فريم.
     const playBtn = document.getElementById('fbDirectPlay');
@@ -4028,7 +4036,79 @@
   }
 
   /* التقاط تاب: الطريقة الوحيدة اللي بتشتغل مع iframe فيسبوك (cross-origin) */
+  /* v177: لقطة من الفيديو نفسه — من غير اختيار شاشة ولا رفع صورة.
+     بنرسم الفريم الحالي على canvas بمقاس الفيديو الحقيقي (فالأبعاد صح)،
+     ولو الفريم لسه أسود (الفيديو ما اترسمش) بنستنى/نقدّم جزء صغير ونجرب تاني. */
+  function videoFrameBlob(vid, attempt) {
+    return new Promise((resolve, reject) => {
+      const w = vid.videoWidth || 0;
+      const h = vid.videoHeight || 0;
+      if (!w || !h) return reject(new Error('no-frame'));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      try { ctx.drawImage(vid, 0, 0, w, h); } catch (e) { return reject(e); }
+      // فحص سريع للفريم: لو كله أسود، بنقدّم الفيديو شوية ونجرب مرة واحدة كمان
+      let dark = false;
+      try {
+        const probe = document.createElement('canvas');
+        probe.width = 32; probe.height = 32;
+        const pctx = probe.getContext('2d');
+        pctx.drawImage(canvas, 0, 0, 32, 32);
+        const data = pctx.getImageData(0, 0, 32, 32).data;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
+        dark = (sum / (data.length / 4)) < 8;
+      } catch (e) {
+        return reject(e); // canvas ملوّث (الفيديو مش CORS-clean)
+      }
+      if (dark && !attempt) {
+        const seekTo = Math.min(0.4, (Number(vid.duration) || 1) / 2);
+        const after = () => {
+          vid.removeEventListener('seeked', after);
+          setTimeout(() => { videoFrameBlob(vid, 1).then(resolve, reject); }, 220);
+        };
+        vid.addEventListener('seeked', after);
+        try { vid.currentTime = seekTo; } catch (e) { /* تجاهل */ }
+        setTimeout(after, 800);
+        return;
+      }
+      canvas.toBlob((blob) => { if (blob) resolve(blob); else reject(new Error('no-blob')); }, 'image/png');
+    });
+  }
+
   async function captureShot(entryId) {
+    const id = entryId || (route && route.id) || '';
+    if (!id) return null;
+    const vid = nativeVideo();
+    if (!vid) {
+      toast(L('اللقطة المباشرة محتاجة الريل شغال — شغّله الأول، أو استخدم «ارفع صورة».', 'Live capture needs the reel playing — start it first, or use "Upload image".'), 'warn', 7000);
+      return null;
+    }
+    try {
+      const blob = await videoFrameBlob(vid, 0);
+      const name = 'لقطة ' + new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      const rec = await addShot(id, blob, name);
+      if (rec) {
+        renderShots();
+        renderShotsPage();
+        toast(L('اتحفظت اللقطة من الفيديو نفسه.', 'Shot saved from the video itself.'), 'ok');
+        return rec;
+      }
+      return null;
+    } catch (e) {
+      logError('shot-capture', String((e && e.message) || e));
+      const why = String((e && e.message) || '');
+      toast(why === 'no-frame'
+        ? L('الفيديو لسه ما اتحمّلش — استنى ثانية وجرّب تاني.', 'The video has not loaded yet — wait a second and retry.')
+        : L('المتصفح رفض قراءة الفريم (الفيديو مش مسموح للـcanvas) — جرّب تعيد تشغيل الريل، أو ارفع صورة.', 'The browser refused to read the frame (video not canvas-readable) — restart the reel, or upload an image.'), 'warn', 8000);
+      return null;
+    }
+  }
+
+  /* eslint-disable-next-line no-unused-vars */
+  async function captureShotLegacy(entryId) {
     const id = entryId || (route && route.id) || '';
     if (!id) return null;
     const md = navigator.mediaDevices;
