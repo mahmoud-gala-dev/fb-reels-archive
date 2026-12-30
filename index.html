@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="196">
+<meta name="app-version" content="197">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=196">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=196">
-<link rel="stylesheet" href="styles.css?v=196">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=197">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=197">
+<link rel="stylesheet" href="styles.css?v=197">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -671,6 +671,7 @@
               </button>
               <div id="watchFrame" class="stage-frame" hidden></div>
               <div id="swipeLayer" class="swipe-layer" hidden aria-hidden="true"></div>
+              <div id="swipeDiag" class="swipe-diag" aria-live="polite" hidden></div>
               <div class="stage-tools" id="stageTools" hidden>
                 <div class="st-rate" role="group" aria-label="سرعة التشغيل">
                   <span class="st-label">السرعة</span>
@@ -792,24 +793,39 @@
               <section id="txBlock" class="side-block tx-block" aria-label="نص الريل">
                 <h3>نص الريل</h3>
                 <div class="tx-actions">
-                  <button type="button" class="btn primary small" id="txExtract">استخرج النص</button>
-                  <button type="button" class="btn ghost small" id="txSummarize">لخّص</button>
-                  <button type="button" class="btn ghost small" id="txCopy">انسخ</button>
-                  <button type="button" class="btn ghost small" id="txToNote">حطّه في الملاحظات</button>
+                  <button type="button" class="btn primary small tx-btn" id="txExtract">استخرج النص</button>
+                  <button type="button" class="btn ghost small tx-btn" id="txSummarize">لخّص</button>
+                  <button type="button" class="btn ghost small tx-btn" id="txCopy">انسخ</button>
+                  <button type="button" class="btn ghost small tx-btn" id="txToNote">حطّه في الملاحظات</button>
                 </div>
-                <p class="hint" id="txStatus">يوتيوب بيتفرّغ من غير أي مفتاح. الباقي محتاج مفتاح مزوّد (Gemini أو Groq) — بيتحفظ على الجهاز ده بس.</p>
+                <ul class="tx-facts">
+                  <li>يوتيوب: من غير مفتاح، من الترجمة الجاهزة.</li>
+                  <li>الباقي: محتاج مفتاح Gemini أو Groq للتفريغ.</li>
+                  <li>المفتاح بيتحفظ على الجهاز ده بس.</li>
+                  <li>مفيش حفظ تلقائي — النص بيفضل في الخانة لحد ما تختار.</li>
+                </ul>
+                <p class="hint tx-status" id="txStatus"></p>
                 <div class="tx-key" id="txKeyBox" hidden>
-                  <div class="tx-key-row">
-                    <select id="txProvider" aria-label="مزوّد الذكاء الاصطناعي">
-                      <option value="gemini">Gemini</option>
-                      <option value="groq">Groq</option>
-                    </select>
-                    <input id="txKey" type="password" dir="ltr" autocomplete="off" placeholder="مفتاح الـAPI">
-                    <button type="button" class="btn ghost small" id="txKeyTest">اختبر المفتاح</button>
+                  <div class="tx-field">
+                    <label for="txProvider">المزوّد</label>
+                    <div class="tx-controls">
+                      <select id="txProvider" aria-label="مزوّد الذكاء الاصطناعي">
+                        <option value="gemini">Gemini</option>
+                        <option value="groq">Groq</option>
+                      </select>
+                      <a class="tx-link" id="txKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">أنشئ مفتاح Gemini ↗</a>
+                    </div>
                   </div>
-                  <p class="hint" id="txKeyOut"></p>
+                  <div class="tx-field">
+                    <label for="txKey">المفتاح</label>
+                    <div class="tx-controls">
+                      <input id="txKey" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="الصق المفتاح هنا">
+                      <button type="button" class="btn ghost small tx-test" id="txKeyTest">اختبر المفتاح</button>
+                    </div>
+                    <p class="hint tx-inline" id="txKeyOut"></p>
+                  </div>
                 </div>
-                <textarea id="txText" rows="7" placeholder="النص المستخرج هيظهر هنا — عدّله زي ما تحب. مفيش حفظ تلقائي."></textarea>
+                <textarea id="txText" rows="7" placeholder="النص المستخرج هيظهر هنا — عدّله زي ما تحب."></textarea>
               </section>
 
               <section id="watchDescBlock" class="side-block" hidden>
@@ -1402,15 +1418,15 @@
   </div>
 </div>
 
-<script defer src="vendor/sweetalert2.all.min.js?v=196"></script>
-<script src="core.js?v=196"></script>
-<script src="supabase.config.js?v=196"></script>
-<script src="cloud-core.js?v=196"></script>
-<script src="cloud.js?v=196"></script>
-<script defer src="vendor/flatpickr.min.js?v=196"></script>
-<script defer src="vendor/flatpickr.ar.js?v=196"></script>
-<script defer src="vendor/tom-select.min.js?v=196"></script>
-<script src="i18n.js?v=196"></script>
-<script src="app.js?v=196"></script>
+<script defer src="vendor/sweetalert2.all.min.js?v=197"></script>
+<script src="core.js?v=197"></script>
+<script src="supabase.config.js?v=197"></script>
+<script src="cloud-core.js?v=197"></script>
+<script src="cloud.js?v=197"></script>
+<script defer src="vendor/flatpickr.min.js?v=197"></script>
+<script defer src="vendor/flatpickr.ar.js?v=197"></script>
+<script defer src="vendor/tom-select.min.js?v=197"></script>
+<script src="i18n.js?v=197"></script>
+<script src="app.js?v=197"></script>
 </body>
 </html>

@@ -2157,3 +2157,73 @@ test('v196: وضع التمرير — لمسة على الطبقة بتنقّل 
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(app.route().id, 'b1', 'سحب لتحت = الريل اللي قبله');
 });
+
+test('v197: شريط التشخيص — بيظهر مع الوضع، وبيعدّ أحداث الـwheel واللمس، وبيقول آخر اتجاه ومسافة', async () => {
+  const entries = [entry({ id: 'd1' }), entry({ id: 'd2' }), entry({ id: 'd3' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/d2');
+  await new Promise((r) => setTimeout(r, 80));
+  const diag = doc.getElementById('swipeDiag');
+  assert.ok(diag, 'شريط التشخيص موجود في المشغل');
+  assert.equal(diag.hidden, true, 'مخفي والوضع مقفول');
+
+  doc.getElementById('stSwipeTop').click();
+  assert.equal(diag.hidden, false, 'ظهر مع تشغيل الوضع');
+  assert.match(diag.textContent, /مفعّل/, 'بيقول مفعّل');
+  assert.match(diag.textContent, /wheel 0/, 'العدّاد بيبدأ من صفر');
+
+  const layer = doc.getElementById('swipeLayer');
+  layer.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 30, cancelable: true, bubbles: true }));
+  assert.match(doc.getElementById('swipeDiag').textContent, /wheel 1/, 'عدّ الحدث');
+  assert.match(doc.getElementById('swipeDiag').textContent, /↓ 30px/, 'وقال الاتجاه والمسافة');
+  assert.equal(app.swipeDiag().wheel, 1);
+
+  await new Promise((r) => setTimeout(r, 620));
+  layer.dispatchEvent(new w.WheelEvent('wheel', { deltaX: 90, cancelable: true, bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(app.route().id, 'd3', 'والأفقي نقّل فعلاً');
+  assert.match(doc.getElementById('swipeDiag').textContent, /→ 90px/, 'العدّاد بيقول الأفقي');
+
+  // لمسة: عدّاد اللمس بيتحرك
+  const start = new w.Event('touchstart', { bubbles: true, cancelable: true });
+  start.touches = [{ clientX: 100, clientY: 100 }];
+  layer.dispatchEvent(start);
+  const move = new w.Event('touchmove', { bubbles: true, cancelable: true });
+  move.touches = [{ clientX: 100, clientY: 170 }];
+  layer.dispatchEvent(move);
+  assert.ok(app.swipeDiag().touch >= 1, 'عدّاد اللمس اتحرك');
+});
+
+test('v197: لو الطبقة مش موجودة في الصفحة، الكود بيعملها بنفسه ويربطها', async () => {
+  const entries = [entry({ id: 'e1' }), entry({ id: 'e2' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  const old = doc.getElementById('swipeLayer');
+  old.remove();
+  assert.equal(doc.getElementById('swipeLayer'), null, 'شيلناها');
+  app.navigateTo('#/watch/e1');
+  await new Promise((r) => setTimeout(r, 80));
+  const fresh = doc.getElementById('swipeLayer');
+  assert.ok(fresh, 'اتعملت من جديد');
+  assert.equal(fresh.closest('#watchStage') !== null, true, 'وجوه المشغل');
+  assert.equal(fresh.hidden, false, 'وظاهرة لأن الوضع شغال');
+});
+
+test('v197: لينك «أنشئ مفتاح» بيتغير مع المزوّد ويفتح في تاب جديد', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'k1', url: 'https://www.facebook.com/reel/5' })], prefs: {} } });
+  app.navigateTo('#/watch/k1');
+  await new Promise((r) => setTimeout(r, 80));
+  const link = doc.getElementById('txKeyLink');
+  assert.ok(link, 'اللينك موجود');
+  assert.equal(link.getAttribute('target'), '_blank');
+  assert.match(link.getAttribute('rel'), /noopener/);
+  assert.match(link.href, /aistudio\.google\.com\/apikey/, 'Gemini افتراضيًا');
+  const sel = doc.getElementById('txProvider');
+  sel.value = 'groq';
+  sel.dispatchEvent(new (doc.defaultView.Event)('change', { bubbles: true }));
+  assert.match(link.href, /console\.groq\.com\/keys/, 'وبيتحول لـGroq');
+  assert.match(link.textContent, /Groq/);
+  // الأزرار الأربعة في صف واحد بترتيب واضح
+  const btns = ['txExtract', 'txSummarize', 'txCopy', 'txToNote'].map((id) => doc.getElementById(id));
+  assert.ok(btns.every(Boolean), 'الأربعة موجودين');
+  assert.equal(new Set(btns.map((b) => b.parentElement.className)).size, 1, 'في نفس الصف');
+});

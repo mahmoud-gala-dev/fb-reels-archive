@@ -2896,8 +2896,22 @@
     els.txKeyOut.dataset.kind = kind || '';
   }
 
+  const TX_KEY_LINKS = {
+    gemini: 'https://aistudio.google.com/apikey',
+    groq: 'https://console.groq.com/keys'
+  };
+
+  function txSyncKeyLink() {
+    const a = document.getElementById('txKeyLink');
+    if (!a) return;
+    const provider = (els.txProvider && els.txProvider.value) || 'gemini';
+    a.href = TX_KEY_LINKS[provider] || TX_KEY_LINKS.gemini;
+    a.textContent = provider === 'groq' ? L('أنشئ مفتاح Groq ↗', 'Create a Groq key ↗') : L('أنشئ مفتاح Gemini ↗', 'Create a Gemini key ↗');
+  }
+
   function txSyncKeyBox() {
     const cfg = txCfg();
+    txSyncKeyLink();
     if (els.txProvider) els.txProvider.value = cfg.provider || 'gemini';
     if (els.txKey) els.txKey.value = cfg.key || '';
     txKeyOut(cfg.key ? L('مفتاح محفوظ على الجهاز ده — دوس «اختبر المفتاح» للتأكد.', 'Key saved on this device — press "Test key" to check.') : '');
@@ -3253,6 +3267,7 @@
     if (els.txExtract) els.txExtract.addEventListener('click', () => { void txExtract(); });
     if (els.txSummarize) els.txSummarize.addEventListener('click', () => { void txSummarizeNow(); });
     if (els.txKeyTest) els.txKeyTest.addEventListener('click', () => { void txTestKeyNow(); });
+    if (els.txProvider) els.txProvider.addEventListener('change', () => { txSyncKeyLink(); });
     if (els.txCopy) els.txCopy.addEventListener('click', () => { void txCopyText(); });
     if (els.txToNote) els.txToNote.addEventListener('click', () => { txToNotes(); });
     txSyncKeyBox();
@@ -5369,10 +5384,88 @@
      بتستقبل الـwheel واللمس، بتوقف سكرول الصفحة، وبتنفّذ نفس منطق العتبة. */
   function swipeLayerEl() { return document.getElementById('swipeLayer'); }
 
+  /* v197: عدّاد تشخيص ظاهر في المشغل — بيقولنا الأحداث بتوصل ولا لأ، وإيه أعلى عنصر على المشغل */
+  const SWIPE_DIAG = { wheel: 0, touch: 0, last: '', top: '', timer: 0 };
+
+  function swipeDiagPaint() {
+    const el = document.getElementById('swipeDiag');
+    if (!el) return;
+    const armed = !!(swipeOn() && route && route.view === 'watch');
+    el.hidden = !armed;
+    if (!armed) return;
+    el.textContent = L('وضع التمرير مفعّل', 'Swipe armed') +
+      ' · wheel ' + SWIPE_DIAG.wheel +
+      ' · touch ' + SWIPE_DIAG.touch +
+      (SWIPE_DIAG.last ? ' · ' + SWIPE_DIAG.last : '') +
+      (SWIPE_DIAG.top ? ' · ' + SWIPE_DIAG.top : '');
+  }
+
+  /** إيه أعلى عنصر في نص المشغل بالظبط — لو مش الطبقة يبقى الـiframe لسه فوقها */
+  function swipeTopAtCentre() {
+    const stage = document.getElementById('watchStage');
+    if (!stage || !document.elementFromPoint) return '';
+    const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return '';
+    const el = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+    if (!el) return 'none';
+    const cls = (typeof el.className === 'string' && el.className) ? '.' + el.className.split(' ')[0] : '';
+    return (el.id ? '#' + el.id : el.tagName.toLowerCase()) + cls;
+  }
+
+  /** لو الطبقة مش موجودة في الـHTML لأي سبب، بنعملها ونربطها بنفسنا */
+  function ensureSwipeLayer() {
+    const stage = document.getElementById('watchStage');
+    if (!stage) return null;
+    let layer = document.getElementById('swipeLayer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'swipeLayer';
+      layer.className = 'swipe-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      stage.appendChild(layer);
+    }
+    if (!layer.dataset.wired) {
+      layer.dataset.wired = '1';
+      layer.addEventListener('wheel', onLayerWheel, { passive: false });
+      layer.addEventListener('touchstart', swipeTouchStart, { passive: true });
+      layer.addEventListener('touchmove', swipeTouchMove, { passive: false });
+      layer.addEventListener('touchend', swipeTouchEnd, { passive: true });
+      layer.addEventListener('touchcancel', swipeTouchCancel, { passive: true });
+    }
+    let diag = document.getElementById('swipeDiag');
+    if (!diag) {
+      diag = document.createElement('div');
+      diag.id = 'swipeDiag';
+      diag.className = 'swipe-diag';
+      diag.setAttribute('aria-live', 'polite');
+      stage.appendChild(diag);
+    }
+    return layer;
+  }
+
   function syncSwipeLayer() {
-    const layer = swipeLayerEl();
+    const layer = ensureSwipeLayer();
     if (!layer) return;
-    layer.hidden = !(swipeOn() && route && route.view === 'watch');
+    const armed = !!(swipeOn() && route && route.view === 'watch');
+    layer.hidden = !armed;
+    if (armed) {
+      SWIPE_DIAG.top = swipeTopAtCentre();
+      swipeDiagPaint();
+      if (!SWIPE_DIAG.timer) {
+        SWIPE_DIAG.timer = setInterval(() => {
+          if (!(swipeOn() && route && route.view === 'watch')) {
+            clearInterval(SWIPE_DIAG.timer);
+            SWIPE_DIAG.timer = 0;
+            swipeDiagPaint();
+            return;
+          }
+          SWIPE_DIAG.top = swipeTopAtCentre();
+          swipeDiagPaint();
+        }, 1500);
+      }
+    } else {
+      swipeDiagPaint();
+    }
   }
 
   /** لُبّ الحركة — واحد للطبقة وواحد احتياطي على الصفحة */
@@ -5381,6 +5474,14 @@
     const dx = Number(ev.deltaX || 0);
     const dy = Number(ev.deltaY || 0);
     const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (!ev.__fraCounted) {
+      ev.__fraCounted = true;
+      SWIPE_DIAG.wheel += 1;
+    }
+    if (Math.max(adx, ady) >= 4) {
+      SWIPE_DIAG.last = (adx > ady ? (dx > 0 ? '→' : '←') : (dy > 0 ? '↓' : '↑')) + ' ' + Math.round(Math.max(adx, ady)) + 'px';
+    }
+    swipeDiagPaint();
     if (Math.max(adx, ady) < 4) return false;
     if (ev.cancelable) ev.preventDefault();
     if (Date.now() < SWIPE.lockUntil) return true;
@@ -5420,6 +5521,11 @@
     const dx = t.clientX - SWIPE.sx;
     const dy = t.clientY - SWIPE.sy;
     const adx = Math.abs(dx), ady = Math.abs(dy);
+    SWIPE_DIAG.touch += 1;
+    if (Math.max(adx, ady) >= 4) {
+      SWIPE_DIAG.last = (adx > ady ? (dx > 0 ? '→' : '←') : (dy > 0 ? '↓' : '↑')) + ' ' + Math.round(Math.max(adx, ady)) + 'px';
+    }
+    swipeDiagPaint();
     if (Math.max(adx, ady) < 50) return;
     SWIPE.sx = t.clientX; SWIPE.sy = t.clientY;
     swipeFire(adx > ady ? 1 : -1);
@@ -5431,6 +5537,8 @@
     if (!t) return;
     const dx = t.clientX - SWIPE.sx;
     const dy = t.clientY - SWIPE.sy;
+    SWIPE_DIAG.touch += 1;
+    swipeDiagPaint();
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
     swipeFire(Math.abs(dx) > Math.abs(dy) ? 1 : -1);
   }
@@ -7974,14 +8082,7 @@
     const stDl = document.getElementById('stDownload');
     if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
-    const layer = swipeLayerEl();
-    if (layer) {
-      layer.addEventListener('wheel', onLayerWheel, { passive: false });
-      layer.addEventListener('touchstart', swipeTouchStart, { passive: true });
-      layer.addEventListener('touchmove', swipeTouchMove, { passive: false });
-      layer.addEventListener('touchend', swipeTouchEnd, { passive: true });
-      layer.addEventListener('touchcancel', swipeTouchCancel, { passive: true });
-    }
+    ensureSwipeLayer();
     syncSwipeLayer();
     renderSwipe();
     const stCinema = document.getElementById('stCinema');
@@ -10127,6 +10228,8 @@
     serverCfg: serverCfg,
     pageVersion: pageVersion,
     syncSwipeLayer: syncSwipeLayer,
+    swipeDiag: function () { return { wheel: SWIPE_DIAG.wheel, touch: SWIPE_DIAG.touch, last: SWIPE_DIAG.last, top: swipeTopAtCentre(), armed: !!(swipeOn() && route && route.view === 'watch') }; },
+    swipeTopAtCentre: swipeTopAtCentre,
     swipeWheelCore: swipeWheelCore,
     txExtract: txExtract,
     txSummarizeNow: txSummarizeNow,

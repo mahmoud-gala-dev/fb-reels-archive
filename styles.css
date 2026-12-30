@@ -3143,15 +3143,33 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   margin-inline-start: auto;
 }
 
-/* ===== v194: نص الريل — استخراج وتلخيص ===== */
-.tx-block { display: grid; gap: 8px; }
-.tx-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.tx-key { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.tx-key-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.tx-key-row select, .tx-key-row input { min-width: 0; flex: 1 1 120px; }
-.tx-key-row input { direction: ltr; }
+/* ===== v194/v197: نص الريل — صف أزرار واحد، سطور قصيرة، وصفوف مفتاح على grid ===== */
+.tx-block { display: grid; gap: 9px; }
+.tx-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 560px) { .tx-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tx-btn { width: 100%; justify-content: center; white-space: nowrap; padding-inline: 6px; font-size: 12px; }
+.tx-facts { margin: 0; padding-inline-start: 16px; font-size: 11.5px; line-height: 1.8; color: var(--muted); }
+.tx-facts li { margin: 0; }
+.tx-status { margin: 0; min-height: 16px; }
+.tx-key {
+  display: grid; gap: 8px; padding: 9px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.tx-field { display: grid; gap: 4px; min-width: 0; }
+.tx-field > label { font-size: 11px; color: var(--muted); }
+.tx-controls { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.tx-controls select { flex: 0 0 auto; max-width: 46%; }
+.tx-controls input { flex: 1 1 auto; min-width: 0; }
+.tx-controls .tx-test { flex: 0 0 auto; white-space: nowrap; }
+.tx-link { flex: 0 0 auto; font-size: 11px; white-space: nowrap; color: var(--accent); text-decoration: none; }
+.tx-link:hover { text-decoration: underline; }
+.tx-inline { margin: 0; min-height: 15px; }
+@media (max-width: 400px) {
+  .tx-controls { flex-wrap: wrap; }
+  .tx-controls select, .tx-controls input { flex: 1 1 100%; max-width: none; }
+}
 #txText {
-  width: 100%; min-height: 120px; resize: vertical; line-height: 1.9;
+  width: 100%; min-height: 130px; resize: vertical; line-height: 1.9;
   font-size: 12.5px; padding: 8px 10px; border-radius: 10px;
   border: 1px solid var(--line); background: var(--panel, rgba(255,255,255,.03)); color: inherit;
 }
@@ -3159,9 +3177,3 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 #txStatus[data-kind="warn"] { color: var(--warn, #e0a33a); }
 #txStatus[data-kind="bad"], #txKeyOut[data-kind="bad"] { color: var(--danger, #e5534b); }
 #txKeyOut[data-kind="ok"] { color: var(--ok, #35c46b); }
-
-/* ===== v196: طبقة إيماءات فوق المشغل — الـiframe بياكل الـwheel واللمس ===== */
-.swipe-layer {
-  position: absolute; inset: 0; z-index: 3;
-  background: transparent; touch-action: none; cursor: ns-resize;
-}
