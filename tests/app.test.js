@@ -2053,10 +2053,9 @@ test('v194: نص الريل — الزرار والخانة موجودين، و�
   await new Promise((r) => setTimeout(r, 80));
   assert.ok(doc.getElementById('txExtract'), 'زرار استخراج النص');
   assert.ok(doc.getElementById('txText'), 'خانة النص');
-  assert.equal(doc.getElementById('txKeyBox').hidden, true, 'خانة المفتاح مخفية في الأول');
+  assert.equal(doc.getElementById('txChip').hidden, false, 'شيب «محتاج مفتاح» ظاهر في الأول');
   w.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
   await app.txExtract();
-  assert.equal(doc.getElementById('txKeyBox').hidden, false, 'ظهرت خانة المفتاح');
   assert.match(doc.getElementById('txStatus').textContent, /محتاج مفتاح/, 'بيقول محتاج مفتاح');
   assert.equal(doc.getElementById('txText').value, '', 'مفيش نص اتحط');
 });
@@ -2076,7 +2075,7 @@ test('v194: يوتيوب بيتفرّغ من غير مفتاح — captions → 
   const out = doc.getElementById('txText').value;
   assert.match(out, /\[00:01\] hello & welcome/, 'سطر بتوقيت');
   assert.match(out, /\[01:05\] second line/, 'والدقيقة بتتحول صح');
-  assert.equal(doc.getElementById('txKeyBox').hidden, true, 'مفيش مفتاح اتطلب');
+  assert.equal(doc.getElementById('txStatus').textContent.indexOf('محتاج مفتاح'), -1, 'مفيش مفتاح اتطلب');
 });
 
 test('v194: اختبر المفتاح بنداء حقيقي، والتلخيص بيحط الملخص تحت النص', async () => {
@@ -2169,7 +2168,7 @@ test('v197: شريط التشخيص — بيظهر مع الوضع، وبيعد�
 
   doc.getElementById('stSwipeTop').click();
   assert.equal(diag.hidden, false, 'ظهر مع تشغيل الوضع');
-  assert.match(diag.textContent, /مفعّل/, 'بيقول مفعّل');
+  assert.match(diag.textContent, /شغال/, 'بيقول شغال');
   assert.match(diag.textContent, /wheel 0/, 'العدّاد بيبدأ من صفر');
 
   const layer = doc.getElementById('swipeLayer');
@@ -2222,10 +2221,13 @@ test('v197: لينك «أنشئ مفتاح» بيتغير مع المزوّد و
   sel.dispatchEvent(new (doc.defaultView.Event)('change', { bubbles: true }));
   assert.match(link.href, /console\.groq\.com\/keys/, 'وبيتحول لـGroq');
   assert.match(link.textContent, /Groq/);
-  // الأزرار الأربعة في صف واحد بترتيب واضح
-  const btns = ['txExtract', 'txSummarize', 'txCopy', 'txToNote'].map((id) => doc.getElementById(id));
-  assert.ok(btns.every(Boolean), 'الأربعة موجودين');
+  // الأزرار التلاتة في صف واحد، وزرار النسخ جوه خانة النص
+  const btns = ['txExtract', 'txSummarize', 'txToNote'].map((id) => doc.getElementById(id));
+  assert.ok(btns.every(Boolean), 'التلاتة موجودين');
   assert.equal(new Set(btns.map((b) => b.parentElement.className)).size, 1, 'في نفس الصف');
+  const copy = doc.getElementById('txCopy');
+  assert.ok(copy, 'زرار النسخ موجود');
+  assert.equal(copy.parentElement.className.indexOf('tx-box') !== -1, true, 'وجوه صندوق النص');
 });
 
 test('v198: الطبقة فوق كل حاجة في المشغل (مش تحت السكيلتون)، ودوسة من غير سحب بتشغّل', async () => {
@@ -2291,4 +2293,23 @@ test('v199: وضع التمرير شغال على شاشة الريل كلها �
   sel.dispatchEvent(ev3);
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(app.route().id, 'w1', 'وجوه القايمة كمان');
+});
+
+test('v200: كارت نص الريل — شرح واحد قصير، شيب «محتاج مفتاح»، ونسخ جوه الصندوق', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'c1', url: 'https://www.facebook.com/reel/77' })], prefs: {} } });
+  app.navigateTo('#/watch/c1');
+  await new Promise((r) => setTimeout(r, 80));
+  const chip = doc.getElementById('txChip');
+  assert.ok(chip, 'الشيب موجود');
+  assert.equal(chip.hidden, false, 'ظاهر من غير مفتاح');
+  assert.match(chip.textContent, /محتاج مفتاح/);
+  const lines = doc.querySelectorAll('#txBlock .tx-line');
+  assert.equal(lines.length, 1, 'سطر شرح واحد بس');
+  assert.ok(lines[0].textContent.length < 120, 'وقصير');
+  // مفيش فقرة برتقالي طويلة
+  assert.equal(doc.querySelectorAll('#txBlock .tx-facts').length, 0, 'البوليتس اتشالت');
+  // صفوف على grid
+  assert.ok(doc.querySelector('#txBlock .tx-grid'), 'الصفوف في grid');
+  assert.equal(doc.getElementById('txProvider').parentElement.className.indexOf('tx-cell') !== -1, true);
+  assert.equal(doc.getElementById('txKeyTest').parentElement.className.indexOf('tx-cell') !== -1, true);
 });

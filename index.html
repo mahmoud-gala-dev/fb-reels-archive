@@ -6,7 +6,7 @@
 <title>أرشيف ريلز — نظام المشاهدة</title>
 <meta name="description" content="أرشيف شخصي لروابط ريلز فيسبوك: مشغل جوه نظام كامل، تعليقاتك، تاجاتك، مصغرات، بحث وفلترة.">
 <meta name="theme-color" content="#0f1117">
-<meta name="app-version" content="199">
+<meta name="app-version" content="200">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="icon" href="./icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -19,9 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="vendor/flatpickr.min.css?v=199">
-<link rel="stylesheet" href="vendor/tom-select.min.css?v=199">
-<link rel="stylesheet" href="styles.css?v=199">
+<link rel="stylesheet" href="vendor/flatpickr.min.css?v=200">
+<link rel="stylesheet" href="vendor/tom-select.min.css?v=200">
+<link rel="stylesheet" href="styles.css?v=200">
 </head>
 <body>
 <a class="skip" href="#main">تخطي للمحتوى</a>
@@ -790,42 +790,38 @@
               </section>
 
 
-              <section id="txBlock" class="side-block tx-block" aria-label="نص الريل">
-                <h3>نص الريل</h3>
+              <section id="txBlock" class="side-block tx-card" aria-label="نص الريل">
+                <div class="tx-head">
+                  <h3>نص الريل</h3>
+                  <span class="tx-chip" id="txChip" hidden>محتاج مفتاح</span>
+                </div>
+                <p class="tx-line">يوتيوب: من غير مفتاح · الباقي: محتاج مفتاح Gemini أو Groq، وبيتحفظ على الجهاز ده بس.</p>
+                <div class="tx-grid">
+                  <label for="txProvider">المزوّد</label>
+                  <div class="tx-cell">
+                    <select id="txProvider" aria-label="مزوّد الذكاء الاصطناعي">
+                      <option value="gemini">Gemini</option>
+                      <option value="groq">Groq</option>
+                    </select>
+                    <a class="tx-mini" id="txKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">أنشئ مفتاح Gemini ↗</a>
+                  </div>
+                  <label for="txKey">المفتاح</label>
+                  <div class="tx-cell">
+                    <input id="txKey" class="tx-mono" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="الصق المفتاح هنا">
+                    <button type="button" class="tx-mini-btn" id="txKeyTest">اختبر المفتاح</button>
+                  </div>
+                </div>
+                <p class="tx-note" id="txKeyOut"></p>
                 <div class="tx-actions">
                   <button type="button" class="btn primary small tx-btn" id="txExtract">استخرج النص</button>
                   <button type="button" class="btn ghost small tx-btn" id="txSummarize">لخّص</button>
-                  <button type="button" class="btn ghost small tx-btn" id="txCopy">انسخ</button>
                   <button type="button" class="btn ghost small tx-btn" id="txToNote">حطّه في الملاحظات</button>
                 </div>
-                <ul class="tx-facts">
-                  <li>يوتيوب: من غير مفتاح، من الترجمة الجاهزة.</li>
-                  <li>الباقي: محتاج مفتاح Gemini أو Groq للتفريغ.</li>
-                  <li>المفتاح بيتحفظ على الجهاز ده بس.</li>
-                  <li>مفيش حفظ تلقائي — النص بيفضل في الخانة لحد ما تختار.</li>
-                </ul>
-                <p class="hint tx-status" id="txStatus"></p>
-                <div class="tx-key" id="txKeyBox" hidden>
-                  <div class="tx-field">
-                    <label for="txProvider">المزوّد</label>
-                    <div class="tx-controls">
-                      <select id="txProvider" aria-label="مزوّد الذكاء الاصطناعي">
-                        <option value="gemini">Gemini</option>
-                        <option value="groq">Groq</option>
-                      </select>
-                      <a class="tx-link" id="txKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">أنشئ مفتاح Gemini ↗</a>
-                    </div>
-                  </div>
-                  <div class="tx-field">
-                    <label for="txKey">المفتاح</label>
-                    <div class="tx-controls">
-                      <input id="txKey" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="الصق المفتاح هنا">
-                      <button type="button" class="btn ghost small tx-test" id="txKeyTest">اختبر المفتاح</button>
-                    </div>
-                    <p class="hint tx-inline" id="txKeyOut"></p>
-                  </div>
+                <div class="tx-box">
+                  <textarea id="txText" rows="7" placeholder="النص المستخرج هيظهر هنا — عدّله زي ما تحب."></textarea>
+                  <button type="button" class="tx-copy" id="txCopy" title="انسخ النص">نسخ</button>
                 </div>
-                <textarea id="txText" rows="7" placeholder="النص المستخرج هيظهر هنا — عدّله زي ما تحب."></textarea>
+                <p class="hint tx-status" id="txStatus"></p>
               </section>
 
               <section id="watchDescBlock" class="side-block" hidden>
@@ -1418,15 +1414,15 @@
   </div>
 </div>
 
-<script defer src="vendor/sweetalert2.all.min.js?v=199"></script>
-<script src="core.js?v=199"></script>
-<script src="supabase.config.js?v=199"></script>
-<script src="cloud-core.js?v=199"></script>
-<script src="cloud.js?v=199"></script>
-<script defer src="vendor/flatpickr.min.js?v=199"></script>
-<script defer src="vendor/flatpickr.ar.js?v=199"></script>
-<script defer src="vendor/tom-select.min.js?v=199"></script>
-<script src="i18n.js?v=199"></script>
-<script src="app.js?v=199"></script>
+<script defer src="vendor/sweetalert2.all.min.js?v=200"></script>
+<script src="core.js?v=200"></script>
+<script src="supabase.config.js?v=200"></script>
+<script src="cloud-core.js?v=200"></script>
+<script src="cloud.js?v=200"></script>
+<script defer src="vendor/flatpickr.min.js?v=200"></script>
+<script defer src="vendor/flatpickr.ar.js?v=200"></script>
+<script defer src="vendor/tom-select.min.js?v=200"></script>
+<script src="i18n.js?v=200"></script>
+<script src="app.js?v=200"></script>
 </body>
 </html>

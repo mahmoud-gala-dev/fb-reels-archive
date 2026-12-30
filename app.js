@@ -2887,7 +2887,8 @@
   }
 
   function txKeyBox(show) {
-    if (els.txKeyBox) els.txKeyBox.hidden = !show;
+    /* v200: صفوف المفتاح بقت ظاهرة دايمًا في الكارت — بنعمل focus بدل ما نخفي/نظهر */
+    if (show && els.txKey && els.txKey.focus) { try { els.txKey.focus(); } catch (e) { /* تجاهل */ } }
   }
 
   function txKeyOut(msg, kind) {
@@ -2909,9 +2910,15 @@
     a.textContent = provider === 'groq' ? L('أنشئ مفتاح Groq ↗', 'Create a Groq key ↗') : L('أنشئ مفتاح Gemini ↗', 'Create a Gemini key ↗');
   }
 
+  function txChip(on) {
+    const el = document.getElementById('txChip');
+    if (el) el.hidden = !on;
+  }
+
   function txSyncKeyBox() {
     const cfg = txCfg();
     txSyncKeyLink();
+    txChip(!cfg.key);
     if (els.txProvider) els.txProvider.value = cfg.provider || 'gemini';
     if (els.txKey) els.txKey.value = cfg.key || '';
     txKeyOut(cfg.key ? L('مفتاح محفوظ على الجهاز ده — دوس «اختبر المفتاح» للتأكد.', 'Key saved on this device — press "Test key" to check.') : '');
@@ -3202,7 +3209,7 @@
     const cfg = txCfg();
     if (!cfg.key) {
       txKeyBox(true);
-      txStatus(L('محتاج مفتاح: الريل ده مش يوتيوب، فالتفريغ بيحتاج مزوّد (Gemini أو Groq). حط المفتاح تحت ودوس «اختبر المفتاح» — بيتحفظ على الجهاز ده بس.', 'Needs a key: this is not YouTube, so transcribing needs a provider (Gemini or Groq). Put the key below and press "Test key" — it stays on this device.'), 'warn');
+      txStatus(L('محتاج مفتاح للتفريغ — حطه في صف المفتاح فوق.', 'A key is needed to transcribe — add it in the key row above.'), 'warn');
       txSyncKeyBox();
       return;
     }
@@ -3245,6 +3252,7 @@
     if (!res.ok) { txKeyOut(L('المفتاح مرفوض أو الشبكة واقفة — اتأكد منه.', 'The key was rejected or the network failed — check it.'), 'bad'); return; }
     txCfgSave({ provider: cfg.provider, key: cfg.key, model: res.model || cfg.model });
     const c = txCfg();
+    txChip(false);
     txKeyOut(L('المفتاح شغال ✓ — ' + res.models + ' موديل متاح، والمستخدم: ' + c.model, 'Key works ✓ — ' + res.models + ' models available, using: ' + c.model), 'ok');
     txStatus(L('المفتاح جاهز — دوس «استخرج النص» تاني.', 'Key ready — press "Extract text" again.'), 'ok');
   }
