@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: fb-helper
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: HELPER_TOKEN
+        generateValue: true
+      - key: FB_COOKIES_B64
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: reels
