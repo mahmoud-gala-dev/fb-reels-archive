@@ -2924,7 +2924,7 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   width: 100%; flex: none; align-items: center; justify-content: flex-start;
 }
 .tagbar-row #tagBar .chip {
-  flex: 0 0 104px; width: 104px; max-width: 104px; min-width: 0;
+  flex: 0 0 auto; width: auto; max-width: 130px; min-width: 0;
 }
 .tagbar-row #tagBar .chip > span:not(.tag-dot):not(.count) {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -2947,7 +2947,7 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .tagbar-row .chip .tag-dot { width: 7px; height: 7px; }
 @media (max-width: 560px) {
   .tagbar-row { padding: 8px; border-radius: 14px; }
-  .tagbar-row #tagBar .chip { flex: 0 0 92px; width: 92px; max-width: 92px; }
+  .tagbar-row #tagBar .chip { max-width: 118px; }
 }
 
 /* ===== v167: التشغيل المباشر — أزرار الاحتياطي فوق فيديو المشغل بتاعنا ===== */
@@ -2966,3 +2966,62 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .direct-play-ico { font-size: 26px; line-height: 1; margin-inline-start: 4px; }
 .direct-play-t { font-size: 12.5px; font-weight: 700; }
 .direct-play:hover { background: rgba(8, 12, 20, .86); }
+
+/* ===== v170: تاجات أصغر بتصميم «استيكر» — زاوية مقطوعة، نقطة بلون التاج،
+   وعدّاد صغير جوه كبسولة بلون التاج. نفس التصميم في صف الفلترة وجوه الكروت. ===== */
+.tagbar-row #tagBar .chip,
+.vcard-body .chips .chip,
+#watchTags .chip,
+.watch-tags .chip {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px 1px 7px; border-radius: 7px;
+  font-size: 10px; font-weight: 800; line-height: 1.75; letter-spacing: 0;
+  border: 1px solid color-mix(in srgb, var(--tc, var(--accent)) 52%, transparent);
+  background:
+    linear-gradient(165deg,
+      color-mix(in srgb, var(--tc, var(--accent)) 26%, transparent),
+      color-mix(in srgb, var(--tc, var(--accent)) 9%, transparent)),
+    color-mix(in srgb, var(--card-2) 96%, #000);
+  color: color-mix(in srgb, var(--text) 97%, #fff);
+  /* الزاوية المقطوعة هي اللي بتفرّقها عن الشرايط المستطيلة العادية */
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  box-shadow: none;
+  overflow: hidden;
+}
+.tagbar-row #tagBar .chip .tag-dot,
+.vcard-body .chips .chip .tag-dot,
+#watchTags .chip .tag-dot,
+.watch-tags .chip .tag-dot {
+  width: 5px; height: 5px; box-shadow: none;
+  background: color-mix(in srgb, var(--tc, var(--accent)) 88%, #fff);
+}
+.tagbar-row #tagBar .chip > span:not(.tag-dot):not(.count),
+.vcard-body .chips .chip > span:not(.tag-dot):not(.count),
+#watchTags .chip > span:not(.tag-dot):not(.count) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tagbar-row #tagBar .chip .count,
+.vcard-body .chips .chip .count,
+#watchTags .chip .count,
+.watch-tags .chip .count {
+  font-size: 9px; font-weight: 800; line-height: 1;
+  padding: 2px 4px; border-radius: 999px;
+  background: color-mix(in srgb, var(--tc, var(--accent)) 78%, #000);
+  color: #fff;
+}
+.tagbar-row #tagBar .chip:hover,
+.vcard-body .chips .chip:hover {
+  border-color: color-mix(in srgb, var(--tc, var(--accent)) 78%, transparent);
+  filter: brightness(1.08);
+}
+.tagbar-row #tagBar .chip[aria-pressed="true"] {
+  background:
+    linear-gradient(165deg,
+      color-mix(in srgb, var(--tc, var(--accent)) 88%, #000),
+      color-mix(in srgb, var(--tc, var(--accent)) 62%, #000));
+  border-color: color-mix(in srgb, var(--tc, var(--accent)) 92%, #fff);
+  color: #fff;
+}
+.tagbar-row #tagBar .chip[aria-pressed="true"] .count { background: rgba(0, 0, 0, .45); }
+.tagbar-row #tagBar .chip[aria-pressed="true"] .tag-dot { background: #fff; }

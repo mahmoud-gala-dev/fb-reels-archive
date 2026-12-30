@@ -1377,8 +1377,15 @@
     applySidebarSections();
   }
 
+  /* v170: بذرة ترتيب عشوائي لكل تحميل — الترتيب عشوائي بس ثابت في الجلسة */
+  let tagSeed = 0;
+  function tagOrderSeed() {
+    if (!tagSeed) tagSeed = (Math.floor(Math.random() * 2147483646) + 1) >>> 0;
+    return tagSeed;
+  }
+
   function renderTagBar() {
-    const counts = F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden);
+    const counts = F.shuffleSeeded(F.tagList(state.entries, state.tagMeta).filter((t) => !t.hidden), tagOrderSeed());
     els.tagBar.innerHTML = '';
     counts.forEach(({ tag, count, color }) => {
       const b = tagChipEl(tag, { count });
@@ -1470,7 +1477,8 @@
       const chips = document.createElement('div');
       chips.className = 'chips small';
       chips.setAttribute('data-raw', '1');
-      entry.tags.forEach((tag) => {
+      // v170: تاجات الكارت بترتيب عشوائي ثابت لنفس الريل
+      F.shuffleSeeded(entry.tags, F.seedFromText(entry.id || entry.url)).forEach((tag) => {
         chips.appendChild(tagChipEl(tag, { act: 'tag' }));
       });
       body.appendChild(chips);
@@ -3741,6 +3749,12 @@
       '</div>';
     // المشغل بتاعنا بيشغّل الفيديو بنفسه — فأدوات السرعة/التكرار بقت شغالة
     applyTools({ kind: 'file', rate: true, loop: true, mute: true, src: src, raw: openUrl });
+    // v170: وأي ملاحظة على المسرح تتكلم عن مشغلنا، مش عن مشغل فيسبوك
+    if (els.stHint) {
+      els.stHint.textContent = L('الملف ده بيتشغل بأدوات المتصفح — السرعة والتكرار شغالين.', 'This file plays natively — speed and loop work.');
+      els.stHint.hidden = false;
+    }
+    if (els.watchNote) els.watchNote.textContent = L('ده فيديو مباشر — بيتشغل جوه الصفحة بأدوات المتصفح، والسرعة والتكرار شغالين.', 'Direct video — it plays in the page with the browser controls, and speed and loop work.');
     const embedBtn = document.getElementById('fbDirectEmbed');
     if (embedBtn) {
       embedBtn.addEventListener('click', () => {
@@ -3779,6 +3793,7 @@
       fbStateSet(key, { pos: pos, dur: Number(vid.duration) || 0 }, !!force);
     };
     vid.addEventListener('timeupdate', () => savePos(false));
+    vid.addEventListener('seeked', () => savePos(true));
     vid.addEventListener('pause', () => savePos(true));
     vid.addEventListener('ended', () => { savePos(true); });
     vid.addEventListener('ratechange', () => fbStateSet(key, { rate: vid.playbackRate }, true));

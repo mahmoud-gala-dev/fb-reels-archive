@@ -304,6 +304,28 @@
     return out;
   }
 
+  /* v170: ترتيب عشوائي ثابت — بنخلط بقيمة بذرة، فالترتيب بيبان عشوائي
+     بس ما بيتغيرش مع كل رسم (التاجات ما تنطش قدام المستخدم). */
+  function shuffleSeeded(list, seed) {
+    const out = (list || []).slice();
+    let s = (Number(seed) || 1) >>> 0;
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      const t = out[i];
+      out[i] = out[j];
+      out[j] = t;
+    }
+    return out;
+  }
+
+  function seedFromText(txt) {
+    const s = String(txt || '');
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return h || 1;
+  }
+
   /* v167: تشغيل مباشر — استخراج رابط MP4 من HTML صفحة الريل.
      فيسبوك بيحط روابط الفيديو الموقّعة جوه JSON الصفحة:
      "browser_native_hd_url" (HD) و"browser_native_sd_url" (SD)، وفي نسخ تانية
@@ -2532,6 +2554,8 @@
     fbTriesLine,
     navKeyBlocked,
     fbHrefVariants,
+    shuffleSeeded,
+    seedFromText,
     fbMediaFromHtml,
     fbMediaExpiry,
     fbStripTracking,
