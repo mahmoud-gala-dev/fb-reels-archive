@@ -1917,3 +1917,19 @@ test('v189: سيرفر مش متظبّط أو رافض → رسالة صريحة
     assert.match(doc.getElementById('watchFrame').textContent, re, 'سبب ' + reason);
   }
 });
+
+test('v190: زرار وضع التمرير ظاهر بنص واضح في مكانين، وحالته بتتغير', async () => {
+  const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'v1' })], prefs: {} } });
+  app.navigateTo('#/watch/v1');
+  await new Promise((r) => setTimeout(r, 80));
+  const btn = doc.getElementById('stSwipe');
+  const inline = doc.getElementById('stSwipeInline');
+  assert.ok(btn, 'الزرار في شريط الأدوات');
+  assert.ok(inline, 'وفيه زرار في سطر المفاتيح كمان');
+  assert.match(btn.textContent, /وضع التمرير: مقفول/, 'النص واضح مش «تمرير» بس');
+  assert.equal(btn.hidden, false, 'ظاهر');
+  btn.click();
+  assert.equal(app.swipeOn(), true);
+  assert.match(doc.getElementById('stSwipe').textContent, /شغال/, 'بيقول شغال');
+  assert.match(doc.getElementById('stSwipeInline').textContent, /شغال/, 'واللي في السطر كمان');
+});

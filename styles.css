@@ -3116,3 +3116,10 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   .stage-tools .st-keys { font-size: 10px; gap: 5px; padding-top: 5px; }
   .watch-keys { font-size: 10.5px; }
 }
+
+/* v190: وضع التمرير — زرار واضح ومش بيتقص في أي عرض */
+.st-swipe { flex: 0 0 auto; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.st-swipe[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); font-weight: 700; }
+.st-swipe-inline { font: inherit; color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
+.st-swipe-inline[aria-pressed="true"] { color: var(--text); border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+@media (max-width: 560px) { .st-swipe { font-size: 11px; padding-inline: 6px; } }

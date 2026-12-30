@@ -4861,14 +4861,17 @@
 
   function renderSwipe() {
     const on = swipeOn();
+    const label = on ? L('وضع التمرير: شغال ✓', 'Swipe mode: ON ✓') : L('وضع التمرير: مقفول', 'Swipe mode: off');
     if (els.stSwipe) {
       els.stSwipe.setAttribute('aria-pressed', on ? 'true' : 'false');
-      els.stSwipe.textContent = on ? 'تمرير ✓' : 'تمرير';
+      els.stSwipe.textContent = label;
       els.stSwipe.title = on
         ? 'وضع التمرير شغال — دوس تاني عشان تقفله'
         : 'وضع التمرير: تمرير أفقي = الريل التالي، رأسي = اللي قبله';
     }
     if (els.stSwipeHint) els.stSwipeHint.hidden = !on;
+    const inline = document.getElementById('stSwipeInline');
+    if (inline) { inline.setAttribute('aria-pressed', on ? 'true' : 'false'); inline.textContent = label; }
   }
 
   function setSwipe(on) {
@@ -7457,6 +7460,8 @@
       void renderHelperBox();
     });
     if (els.stSwipe) els.stSwipe.addEventListener('click', () => setSwipe(!swipeOn()));
+    const swipeInline = document.getElementById('stSwipeInline');
+    if (swipeInline) swipeInline.addEventListener('click', () => setSwipe(!swipeOn()));
     const stDl = document.getElementById('stDownload');
     if (stDl) stDl.addEventListener('click', () => { const e = findEntry(route.id); if (e) void playFbHelper(e, 0); });
     document.addEventListener('wheel', onSwipeWheel, { passive: false });
