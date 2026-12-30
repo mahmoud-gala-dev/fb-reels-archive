@@ -2241,6 +2241,8 @@
       els.watchPlay.hidden = true;
     }
     els.watchSkeleton.hidden = !!poster || busy.has(entry.id);
+    /* v210: تشغيل تلقائي بعد الرسم — لو مفيش حاجة شغالة */
+    if (route.view === 'watch') setTimeout(() => { autoplayWatch(); }, 60);
     els.watchSideSkeleton.hidden = true;
     if (poster) {
       els.watchPoster.src = poster;
@@ -5418,6 +5420,67 @@
     if (sFilter) sFilter.addEventListener('change', () => renderShotsPage());
   }
 
+  /* ===== v210: تشغيل تلقائي زي فيسبوك — أول ما الريل يتفتح وأول ما يتنقّل ===== */
+  const AUTOPLAY = { lastId: '', blocked: 0 };
+
+  function autoplayVideoEl(v) {
+    if (!v || !v.play) return;
+    try { v.muted = true; v.playsInline = true; } catch (e) { /* تجاهل */ }
+    const p = v.play();
+    if (p && p.catch) {
+      p.catch(() => {
+        AUTOPLAY.blocked += 1;
+        SWIPE_DIAG.autoplay = 'ممنوع';
+        swipeDiagPaint();
+      });
+    }
+    /* لو المستخدم عمل أي تفاعل في الصفحة، بنحاول نشيل الكتم — ولو اترفض بيفضل مكتوم والفيديو شغال */
+    try {
+      const ua = navigator.userActivation;
+      if (ua && ua.hasBeenActive) {
+        v.muted = false;
+        const p2 = v.play();
+        if (p2 && p2.catch) p2.catch(() => { v.muted = true; });
+      }
+    } catch (e) { /* تجاهل */ }
+  }
+
+  /** بينادي التشغيل لوحده لو مفيش حاجة شغالة — من غير ما يقطع تشغيل شغال */
+  function autoplayWatch() {
+    if (!route || route.view !== 'watch') return false;
+    const entry = findEntry(route.id);
+    if (!entry) return false;
+    const frame = els.watchFrame;
+    if (!frame || frame.hidden) {
+      if (AUTOPLAY.lastId === entry.id) return false;
+      AUTOPLAY.lastId = entry.id;
+      try { watchPlay(); } catch (e) { return false; }
+      return true;
+    }
+    const v = frame.querySelector('video');
+    if (v) {
+      if (v.paused) autoplayVideoEl(v);
+      AUTOPLAY.lastId = entry.id;
+      return true;
+    }
+    const ifr = frame.querySelector('iframe');
+    if (ifr) {
+      const src = ifr.getAttribute('src') || '';
+      if (src && !/[?&]autoplay=/.test(src)) {
+        ifr.setAttribute('src', src + (src.indexOf('?') === -1 ? '?' : '&') + 'autoplay=true');
+      }
+      AUTOPLAY.lastId = entry.id;
+      return true;
+    }
+    return false;
+  }
+
+  /** أي فيديو قديم يقف — واحد شغال بس */
+  function pauseStaleVideos(keep) {
+    const vids = document.querySelectorAll('video');
+    Array.prototype.forEach.call(vids, (v) => { if (v !== keep && !v.paused) { try { v.pause(); } catch (e) { /* تجاهل */ } } });
+  }
+
   function watchPlay() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -5450,6 +5513,7 @@
       els.watchFrame.innerHTML =
         '<video class="stage-video" controls playsinline preload="metadata" src="' + esc(caps.src) + '"></video>';
       const vid = nativeVideo();
+      if (vid) { pauseStaleVideos(vid); autoplayVideoEl(vid); }
       if (vid) {
         vid.addEventListener('loadedmetadata', () => {
           const rate = Number(state.prefs && state.prefs.rate) || 1;
@@ -5596,6 +5660,7 @@
     if (!armed) return;
     el.textContent = L('وضع التمرير شغال — اسكرول في أي مكان في الشاشة', 'Swipe is on — scroll anywhere on this screen') +
       (SWIPE_DIAG.moved ? ' · ' + L('آخر تنقّل: ' + (route.id || ''), 'last move: ' + (route.id || '')) : '') +
+      (SWIPE_DIAG.autoplay ? ' · ' + L('التشغيل التلقائي: ' + SWIPE_DIAG.autoplay, 'autoplay: ' + SWIPE_DIAG.autoplay) : '') +
       ' · wheel ' + SWIPE_DIAG.wheel +
       ' · touch ' + SWIPE_DIAG.touch +
       (SWIPE_DIAG.last ? ' · ' + SWIPE_DIAG.last : '') +
@@ -10477,6 +10542,8 @@
     txPageText: txPageText,
     txUploadFile: txUploadFile,
     txFbAudio: txFbAudio,
+    autoplayWatch: autoplayWatch,
+    autoplayVideoEl: autoplayVideoEl,
     fbMediaUrlFromHtml: fbMediaUrlFromHtml,
     txFileCheck: txFileCheck,
     txSummarizeNow: txSummarizeNow,

@@ -2395,3 +2395,31 @@ test('v206: جلب الفيديو من فيسبوك — استخراج الرا�
   assert.equal(calls.some((u) => u.indexOf('audio/transcriptions') !== -1), true, 'اتبعت لمزوّد التفريغ');
   assert.equal(calls.some((u) => u.indexOf('fbcdn.net') !== -1), true, 'وجاب البايتات من fbcdn');
 });
+
+test('v210: التشغيل التلقائي — أول ما الريل يتفتح الفيديو بيشتغل مكتوم، والقديم بيقف', async () => {
+  const mp4 = 'https://example.test/clip.mp4';
+  const entries = [entry({ id: 'v1', url: mp4 }), entry({ id: 'v2', url: mp4 })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  // مشغل jsdom مش بينفّذ play — بنعمله سجل بسيط
+  const played = [];
+  w.HTMLMediaElement.prototype.play = function () { this.__paused = false; played.push(this.src); return Promise.resolve(); };
+  w.HTMLMediaElement.prototype.pause = function () { this.__paused = true; };
+  Object.defineProperty(w.HTMLMediaElement.prototype, 'paused', { configurable: true, get() { return this.__paused !== false; } });
+
+  app.navigateTo('#/watch/v1');
+  await new Promise((r) => setTimeout(r, 200));
+  const v = doc.querySelector('#watchFrame video');
+  assert.ok(v, 'الفيديو اتعمل');
+  assert.equal(v.muted, true, 'بيتفتح مكتوم (ده المسموح من المتصفح)');
+  assert.equal(played.length >= 1, true, 'واتنادى عليه play من غير ضغطة');
+
+  // تنقّل: القديم يقف والجديد يشتغل
+  const first = v;
+  app.navigateTo('#/watch/v2');
+  await new Promise((r) => setTimeout(r, 250));
+  const v2 = doc.querySelector('#watchFrame video');
+  assert.ok(v2, 'فيديو الريل الجديد موجود');
+  assert.notEqual(v2, first, 'ده عنصر جديد');
+  assert.equal(first.__paused === true || !first.isConnected, true, 'القديم وقف أو اتشال');
+  assert.equal(played.length >= 2, true, 'الجديد اشتغل لوحده');
+});
