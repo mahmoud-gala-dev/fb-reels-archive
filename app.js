@@ -1353,12 +1353,24 @@
 
     // الإحصائيات
     els.railStats.innerHTML = '';
+    // v176: توزيع الأرشيف على الفولدرات والأقسام — أرقام جاهزة بدل ما تتحسب بالإيد
+    const allEntries = state.entries || [];
+    const folders = state.folders || [];
+    const sections = state.sections || [];
+    const inFolder = allEntries.filter((e) => e.folderId).length;
+    const inSection = allEntries.filter((e) => e.sectionId).length;
     [
       ['ريلز', stats.entries],
       ['تاجات', stats.tags],
       ['تعليقات', stats.comments],
       ['مفضلة', stats.fav],
       ['بدون غلاف', Math.max(0, stats.entries - stats.withPoster)],
+      ['فولدرات', folders.length],
+      ['في فولدرات', inFolder],
+      ['بدون فولدر', allEntries.length - inFolder],
+      ['أقسام', sections.length],
+      ['في أقسام', inSection],
+      ['بدون قسم', allEntries.length - inSection],
       ['كاش المصغرات', (thumbStats().bytes / (1024 * 1024)).toFixed(1) + ' م.ب']
     ].forEach((pair) => {
       const row = document.createElement('div');
