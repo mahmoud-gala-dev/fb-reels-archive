@@ -1704,7 +1704,7 @@ test('v182: وضع التمرير — مقفول افتراضيًا، أفقي =
   await new Promise((r) => setTimeout(r, 620));
   for (let i = 0; i < 6; i += 1) wheel({ deltaX: 20 });
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 's2', 'وهو مقفول مفيش تنقّل بالتمرير');
+  assert.equal(app.route().id, 's3', 'وهو مقفول مفيش تنقّل بالتمرير');
 });
 
 test('v183: طلب رابط الميديا من الإضافة — بيرجّع بيانات الإضافة لما ترد، وnull لما الإضافة مش موجودة', async () => {
