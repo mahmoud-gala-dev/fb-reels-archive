@@ -399,7 +399,27 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg && msg.type === 'fra-resolve-media') {
-    resolveFbMediaDeep(msg.url).then((r) => reply(r)).catch((e) => reply({ ok: false, reason: 'error', message: String((e && e.message) || e) }));
+    const version = (function () { try { return String((chrome.runtime.getManifest() || {}).version || ''); } catch (e) { return ''; } })();
+    (async () => {
+      // ١) هل المتصفح أصلاً داخل فيسبوك؟ (كوكي c_user = جلسة)
+      let hasSession = false;
+      try {
+        const ck = await chrome.cookies.get({ url: 'https://www.facebook.com/', name: 'c_user' });
+        hasSession = !!(ck && ck.value);
+      } catch (e) { hasSession = false; }
+      if (!hasSession) return { ok: false, reason: 'no-fb-session', extVersion: version };
+      // ٢) الحل نفسه
+      const r = await resolveFbMediaDeep(msg.url);
+      if (r && r.ok && r.video) return Object.assign({}, r, { extVersion: version });
+      // ٣) ليه فشل؟ login wall ولا ريل مش متاح
+      let loginWall = false;
+      try {
+        const res = await fetch(msg.url, { credentials: 'include' });
+        const html = await res.text();
+        loginWall = /id="login_form"|"login_page"|name="login_form"/.test(html) && !/"playable_url"/.test(html);
+      } catch (e) { /* تجاهل */ }
+      return { ok: false, reason: loginWall ? 'login-wall' : 'no-media', extVersion: version, status: r && r.status };
+    })().then((r) => reply(r)).catch((e) => reply({ ok: false, reason: 'error', message: String((e && e.message) || e), extVersion: version }));
     return true;
   }
   if (msg && msg.type === 'fra-archive-state') {

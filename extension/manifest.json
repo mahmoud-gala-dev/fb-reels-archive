@@ -2,13 +2,14 @@
   "manifest_version": 3,
   "name": "أرشيف ريلز — أضف من المتصفح",
   "short_name": "Reels Archive",
-  "version": "183.0.0",
+  "version": "184.0.0",
   "description": "أضف فيديو أو ريل من أي صفحة مباشرة لأرشيف الريلز — عنوان ومصغرة وتاجات، وحفظ في نفس قاعدة الأرشيف.",
   "permissions": [
     "contextMenus",
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "cookies"
   ],
   "host_permissions": [
     "https://*.facebook.com/*",

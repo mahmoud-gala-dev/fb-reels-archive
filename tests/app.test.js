@@ -1423,9 +1423,8 @@ test('v167: مفيش فيديو في أي صيغة → رسالة واضحة + �
   await wait(400);
   const panel = doc.querySelector('#watchFrame .fb-panel');
   assert.ok(panel, 'لوحة الفشل ظهرت');
-  assert.match(panel.textContent, /مش متاح للعرض/);
-  assert.match(panel.textContent, /خاص/, 'بتقول إنه ممكن يكون خاص');
-  assert.match(panel.textContent, /بلدك/, 'وبتقول كمان إنه ممكن يكون مش متاح في بلدك');
+  assert.match(panel.textContent, /مش قادر أشغّل الريل ده/);
+  assert.match(panel.textContent, /الإضافة|جلسة فيسبوك|فيسبوك رفض/, 'بتقول السبب بالظبط');
   const open = panel.querySelector('a[href*="facebook.com/reel/1891917628490989"]');
   assert.ok(open, 'زرار «افتح على فيسبوك» موجود');
   assert.match(open.textContent, /افتح على فيسبوك/);
@@ -1435,7 +1434,9 @@ test('v167: مفيش فيديو في أي صيغة → رسالة واضحة + �
   copyBtn.click();
   await wait(60);
   assert.equal(copied, saved, 'بينسخ الرابط المحفوظ زي ما هو');
-  assert.ok(doc.getElementById('fbPanelEmbed'), 'المشغل الرسمي لسه متاح كاحتياطي');
+  // v184: المشغل الرسمي مش بيظهر كنتيجة افتراضية — مفيش iframe فيسبوك ميت
+  assert.equal(doc.getElementById('fbPanelEmbed'), null, 'مفيش زرار للمشغل الرسمي في بانل الفشل');
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
 });
 
 test('v158: لو الصيغة التانية فيها فيديو، المشغل بيفتح عليها بدل ما يقول مش متاح', async () => {
@@ -1727,4 +1728,44 @@ test('v183: طلب رابط الميديا من الإضافة — بيرجّع 
   assert.match(got.video, /v\.mp4/, 'رابط الفيديو');
   assert.match(got.audio, /a\.mp4/, 'مسار الصوت');
   assert.match(got.poster, /p\.jpg/, 'الغلاف');
+});
+
+test('v184: بانل الفشل بيقول السبب بالظبط (مفيش إضافة / قديمة / مفيش جلسة فيسبوك / فيسبوك رفض) وبنسخ التطبيق والإضافة', async () => {
+  const { app, doc, window: w } = await bootApp({ storage: { entries: [entry({ id: 'f1', url: 'https://www.facebook.com/reel/123' })], prefs: {} } });
+  app.navigateTo('#/watch/f1');
+  await new Promise((r) => setTimeout(r, 60));
+  const txt = () => doc.getElementById('watchFrame').textContent;
+
+  // ١) مفيش إضافة خالص
+  app.fbPanel('unavailable', { id: 'f1', url: 'https://www.facebook.com/reel/123' });
+  assert.match(txt(), /الإضافة مش متسطّبة/, 'بيقول إنها مش متسطبة: ' + txt().slice(0, 120));
+  assert.match(txt(), /الإضافة مش متسطّبة/, 'نسخة الإضافة في السطر');
+
+  // ٢) إضافة قديمة
+  doc.documentElement.setAttribute('data-fra-ext', '1');
+  doc.documentElement.setAttribute('data-fra-ext-version', '179.0.0');
+  app.fbPanel('unavailable', { id: 'f1', url: 'https://www.facebook.com/reel/123' });
+  assert.match(txt(), /الإضافة قديمة \(v179\.0\.0\)/, 'بيقوال إنها قديمة: ' + txt().slice(0, 140));
+  assert.match(txt(), /183/, 'وبيقول المطلوب');
+
+  // ٣) إضافة حديثة بس مفيش جلسة فيسبوك
+  doc.documentElement.setAttribute('data-fra-ext-version', '184.0.0');
+  let reason = 'no-fb-session';
+  w.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (d && d.type === 'fra-resolve-media') w.postMessage({ type: 'fra-resolve-media-ok', reqId: d.reqId, data: { ok: false, reason: reason, extVersion: '184.0.0' } }, '*');
+  });
+  await app.fbResolveViaExt('https://www.facebook.com/reel/123');
+  app.fbPanel('unavailable', { id: 'f1', url: 'https://www.facebook.com/reel/123' });
+  assert.match(txt(), /مفيش جلسة فيسبوك/, 'بيقوال إن مفيش جلسة: ' + txt().slice(0, 140));
+
+  // ٤) فيسبوك رفض الريل
+  reason = 'no-media';
+  await app.fbResolveViaExt('https://www.facebook.com/reel/123');
+  app.fbPanel('unavailable', { id: 'f1', url: 'https://www.facebook.com/reel/123' });
+  assert.match(txt(), /فيسبوك رفض الريل/, 'بيقوال إن فيسبوك رفضه');
+
+  // مفيش iframe فيسبوك ميت في الحالة الافتراضية
+  assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe');
+  assert.equal(doc.getElementById('fbPanelEmbed'), null, 'وزرار المشغل الرسمي مش ظاهر في unavailable');
 });

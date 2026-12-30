@@ -3186,6 +3186,20 @@
     return document.documentElement.getAttribute('data-fra-ext') === '1' && !extDead;
   }
 
+  /* v184: نسخة الإضافة اللي المتصفح شايفها — عشان نقول للمستخدم بالظبط إيه اللي ناقص */
+  const EXT_REQUIRED = '183';
+  function fbExtVersion() {
+    try { return String(document.documentElement.getAttribute('data-fra-ext-version') || ''); } catch (e) { return ''; }
+  }
+  function fbExtOlder() {
+    const v = fbExtVersion();
+    if (!v) return false;
+    const a = Number(String(v).split('.')[0]) || 0;
+    return a < Number(EXT_REQUIRED);
+  }
+  /* سبب آخر محاولة من الإضافة: no-fb-session | login-wall | no-media | error | none */
+  let fbLastExt = { reason: '', version: '' };
+
   /* v183: الإضافة بجلسة فيسبوك بتاعته هي اللي تجيب رابط الميديا نفسه (فيديو + صوت + غلاف).
      الوسيط الخارجي (jina) بيفشل مع الريلز اللي محتاجة دخول، فالإضافة هي الطريق الأول. */
   function fbResolveViaExt(url) {
@@ -3202,7 +3216,9 @@
       const onMsg = (ev) => {
         const d = ev && ev.data;
         if (!d || d.type !== 'fra-resolve-media-ok' || d.reqId !== reqId) return;
-        done(d.data && d.data.ok ? d.data : null);
+        const data = d.data || {};
+        fbLastExt = { reason: data.ok ? '' : String(data.reason || 'error'), version: String(data.extVersion || fbExtVersion() || '') };
+        done(data.ok ? data : null);
       };
       window.addEventListener('message', onMsg);
       try { window.postMessage({ type: 'fra-resolve-media', url: url, reqId: reqId }, '*'); } catch (e) { done(null); return; }
@@ -3525,11 +3541,26 @@
             d: L('الطلب لفيسبوك فشل (الشبكة أو المصدر رفض). جرّب تاني بعد شوية، أو افتحه على فيسبوك — الرابط نفسه شغال.', 'The request to Facebook failed (network or source refused). Try again in a moment, or open it on Facebook — the link itself works.'),
             retry: true
           }
-          : {
-            t: L('الفيديو مش متاح للعرض', 'This video cannot be played here'),
-            d: L('مفيش فيديو في رد فيسبوك للرابط ده: ممكن يكون خاص، أو اتحذف، أو مش متاح في بلدك، أو صاحبه قافل التضمين. زرار «افتح على فيسبوك» بيفتحه زي ما هو.', 'Facebook returned no video for this link: it may be private, deleted, geo-blocked, or embedding-disabled by its owner. The "Open on Facebook" button opens it as it is.'),
-            retry: true
-          };
+          : (() => {
+            /* v184: سبب واحد واضح بالعربي + نسخ التطبيق والإضافة — بدل مشغل فيسبوك ميت */
+            const extV = fbExtVersion();
+            const present = fraExtPresent();
+            const older = present && fbExtOlder();
+            const why = !present
+              ? L('الإضافة مش متسطّبة — ثبّتها من الأرشيف (زرار «حمّل الإضافة») واعمل refresh للصفحة دي.', 'The extension is not installed — install it from the archive and refresh this page.')
+              : older
+                ? L('الإضافة قديمة (v' + extV + ') — حدّثها لـv' + EXT_REQUIRED + ' من الأرشيف واعمل refresh.', 'The extension is old (v' + extV + ') — update it to v' + EXT_REQUIRED + ' and refresh.')
+                : fbLastExt.reason === 'no-fb-session' || fbLastExt.reason === 'login-wall'
+                  ? L('مفيش جلسة فيسبوك في المتصفح — افتح facebook.com وسجّل دخول، وبعدها «جرّب تاني».', 'No Facebook session in this browser — open facebook.com, sign in, then press Try again.')
+                  : L('فيسبوك رفض الريل ده — ممكن يكون خاص أو محذوف أو مش متاح في بلدك. «افتح على فيسبوك» بيوريك الحقيقة.', 'Facebook refused this reel — it may be private, deleted or unavailable in your country. Open on Facebook shows the truth.');
+            const verLine = L('التطبيق v' + (appVersion() || '183') + ' · الإضافة ' + (present ? 'v' + (extV || '؟') + (older ? ' (قديمة)' : ' (ردّت)') : 'مش متسطّبة'),
+              'App v' + (appVersion() || '183') + ' · extension ' + (present ? 'v' + (extV || '?') + (older ? ' (old)' : ' (answered)') : 'not installed'));
+            return {
+              t: L('مش قادر أشغّل الريل ده جوه الأرشيف', 'Cannot play this reel inside the archive'),
+              d: why + ' · ' + verLine,
+              retry: true
+            };
+          })();
     if (els.watchSkeleton) els.watchSkeleton.hidden = true;
     if (els.stageTools) els.stageTools.hidden = true;
     if (els.watchStage) els.watchStage.classList.remove('is-own');
@@ -3546,7 +3577,7 @@
       (openUrl ? '<a class="btn primary small" href="' + esc(openUrl) + '" target="_blank" rel="noopener noreferrer">' + L('افتح على فيسبوك ↗', 'Open on Facebook ↗') + '</a>' : '') +
       (openUrl ? '<button type="button" class="btn ghost small" id="fbPanelCopy">' + L('انسخ الرابط', 'Copy link') + '</button>' : '') +
       (copy.retry ? '<button type="button" class="btn ghost small" id="fbPanelRetry">' + L('جرّب تاني', 'Try again') + '</button>' : '') +
-      ((state === 'unavailable' || state === 'netfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' : '') +
+      ((state === 'netfail') ? '<button type="button" class="btn ghost small" id="fbPanelEmbed">' + L('المشغل الرسمي', 'Official player') + '</button>' : '') +
       '</div></div>';
     // v158: «انسخ الرابط» — ينسخ الرابط المحفوظ زي ما هو (عشان المستخدم يبعته بضغطة)
     const copyBtn = document.getElementById('fbPanelCopy');
@@ -3921,6 +3952,12 @@
   async function playFbDirect(entry, width, height) {
     if (!entry || !els.watchFrame) return;
     if (!entry.url || !String(entry.url).trim()) { fbPanel('nolink', entry); return; }
+    // v184: إضافة قديمة = مفيش حل للميديا أصلاً، فمنلفّش وندوّر — بنقولها على طول
+    if (fraExtPresent() && fbExtOlder()) {
+      fbLastExt = { reason: '', version: fbExtVersion() };
+      fbPanel('unavailable', entry);
+      return;
+    }
     const token = ++fbDirectToken;
     ++fbPlayToken; // بنلغي أي probe قديم للمشغل الرسمي
     const info = F.normalizeUrl(entry.url);
@@ -9131,6 +9168,8 @@
     booted: () => !!bootedOnce,
     swipeOn: swipeOn,
     fbResolveViaExt: fbResolveViaExt,
+    fbPanel: fbPanel,
+    fbExtVersion: fbExtVersion,
     setSwipe: setSwipe,
     stepWatch: stepWatch,
     state: () => state,

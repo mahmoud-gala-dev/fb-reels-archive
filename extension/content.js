@@ -7,9 +7,14 @@
   const KEY = GUARD.KEY;
 
   // بنعلن وجود الإضافة للصفحة، وبنكرر الإعلان — الصفحة بتفتكر الإضافة حيّة بآخر إعلان شافته
+  const EXT_VERSION = (function () {
+    try { return String((chrome.runtime.getManifest() || {}).version || ''); } catch (e) { return ''; }
+  })();
+
   function announce() {
     try {
       document.documentElement.setAttribute('data-fra-ext', '1');
+      document.documentElement.setAttribute('data-fra-ext-version', EXT_VERSION);
       window.postMessage({ type: 'fra-ext-present' }, location.origin);
     } catch (e) { /* تجاهل */ }
   }
@@ -111,7 +116,7 @@
     // v154: «إنت موجودة؟» — الصفحة بتسأل الأول قبل ما تستنى دقيقة كاملة على الفاضي.
     // ملاحظة: مقارنة ev.source بـwindow مش موثوقة جوه الـisolated world، فبنعتمد على شكل الرسالة بس.
     if (d.type === 'fra-ping') {
-      window.postMessage({ type: 'fra-pong', reqId: d.reqId }, location.origin);
+      window.postMessage({ type: 'fra-pong', reqId: d.reqId, version: EXT_VERSION }, location.origin);
       return;
     }
     // v183: الصفحة بتطلب من الإضافة تجيب رابط الميديا نفسه (بجلسة فيسبوك بتاعته)
