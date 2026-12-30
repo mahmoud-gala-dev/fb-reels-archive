@@ -1209,6 +1209,37 @@
     if (!total) { els.stats.textContent = 'لسه فاضي'; return; }
     const newest = state.entries.reduce((a, b) => (String(a.createdAt) > String(b.createdAt) ? a : b));
     els.stats.textContent = total + ' ريل · ' + tags + ' تاج · آخر إضافة ' + F.formatDate(newest.createdAt);
+    const top = F.tagCounts(state.entries).slice(0, 5).map((t) => (t.name || t.key) + ' ' + t.count).join(' · ');
+    const never = state.entries.filter((e) => !Number(e.opens)).length;
+    const dups = duplicateGroups().length;
+    const line = [];
+    if (top) line.push(L('أكتر تاجات: ' + top, 'Top tags: ' + top));
+    line.push(L('ما اتفتحش: ' + never + ' ريل', 'Never opened: ' + never));
+    line.push(L('مكرر: ' + dups + ' مجموعة', 'Duplicates: ' + dups + ' groups'));
+    const box = document.getElementById('statsExtra');
+    if (box) box.textContent = line.join(' · ');
+  }
+
+  /* ===== v212: كشف التكرار — بنفس هوية الريل (الرابط المطبَّع) ===== */
+  function reelKey(url) {
+    try {
+      const n = F.normalizeUrl(url);
+      if (!n || !n.ok) return '';
+      return String(n.id || n.url || '').replace(/\/+$/, '');
+    } catch (e) { return ''; }
+  }
+
+  function duplicateGroups() {
+    const map = new Map();
+    state.entries.forEach((e) => {
+      const k = reelKey(e.url);
+      if (!k) return;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(e);
+    });
+    const out = [];
+    map.forEach((list, k) => { if (list.length > 1) out.push({ key: k, entries: list }); });
+    return out;
   }
 
   function sidebarOpen(section) {
@@ -2396,6 +2427,15 @@
       acts.appendChild(copyBtn);
       acts.appendChild(editBtn);
       acts.appendChild(del);
+      if (c && Number(c.t) > 0) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'cmt-at';
+        chip.textContent = fmtClock(c.t);
+        chip.title = L('روح للحظة دي', 'Jump to this moment');
+        chip.addEventListener('click', () => seekWatch(Number(c.t)));
+        head.appendChild(chip);
+      }
 
       body.appendChild(head);
       body.appendChild(p);
@@ -3467,6 +3507,25 @@
     txSyncKeyBox();
   }
 
+  /* ===== v212: ملاحظات بتوقيت ===== */
+  function fmtClock(sec) {
+    const n = Math.max(0, Math.floor(Number(sec) || 0));
+    return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+  }
+
+  function watchClock() {
+    const v = nativeVideo();
+    if (!v || !v.currentTime) return 0;
+    return Math.round(Number(v.currentTime) || 0);
+  }
+
+  function seekWatch(sec) {
+    const v = nativeVideo();
+    if (!v) { toast(L('الريل ده مش بيتشغّل في مشغلنا — التوقيت مش متاح.', 'This reel is not playing in our own player — seeking is unavailable.'), 'warn', 4000); return false; }
+    try { v.currentTime = Math.max(0, Number(sec) || 0); if (v.paused) v.play().catch(() => {}); return true; }
+    catch (e) { return false; }
+  }
+
   /* ===== نافذة كتابة/تعديل التعليق ===== */
   const CMT_MAX = 500;
 
@@ -3542,6 +3601,11 @@
     }
 
     F.addComment(entry, out.text, undefined, out.author);
+    const at = watchClock();
+    if (at > 0) {
+      const just = (entry.comments || []).slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+      if (just && just.text === out.text) just.t = at;
+    }
     save();
     renderWatch(entry);
     toastUndo(L('اتضاف التعليق.', 'Comment added.'), () => {
@@ -6246,6 +6310,36 @@
     return out;
   }
 
+  /* ===== v212: تصدير HTML — صفحة واحدة تشتغل من غير نت ===== */
+  function htmlEscape(t) {
+    return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function exportHtml(entries, title) {
+    const list = (entries || []).slice();
+    if (!list.length) { toast(L('مفيش ريلز تتصدّر.', 'Nothing to export.'), 'warn', 3000); return null; }
+    const cards = list.map((e) => {
+      const tags = (e.tags || []).map((t) => '<span class="tag">' + htmlEscape(t) + '</span>').join('');
+      const notes = (e.comments || []).map((c) => '<li>' + (Number(c.t) > 0 ? '<b>' + fmtClock(c.t) + '</b> ' : '') + htmlEscape(c.text) + '</li>').join('');
+      return '<article><h2>' + htmlEscape(e.title || e.url) + '</h2>' +
+        '<p class="meta">' + htmlEscape(F.formatDate(e.createdAt || '')) + '</p>' +
+        '<p><a href="' + htmlEscape(e.url) + '" target="_blank" rel="noopener noreferrer">' + htmlEscape(e.url) + '</a></p>' +
+        (tags ? '<p class="tags">' + tags + '</p>' : '') +
+        (notes ? '<ul class="notes">' + notes + '</ul>' : '') + '</article>';
+    }).join('\n');
+    const html = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>' + htmlEscape(title || 'أرشيف الريلز') + '</title>' +
+      '<style>body{font-family:system-ui,Segoe UI,Arial;margin:24px;background:#0f1117;color:#e8ecf4;line-height:1.8}' +
+      'article{border:1px solid #2a3140;border-radius:12px;padding:14px;margin:0 0 14px}h2{font-size:17px;margin:0 0 6px}' +
+      '.meta{color:#8b93a3;font-size:12px;margin:0 0 6px}a{color:#7aa2ff;word-break:break-all}' +
+      '.tag{display:inline-block;background:#1b2230;border-radius:999px;padding:2px 8px;margin:0 4px 4px 0;font-size:12px}' +
+      '.notes{margin:8px 0 0;padding-inline-start:18px;font-size:13px}</style>' +
+      '<h1>' + htmlEscape(title || 'أرشيف الريلز') + ' <small>(' + list.length + ')</small></h1>' + cards + '</html>';
+    const name = 'fb-reels-' + (title ? title.replace(/[^\w\u0600-\u06FF-]+/g, '-').slice(0, 30) : 'all') + '-' + todayStamp() + '.html';
+    download(name, html, 'text/html;charset=utf-8');
+    toast(L('اتنزّلت صفحة HTML فيها ' + list.length + ' ريل.', 'Exported an HTML page with ' + list.length + ' reels.'), 'ok', 4000);
+    return name;
+  }
+
   async function exportJson() {
     const payload = F.buildBackup(state, { posters: await collectPosters(), articles: await collectArticles() });
     download('fb-reels-' + todayStamp() + '.json', JSON.stringify(payload, null, 2));
@@ -7984,7 +8078,8 @@
         toast('اتنزّل ملف Markdown.', 'ok');
       } else if (action === 'copyall') {
         copyText(F.toLinkList(state.entries)).then((ok) => toast(ok ? 'اتنسخوا كل الروابط.' : 'مقدرتش أنسخ.', ok ? 'ok' : 'bad'));
-      } else if (action === 'posters') fetchMissingPosters();
+      } else if (action === 'html') exportHtml(currentView(), '');
+      else if (action === 'posters') fetchMissingPosters();
       else if (action === 'demo') loadDemo();
       else if (action === 'wipe') wipeAll();
     });
@@ -10547,6 +10642,11 @@
     txUploadFile: txUploadFile,
     txFbAudio: txFbAudio,
     autoplayWatch: autoplayWatch,
+    exportHtml: exportHtml,
+    renderStats: renderStats,
+    duplicateGroups: duplicateGroups,
+    fmtClock: fmtClock,
+    seekWatch: seekWatch,
     autoplayVideoEl: autoplayVideoEl,
     fbMediaUrlFromHtml: fbMediaUrlFromHtml,
     txFileCheck: txFileCheck,

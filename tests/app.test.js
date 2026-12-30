@@ -2423,3 +2423,30 @@ test('v210: التشغيل التلقائي — أول ما الريل يتفت�
   assert.equal(first.__paused === true || !first.isConnected, true, 'القديم وقف أو اتشال');
   assert.equal(played.length >= 2, true, 'الجديد اشتغل لوحده');
 });
+
+test('v212: إحصائيات موسّعة + كشف التكرار بنفس هوية الريل', async () => {
+  const entries = [
+    entry({ id: 'd1', url: 'https://www.facebook.com/reel/111', tags: ['فضاء'] }),
+    entry({ id: 'd2', url: 'https://www.facebook.com/reel/111?ref=share', tags: ['فضاء'] }),
+    entry({ id: 'd3', url: 'https://www.facebook.com/reel/222', tags: ['طبخ'], opens: 3 })
+  ];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: {} } });
+  const groups = app.duplicateGroups();
+  assert.equal(groups.length, 1, 'مجموعة تكرار واحدة');
+  assert.equal(groups[0].entries.length, 2, 'فيها ريلين');
+  app.renderStats();
+  const extra = doc.getElementById('statsExtra').textContent;
+  assert.match(extra, /أكتر تاجات/, 'أكتر التاجات');
+  assert.match(extra, /ما اتفتحش: 2/, 'عدد اللي ما اتفتحش');
+  assert.match(extra, /مكرر: 1/, 'وعدد مجموعات التكرار');
+});
+
+test('v212: تصدير HTML — صفحة فيها الريلز والملاحظات بتوقيت', async () => {
+  const entries = [entry({ id: 'h1', url: 'https://www.facebook.com/reel/333', title: 'ريل تصدير', tags: ['تجربة'], comments: [{ id: 'c1', text: 'ملاحظة مهمة', createdAt: '2026-12-30T10:00:00.000Z', t: 83 }] })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  const name = app.exportHtml([app.state().entries[0]], 'فولدر تجربة');
+  assert.ok(name && name.indexOf('.html') !== -1, 'اسم الملف HTML');
+  assert.equal(w.__downloads.length >= 1, true, 'اتنزّل');
+  assert.equal(app.fmtClock(83), '01:23', 'التوقيت بصيغة mm:ss');
+  assert.ok(doc, 'الصفحة موجودة');
+});
