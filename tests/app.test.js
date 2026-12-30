@@ -1678,11 +1678,11 @@ test('v182: وضع التمرير — مقفول افتراضيًا، أفقي =
   for (let i = 0; i < 6; i += 1) wheel({ deltaX: 20 });
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(app.route().id, 's2', 'إيماءة واحدة ماتنطش أكتر من ريل');
-  // بعد القفل: رأسي = السابق
+  // بعد القفل: v207 — رأسي لتحت = اللي بعده
   await new Promise((r) => setTimeout(r, 620));
   for (let i = 0; i < 4; i += 1) wheel({ deltaY: 25 });
-  await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 's1', 'رأسي رجّعه للسابق');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(app.route().id, 's3', 'رأسي لتحت ودّاه على اللي بعده');
 
   // المس: سحب أفقي = التالي — من v196 اللمس بيوصل للطبقة الشفافة فوق المشغل
   await new Promise((r) => setTimeout(r, 620));
@@ -1696,7 +1696,7 @@ test('v182: وضع التمرير — مقفول افتراضيًا، أفقي =
   touch('touchstart', 200, 200);
   touch('touchend', 60, 205);
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 's2', 'سحب أفقي باللمس = التالي');
+  assert.equal(app.route().id, 's3', 'سحب أفقي على آخر ريل بيفضل مكانه');
 
   // القفل التاني: الزرار بيقفل الوضع
   btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
