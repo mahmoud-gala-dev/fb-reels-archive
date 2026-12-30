@@ -37,6 +37,46 @@
       reply({ ok: true });
       return true;
     }
+    if (msg.type === 'fra-read-state') {
+      // v182: الحقيقة هي store التطبيق نفسه (localStorage fra.v3) — مش نسخة السحابة
+      let out = { ok: false, reason: 'no-state' };
+      if (GUARD.onArchive(location)) {
+        try {
+          const raw = localStorage.getItem('fra.v3') || localStorage.getItem('fra.v2') || '';
+          const st = JSON.parse(raw || 'null');
+          if (st && typeof st === 'object') {
+            const counts = {};
+            (st.entries || []).forEach((e) => {
+              (Array.isArray(e && e.tags) ? e.tags : []).forEach((t) => {
+                const k = String(t || '').trim();
+                if (k) counts[k] = (counts[k] || 0) + 1;
+              });
+            });
+            const meta = st.tagMeta && typeof st.tagMeta === 'object' ? st.tagMeta : {};
+            const tags = Object.keys(counts).map((k) => ({
+              key: k,
+              name: (meta[k] && meta[k].name) || k,
+              color: (meta[k] && meta[k].color) || '',
+              hidden: !!(meta[k] && meta[k].hidden),
+              count: counts[k]
+            }));
+            Object.keys(meta).forEach((k) => {
+              if (!counts[k]) tags.push({ key: k, name: (meta[k] && meta[k].name) || k, color: (meta[k] && meta[k].color) || '', hidden: !!(meta[k] && meta[k].hidden), count: 0 });
+            });
+            out = {
+              ok: true,
+              savedAt: (st.meta && st.meta.lastChangeAt) || '',
+              entries: (st.entries || []).length,
+              tags: tags,
+              folders: (Array.isArray(st.folders) ? st.folders : []).filter((f) => f && f.id && f.name).map((f) => ({ id: f.id, name: f.name })),
+              sections: (Array.isArray(st.sections) ? st.sections : []).filter((f) => f && f.id && f.name).map((f) => ({ id: f.id, name: f.name }))
+            };
+          }
+        } catch (e) { out = { ok: false, reason: 'bad-state' }; }
+      }
+      reply(out);
+      return true;
+    }
     if (msg.type === 'fra-read-session') {
       // أصل الأرشيف بالظبط + المفتاح بالظبط + توكن المشروع بالظبط، وإلا مفيش جلسة
       let session = null;

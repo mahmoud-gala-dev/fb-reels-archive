@@ -337,12 +337,181 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
+
+  /* v182: قراءة التاجات/الفولدرات/الأقسام من التطبيق نفسه (تاب الأرشيف المفتوح) */
+  async function appState() {
+    try {
+      if (!(root.chrome && chrome.runtime && chrome.runtime.sendMessage)) return { ok: false, reason: 'no-ext' };
+      const res = await chrome.runtime.sendMessage({ type: 'fra-archive-state' });
+      return res && typeof res === 'object' ? res : { ok: false, reason: 'no-answer' };
+    } catch (e) { return { ok: false, reason: 'no-answer' }; }
+  }
+
+  async function refreshArchiveTab() {
+    try {
+      if (!(root.chrome && chrome.runtime && chrome.runtime.sendMessage)) return { ok: false, reason: 'no-ext' };
+      return await chrome.runtime.sendMessage({ type: 'fra-archive-refresh' });
+    } catch (e) { return { ok: false, reason: 'no-answer' }; }
+  }
+
+  /* ===== v181: AI — مزوّد + مفتاح + اختبار حقيقي + تعبئة تلقائية ===== */
+  const AI_STORE = 'fra.ext.ai';
+  const PROVIDERS = {
+    gemini: { label: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', list: 'gemini', chat: 'gemini', model: 'gemini-2.0-flash' },
+    openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', list: 'openai', chat: 'openai', model: 'gpt-4o-mini' },
+    groq: { label: 'Groq', base: 'https://api.groq.com/openai/v1', list: 'openai', chat: 'openai', model: 'llama-3.3-70b-versatile' },
+    openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', list: 'openrouter', chat: 'openai', model: 'openai/gpt-4o-mini' }
+  };
+
+  async function aiConfig() {
+    const cfg = await store.get(AI_STORE);
+    return cfg && typeof cfg === 'object' ? cfg : null;
+  }
+  async function setAiConfig(cfg) { await store.set(AI_STORE, cfg || null); }
+
+  function aiErr(res, body) {
+    const s = res ? res.status : 0;
+    if (s === 401 || s === 403) return { ok: false, reason: 'bad-key', message: 'المفتاح مرفوض (HTTP ' + s + ')' };
+    if (s === 429) return { ok: false, reason: 'rate-limit', message: 'المفتاح شغال بس عليه ضغط دلوقتي (429)' };
+    if (s === 400) return { ok: false, reason: 'bad-request', message: 'الطلب مرفوض — غالبًا اسم الموديل (HTTP 400)' };
+    if (!s) return { ok: false, reason: 'netfail', message: 'مش قادر أوصل للمزوّد — اتأكد من النت' };
+    return { ok: false, reason: 'http-' + s, message: 'فشل (HTTP ' + s + ')' + (body ? ': ' + String(body).slice(0, 160) : '') };
+  }
+
+  async function listModels(provider, key) {
+    const pr = PROVIDERS[provider] || PROVIDERS.gemini;
+    if (!key) return { ok: false, reason: 'no-key', message: 'مفيش مفتاح' };
+    try {
+      let url = pr.base + '/models';
+      const headers = {};
+      if (pr.list === 'gemini') { url += '?pageSize=200&key=' + encodeURIComponent(key); }
+      else {
+        headers.Authorization = 'Bearer ' + key;
+        if (provider === 'openrouter') { headers['HTTP-Referer'] = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/'; }
+      }
+      const res = await fetch(url, { method: 'GET', headers: headers });
+      let j = null;
+      try { j = await res.json(); } catch (e) { j = null; }
+      if (!res.ok) return aiErr(res, j && (j.error && (j.error.message || j.error)) );
+      let models = [];
+      if (pr.list === 'gemini') {
+        models = ((j && j.models) || [])
+          .filter((mm) => (mm.supportedGenerationMethods || []).indexOf('generateContent') > -1)
+          .map((mm) => ({ id: String(mm.name || '').replace(/^models\//, ''), label: mm.displayName || String(mm.name || '').replace(/^models\//, '') }))
+          .filter((mm) => mm.id && !/embedding|aqa/i.test(mm.id));
+      } else if (pr.list === 'openrouter') {
+        models = ((j && j.data) || []).map((mm) => ({ id: mm.id, label: mm.name || mm.id }));
+      } else {
+        models = ((j && j.data) || []).map((mm) => ({ id: mm.id, label: mm.id })).filter((mm) => !/embedding|whisper|tts|dall-e|moderation/i.test(mm.id));
+      }
+      models.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      if (!models.length) return { ok: false, reason: 'no-models', message: 'المفتاح اترفض أو مفيش موديلات متاحة' };
+      return { ok: true, models: models.slice(0, 120) };
+    } catch (e) {
+      return { ok: false, reason: 'netfail', message: 'مش قادر أوصل للمزوّد — اتأكد من النت' };
+    }
+  }
+
+  /* اختبار المفتاح = نداء حقيقي بيجرّب توليد، مش بس قراءة قايمة الموديلات */
+  async function testKey(provider, key, model) {
+    const pr = PROVIDERS[provider] || PROVIDERS.gemini;
+    const list = await listModels(provider, key);
+    if (!list.ok) return list;
+    const useModel = model && list.models.some((mm) => mm.id === model) ? model : (list.models.some((mm) => mm.id === pr.model) ? pr.model : list.models[0].id);
+    const probe = await aiChat(provider, key, useModel, 'رد بكلمة واحدة: تمام', 8);
+    if (!probe.ok) return Object.assign({ models: list.models, model: useModel }, probe);
+    return { ok: true, models: list.models, model: useModel, sample: String(probe.text || '').slice(0, 40) };
+  }
+
+  async function aiChat(provider, key, model, prompt, maxTokens) {
+    const pr = PROVIDERS[provider] || PROVIDERS.gemini;
+    try {
+      if (pr.chat === 'gemini') {
+        const res = await fetch(pr.base + '/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens || 900, responseMimeType: 'application/json' }
+          })
+        });
+        let j = null; try { j = await res.json(); } catch (e) { j = null; }
+        if (!res.ok) return aiErr(res, j && j.error && j.error.message);
+        const text = ((((j || {}).candidates || [])[0] || {}).content || {}).parts;
+        return { ok: true, text: (text || []).map((x) => x.text || '').join('') };
+      }
+      const res = await fetch(pr.base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({
+          model: model,
+          temperature: 0.2,
+          max_tokens: maxTokens || 900,
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+      let j = null; try { j = await res.json(); } catch (e) { j = null; }
+      if (!res.ok) return aiErr(res, j && j.error && j.error.message);
+      return { ok: true, text: ((((j || {}).choices || [])[0] || {}).message || {}).content || '' };
+    } catch (e) {
+      return { ok: false, reason: 'netfail', message: 'مش قادر أوصل للمزوّد — اتأكد من النت' };
+    }
+  }
+
+  /* تعبئة تلقائية: تاجات من أرشيفه الأول، وفولدر/قسم/ملاحظة — ومفيش حفظ تلقائي */
+  async function aiFill(input) {
+    const cfg = (await aiConfig()) || {};
+    const provider = input.provider || cfg.provider || 'gemini';
+    const key = input.key || cfg.key || '';
+    const model = input.model || cfg.model || '';
+    if (!key) return { ok: false, reason: 'no-key', message: 'محتاج مفتاح AI الأول' };
+    const known = (input.tags || []).map((t) => t.key);
+    const folders = (input.folders || []).map((f) => f.name);
+    const sections = (input.sections || []).map((s) => s.name);
+    const prompt = [
+      'إنت بتساعد صاحب أرشيف ريلز يصنّف ريل جديد.',
+      'بيانات الريل:',
+      'العنوان: ' + String(input.title || '').slice(0, 300),
+      'الوصف: ' + String(input.desc || '').slice(0, 800),
+      'الرابط: ' + String(input.url || ''),
+      'تاجاته الموجودة في الأرشيف: ' + JSON.stringify(known),
+      'فولدراته الموجودة: ' + JSON.stringify(folders),
+      'أقسامه الموجودة: ' + JSON.stringify(sections),
+      'اختار من الموجود الأول. اقترح تاج جديد بس لو مفيش موجود يناسب.',
+      'رد بـJSON فقط بالشكل: {"tags":[".."],"folder":"","section":"","note":"سطر أو اتنين عربي"}',
+      'folder و section لازم يكونوا من القوايم الموجودة أو فاضي ""، وnote قصير جدًا.'
+    ].join('\n');
+    const r = await aiChat(provider, key, model || PROVIDERS[provider].model, prompt, 700);
+    if (!r.ok) return r;
+    let data = null;
+    const txt = String(r.text || '');
+    const mm = txt.match(/\{[\s\S]*\}/);
+    try { data = JSON.parse(mm ? mm[0] : txt); } catch (e) { data = null; }
+    if (!data || typeof data !== 'object') return { ok: false, reason: 'bad-json', message: 'رد الموديل مش JSON مفهوم' };
+    const outTags = (Array.isArray(data.tags) ? data.tags : []).map((t) => String(t || '').trim()).filter(Boolean).slice(0, 6);
+    const folder = String(data.folder || '').trim();
+    const section = String(data.section || '').trim();
+    return {
+      ok: true,
+      tags: outTags,
+      folder: folders.indexOf(folder) > -1 ? folder : '',
+      folderHint: folder && folders.indexOf(folder) === -1 ? folder : '',
+      section: sections.indexOf(section) > -1 ? section : '',
+      sectionHint: section && sections.indexOf(section) === -1 ? section : '',
+      note: String(data.note || '').slice(0, 400)
+    };
+  }
+
   root.FRA_NET = {
     cfg: CFG, configured: configured, session: session, signedIn: signedIn,
     signIn: signIn, refresh: refresh, ensure: ensure, signOut: signOut,
     listTags: listTags, listFolders: listFolders, listSections: listSections,
     createFolder: createFolder, createSection: createSection, fetchPoster: fetchPoster,
     saveItem: saveItem, fallbackThumb: fallbackThumb, req: req,
+    appState: appState, refreshArchiveTab: refreshArchiveTab,
+    PROVIDERS: PROVIDERS, aiConfig: aiConfig, setAiConfig: setAiConfig,
+    listModels: listModels, testKey: testKey, aiFill: aiFill,
     appSession: appSession, current: current,
     issue: issueState, retryInMs: retryInMs
   };

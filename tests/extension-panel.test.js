@@ -44,7 +44,7 @@ async function boot(opts) {
   const store = {};
   if (!o.signedOut) store['fra.ext.session'] = { access_token: 'tok', refresh_token: 'ref', expires_at: Date.now() + 3600e3, user_id: 'u1', email: 'me@example.com' };
   w.chrome = {
-    runtime: { sendMessage: async () => null, onMessage: { addListener() {} }, lastError: null },
+    runtime: { sendMessage: async (m) => { if (m && m.type === 'fra-archive-state') return o.live || { ok: false, reason: 'no-tab' }; if (m && m.type === 'fra-archive-refresh') return o.refresh || { ok: true }; return null; }, onMessage: { addListener() {} }, lastError: null },
     storage: {
       local: {
         get: async (k) => ({ [k]: store[k] }),
@@ -69,7 +69,7 @@ test('v180: تاجات البانل بتيجي من الأرشيف الحقيق�
   assert.match(labels[0], /2/, 'عدّاد «فضاء» = 2');
   assert.match(labels[1], /أدوات/, 'التاني «أدوات»');
   assert.match(labels[1], /1/, 'عدّاده 1');
-  assert.match(doc.getElementById('tagsNote').textContent, /من أرشيفك/);
+  assert.match(doc.getElementById('tagsNote').textContent, /نسخة السحابة|الأرشيف المفتوح/);
 });
 
 test('v180: الفولدرات والأقسام بتتحمّل من الأرشيف في قوائم الاختيار', async () => {
@@ -108,4 +108,46 @@ test('v180: الحفظ بيبعت العنوان والرابط والمصغرة
   assert.equal(row.section_id, 's1', 'القسم اتبعت');
   assert.ok(Array.isArray(row.comments) && row.comments[0] && /ملاحظة من الإضافة/.test(row.comments[0].text), 'الملاحظات اتبعتت');
   assert.match(String(row.poster_url || ''), /scontent\.example\/cover\.jpg/, 'المصغرة بقت غلاف الريل من og:image');
+});
+
+
+/* v182: الحقيقة من store التطبيق نفسه (localStorage fra.v3) مش من السحابة */
+const LIVE = {
+  ok: true,
+  entries: 3,
+  savedAt: '2026-12-30T08:00:00.000Z',
+  tags: [{ key: 'علوم', name: 'علوم', color: '#22c55e', hidden: false, count: 3 }, { key: 'سفر', name: 'سفر', color: '', hidden: false, count: 1 }],
+  folders: [{ id: 'lf1', name: 'علوم الفضاء' }, { id: 'lf2', name: 'شغل' }, { id: 'lf3', name: 'أفكار' }],
+  sections: [{ id: 'ls1', name: 'مراجعة' }, { id: 'ls2', name: 'منشور' }]
+};
+
+test('v182: البانل بياخد التاجات والفولدرات والأقسام من الأرشيف المفتوح نفسه', async () => {
+  const { doc } = await boot({ live: LIVE });
+  const chips = Array.from(doc.querySelectorAll('#tagList .chip')).map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+  assert.equal(chips.length, 2, 'تاجات الأرشيف المفتوح: ' + chips.join(' | '));
+  assert.match(chips[0], /علوم/);
+  assert.match(doc.getElementById('tagsNote').textContent, /الأرشيف المفتوح/, 'بيقول المصدر: ' + doc.getElementById('tagsNote').textContent);
+  const folders = Array.from(doc.getElementById('folderSel').options).map((o) => o.textContent);
+  const sections = Array.from(doc.getElementById('sectionSel').options).map((o) => o.textContent);
+  assert.deepEqual(folders, ['بدون فولدر', 'علوم الفضاء', 'شغل', 'أفكار'], 'فولدرات التطبيق مش السحابة: ' + folders.join(','));
+  assert.deepEqual(sections, ['بدون قسم', 'مراجعة', 'منشور']);
+  assert.match(doc.getElementById('folderNote').textContent, /الأرشيف المفتوح/);
+});
+
+test('v182: لو مفيش تاب أرشيف، بيقع على السحابة وبيقوال إنها نسخة السحابة', async () => {
+  const { doc } = await boot();
+  const folders = Array.from(doc.getElementById('folderSel').options).map((o) => o.textContent);
+  assert.deepEqual(folders, ['بدون فولدر', 'علوم', 'شغل'], 'سحابة: ' + folders.join(','));
+  assert.match(doc.getElementById('folderNote').textContent, /السحابة/, 'بيقول إنها السحابة');
+});
+
+test('v182: بعد الحفظ البانل بيطلب تحديث تاب الأرشيف', async () => {
+  const calls = [];
+  const { doc, w } = await boot({ live: LIVE });
+  const orig = w.chrome.runtime.sendMessage;
+  w.chrome.runtime.sendMessage = async (m) => { calls.push(m && m.type); return orig(m); };
+  doc.getElementById('title').value = 'ريل القمر';
+  doc.getElementById('save').dispatchEvent(new w.Event('click'));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(calls.indexOf('fra-archive-refresh') > -1, 'طلبت تحديث التاب: ' + calls.join(','));
 });

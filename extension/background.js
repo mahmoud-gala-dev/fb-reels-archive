@@ -74,7 +74,9 @@ function fraExtract() {
   // لو مفيش og:image، البانل بيجيب غلاف الريل الحقيقي بنفسه (jina) أو يعرض placeholder محايد.
   if (!thumb && ytId) { thumb = 'https://i.ytimg.com/vi/' + ytId + '/hqdefault.jpg'; thumbSource = 'youtube-id'; }
 
-  return { url: (canon && canon.href) || href, title: title, titleSource: titleSource, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
+  // v181: الوصف/الكابشن كمان — التعبئة التلقائية بالـAI بتقرا منه
+  const desc = clean(meta('meta[property="og:description"]') || meta('meta[name="description"]') || '').slice(0, 1200);
+  return { url: (canon && canon.href) || href, title: title, titleSource: titleSource, desc: desc, thumb: thumb, thumbSource: thumbSource, ytId: ytId, fbId: fbId, host: host };
 }
 
 /* v179: البيانات بتوصل للبانل في رابط النافذة نفسها (base64 في الهاش) —
@@ -88,6 +90,19 @@ function packPayload(data) {
 }
 
 /* أي فشل لازم يبان: شارة حمراء على أيقونة الإضافة + عنوان فيه السبب + رسالة جوه البانل */
+/* v182: تاب الأرشيف المفتوح — منه بنقرا store التطبيق الحقيقي */
+const ARCHIVE_ORIGIN = 'https://mahmoud-gala-dev.github.io/fb-reels-archive/';
+function archiveTab() {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.query({ url: [ARCHIVE_ORIGIN + '*'] }, (tabs) => {
+        if (chrome.runtime.lastError || !tabs || !tabs.length) { resolve(null); return; }
+        resolve(tabs[0]);
+      });
+    } catch (e) { resolve(null); }
+  });
+}
+
 function flagError(msg) {
   try {
     chrome.action.setBadgeText({ text: '!' });
@@ -329,6 +344,31 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg && msg.type === 'fra-app-session') {
     appSessionFromTabs().then(reply);
+    return true;
+  }
+  if (msg && msg.type === 'fra-archive-state') {
+    archiveTab().then((tab) => {
+      if (!tab) { reply({ ok: false, reason: 'no-tab' }); return; }
+      try {
+        chrome.tabs.sendMessage(tab.id, { type: 'fra-read-state' }, (res) => {
+          if (chrome.runtime.lastError || !res) reply({ ok: false, reason: 'no-answer' });
+          else reply(res);
+        });
+      } catch (e) { reply({ ok: false, reason: 'no-answer' }); }
+    });
+    return true;
+  }
+  if (msg && msg.type === 'fra-archive-refresh') {
+    archiveTab().then((tab) => {
+      if (!tab) { reply({ ok: false, reason: 'no-tab' }); return; }
+      if (String(tab.url || '').indexOf('#/watch/') > -1) { reply({ ok: false, reason: 'watching' }); return; }
+      try {
+        chrome.tabs.reload(tab.id, () => {
+          if (chrome.runtime.lastError) reply({ ok: false, reason: 'reload-failed' });
+          else reply({ ok: true });
+        });
+      } catch (e) { reply({ ok: false, reason: 'reload-failed' }); }
+    });
     return true;
   }
   if (!msg || msg.type !== 'fra-pending') return;

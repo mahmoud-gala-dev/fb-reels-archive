@@ -65,7 +65,7 @@
   }
 
   /* ===== الحالة ===== */
-  const state = { tags: [], selected: [], folders: [], sections: [], tagQuery: '', item: { url: '', title: '', thumb: '', thumbSource: '' } };
+  const state = { tags: [], selected: [], folders: [], sections: [], tagQuery: '', live: null, liveReason: '', ai: { provider: 'gemini', key: '', model: '', models: [] }, item: { url: '', title: '', desc: '', thumb: '', thumbSource: '' } };
 
   function renderThumb() {
     const src = state.item.thumb || NET.fallbackThumb(state.item.url || '');
@@ -123,9 +123,29 @@
 
   /* v180: التاجات بتيجي من الأرشيف الحقيقي (tags + تاجات الريلز + العدّاد).
      لو الأرشيف مش متاح، البانل يقولها صريح وميعرضش أي تاج من عنده. */
+  /* v182: الأول بنسأل تاب الأرشيف المفتوح عن store التطبيق نفسه (localStorage fra.v3)،
+     والسحابة بتبقى بديل بس — وبنقول للمستخدم مصدر اللي شايفه. */
+  async function loadLiveState() {
+    const live = await NET.appState();
+    state.live = live && live.ok ? live : null;
+    state.liveReason = live && live.ok ? '' : ((live && live.reason) || 'no-answer');
+    return state.live;
+  }
+
   async function loadTags() {
     const note = $('tagsNote');
     if (note) { note.textContent = L('بجيب تاجات أرشيفك…'); note.className = 'hint'; note.dataset.kind = ''; }
+    if (state.live && Array.isArray(state.live.tags)) {
+      state.tags = state.live.tags;
+      state.source = 'app';
+      if (note) {
+        note.textContent = L(state.tags.length + ' تاج من الأرشيف المفتوح — نفس اللي في التطبيق.');
+        note.className = 'hint';
+        note.dataset.kind = '';
+      }
+      renderTags();
+      return;
+    }
     const res = await NET.listTags();
     if (!res.ok) {
       state.tags = [];
@@ -143,8 +163,8 @@
     state.tags = res.tags || [];
     if (note) {
       note.textContent = state.tags.length
-        ? L(state.tags.length + ' تاج من أرشيفك — دوس على اللي عايزه.')
-        : L('أرشيفك مفيهوش تاجات لسه — اكتب أول تاج تحت.');
+        ? L(state.tags.length + ' تاج من نسخة السحابة — افتح تاب الأرشيف عشان أشوف نفس اللي شايفه بالظبط.')
+        : L('مفيش تاجات في نسخة السحابة — افتح تاب الأرشيف عشان أقرا تاجاتك الحقيقية.');
       note.className = 'hint';
       note.dataset.kind = '';
     }
@@ -169,17 +189,55 @@
   }
 
   async function loadFolders() {
-    const res = await NET.listFolders();
-    state.folders = res.ok ? (res.folders || []) : [];
+    const live = state.live && Array.isArray(state.live.folders) ? state.live.folders : null;
+    let ok = true;
+    if (live) {
+      state.folders = live;
+      state.folderSource = 'app';
+    } else {
+      const res = await NET.listFolders();
+      ok = !!res.ok;
+      state.folders = res.ok ? (res.folders || []) : [];
+      state.folderSource = 'cloud';
+      if (!res.ok && $('folderSel')) $('folderSel').disabled = true;
+    }
     fillSelect($('folderSel'), state.folders, L('بدون فولدر'));
-    if (!res.ok && $('folderSel')) $('folderSel').disabled = true;
+    const fn = $('folderNote');
+    if (fn) {
+      fn.textContent = !ok ? L('مش قادر أجيب فولدراتك دلوقتي.')
+        : live
+          ? (state.folders.length ? L(state.folders.length + ' فولدر من الأرشيف المفتوح (نفس اللي في التطبيق).')
+            : L('الأرشيف المفتوح مفيهوش فولدرات — دوس «+ فولدر» واعمل أول واحد.'))
+          : (state.folders.length ? L(state.folders.length + ' فولدر من نسخة السحابة — افتح تاب الأرشيف عشان أشوف نفس اللي شايفه.')
+            : L('مش لاقي تاب الأرشيف مفتوح، ونسخة السحابة فيها صفر فولدرات — افتح الأرشيف عشان أقرا فولدراتك الحقيقية.'));
+      fn.dataset.kind = !ok ? 'bad' : (live ? '' : 'bad');
+    }
   }
 
   async function loadSections() {
-    const res = await NET.listSections();
-    state.sections = res.ok ? (res.sections || []) : [];
+    const live = state.live && Array.isArray(state.live.sections) ? state.live.sections : null;
+    let ok = true;
+    if (live) {
+      state.sections = live;
+      state.sectionSource = 'app';
+    } else {
+      const res = await NET.listSections();
+      ok = !!res.ok;
+      state.sections = res.ok ? (res.sections || []) : [];
+      state.sectionSource = 'cloud';
+      if (!res.ok && $('sectionSel')) $('sectionSel').disabled = true;
+    }
     fillSelect($('sectionSel'), state.sections, L('بدون قسم'));
-    if (!res.ok && $('sectionSel')) $('sectionSel').disabled = true;
+    const sn = $('sectionNote');
+    if (sn) {
+      sn.textContent = !ok ? L('مش قادر أجيب أقسامك دلوقتي.')
+        : live
+          ? (state.sections.length ? L(state.sections.length + ' قسم من الأرشيف المفتوح (نفس اللي في التطبيق).')
+            : L('الأرشيف المفتوح مفيهوش أقسام — دوس «+ قسم» واعمل أول واحد.'))
+          : (state.sections.length ? L(state.sections.length + ' قسم من نسخة السحابة — افتح تاب الأرشيف عشان أشوف نفس اللي شايفه.')
+            : L('مش لاقي تاب الأرشيف مفتوح، ونسخة السحابة فيها صفر أقسام — افتح الأرشيف عشان أقرا أقسامك الحقيقية.'));
+      sn.dataset.kind = !ok ? 'bad' : (live ? '' : 'bad');
+    }
   }
 
   async function makeFolder() {
@@ -204,6 +262,117 @@
     await loadSections();
     $('sectionSel').value = res.section.id;
     setStatus(L('اتعمل القسم «' + res.section.name + '» واتختار.'), 'ok');
+  }
+
+  /* ===== v181: AI — مزوّد، مفتاح، اختبر، وتعبئة تلقائية (من غير حفظ تلقائي) ===== */
+  function aiStatus(msg, kind) {
+    const el = $('aiStatus');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.dataset.kind = kind || '';
+  }
+
+  function fillProviders() {
+    const sel = $('aiProvider');
+    if (!sel) return;
+    sel.innerHTML = '';
+    const provs = (NET.PROVIDERS || {});
+    Object.keys(provs).forEach((k) => {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = provs[k].label || k;
+      sel.appendChild(o);
+    });
+    sel.value = state.ai.provider || 'gemini';
+  }
+
+  function fillModels(models, selected) {
+    const sel = $('aiModel');
+    if (!sel) return;
+    sel.innerHTML = '';
+    (models || []).forEach((m) => {
+      const o = document.createElement('option');
+      o.value = m.id;
+      o.textContent = m.label && m.label !== m.id ? m.label + ' — ' + m.id : m.id;
+      sel.appendChild(o);
+    });
+    if (selected && (models || []).some((m) => m.id === selected)) sel.value = selected;
+  }
+
+  async function saveAi() {
+    state.ai.provider = ($('aiProvider') || {}).value || 'gemini';
+    state.ai.key = ($('aiKey') || {}).value || '';
+    state.ai.model = ($('aiModel') || {}).value || '';
+    await NET.setAiConfig({ provider: state.ai.provider, key: state.ai.key, model: state.ai.model });
+  }
+
+  async function loadAi() {
+    fillProviders();
+    const cfg = await NET.aiConfig();
+    if (cfg) {
+      state.ai.provider = cfg.provider || 'gemini';
+      state.ai.key = cfg.key || '';
+      state.ai.model = cfg.model || '';
+      if ($('aiProvider')) $('aiProvider').value = state.ai.provider;
+      if ($('aiKey')) $('aiKey').value = state.ai.key;
+      if (state.ai.model) fillModels([{ id: state.ai.model, label: state.ai.model }], state.ai.model);
+    }
+    if (state.ai.key) aiStatus(L('مفتاح محفوظ على جهازك — دوس «اختبر المفتاح» للتأكد.'), '');
+    else aiStatus(L('حط مفتاح المزوّد، وبعدها «اختبر المفتاح» عشان نتأكد إنه شغال.'), '');
+  }
+
+  async function testAiKey() {
+    await saveAi();
+    if (!state.ai.key) { aiStatus(L('اكتب المفتاح الأول.'), 'bad'); return; }
+    aiStatus(L('بجرّب المفتاح نداء حقيقي…'), '');
+    const res = await NET.testKey(state.ai.provider, state.ai.key, state.ai.model);
+    if (!res.ok) {
+      aiStatus((res.reason === 'bad-key' ? L('المفتاح مرفوض — اتأكد إنه صح وإنه لـ') + ' ' + ((NET.PROVIDERS[state.ai.provider] || {}).label || state.ai.provider) : (res.message || L('المفتاح مش شغال'))), 'bad');
+      return;
+    }
+    state.ai.models = res.models || [];
+    state.ai.model = res.model || '';
+    fillModels(state.ai.models, state.ai.model);
+    await saveAi();
+    aiStatus(L('المفتاح شغال ✓ — ' + state.ai.models.length + ' موديل متاح، واخترت ' + state.ai.model), 'ok');
+  }
+
+  async function aiAutofill() {
+    await saveAi();
+    if (!state.ai.key) { aiStatus(L('محتاج مفتاح شغال الأول (اختبر المفتاح).'), 'bad'); return; }
+    aiStatus(L('بقرا الريل وبختار من أرشيفك…'), '');
+    const res = await NET.aiFill({
+      provider: state.ai.provider, key: state.ai.key, model: state.ai.model,
+      title: ($('title') || {}).value || state.item.title,
+      desc: state.item.desc || '',
+      url: state.item.url || '',
+      tags: state.tags, folders: state.folders, sections: state.sections
+    });
+    if (!res.ok) {
+      aiStatus(res.reason === 'bad-key' ? L('المفتاح باظ أو انتهى — جرّب مفتاح تاني.') : (res.message || L('التعبئة فشلت')), 'bad');
+      return;
+    }
+    // التاجات: الموجود بيتعلّم، والجديد بيتضاف كشريحة قابلة للمسح (مفيش حفظ تلقائي)
+    (res.tags || []).forEach((name) => {
+      const hit = state.tags.find((t) => String(t.key).toLowerCase() === String(name).toLowerCase() || String(t.name || '').toLowerCase() === String(name).toLowerCase());
+      if (hit) { if (state.selected.indexOf(hit.key) === -1) state.selected.push(hit.key); }
+      else {
+        const fresh = { key: name, name: name, color: '', fresh: true };
+        state.tags.push(fresh);
+        if (state.selected.indexOf(name) === -1) state.selected.push(name);
+      }
+    });
+    renderTags();
+    // الفولدر/القسم: لو موجود بيتختار، ولو مش موجود بيظهر كاقتراح جاهز لزرار +
+    if (res.folder) { $('folderSel').value = (state.folders.find((f) => f.name === res.folder) || {}).id || ''; }
+    if (res.folderHint) { $('newFolder').value = res.folderHint; $('newFolderRow').hidden = false; }
+    if (res.section) { $('sectionSel').value = (state.sections.find((s) => s.name === res.section) || {}).id || ''; }
+    if (res.sectionHint) { $('newSection').value = res.sectionHint; $('newSectionRow').hidden = false; }
+    if (res.note) {
+      const n = $('notes');
+      n.value = n.value ? (n.value + '\n' + res.note) : res.note;
+    }
+    aiStatus(L('اتعبتت من الـAI — راجع التاجات والفولدر والملاحظة، عدّل اللي تحبه، وبعدين دوس «احفظ». محفظتش حاجة لوحدي.'), 'ok');
   }
 
   /* v180: المصغرة = غلاف الريل الحقيقي (og:image عبر jina)، وإلا placeholder محايد */
@@ -248,6 +417,7 @@
     $('pass').value = '';
     $('signOut2').textContent = '';
     await refreshWho();
+    await loadLiveState();
     await loadTags();
     await loadFolders();
     await loadSections();
@@ -288,8 +458,16 @@
       setStatus(msg, 'bad');
       return;
     }
-    setStatus(L('اتحفظ ✓') + ' — ' + (res.already ? L('كان موجود واتحدّث') : L('جديد')) + ' · ' + L('هيظهر في الأرشيف خلال لحظات.'), 'ok');
+    setStatus(L('اتحفظ ✓') + ' — ' + (res.already ? L('كان موجود واتحدّث') : L('جديد')) + ' · ' + L('بيتحدّث في الأرشيف…'), 'ok');
+    // v182: نخلّي تاب الأرشيف يقرا الحفظ على طول (لو هو مش بيتفرج على ريل)
+    const refreshed = await NET.refreshArchiveTab();
+    if (refreshed && refreshed.ok) setStatus(L('اتحفظ ✓ وظهر في تاب الأرشيف المفتوح.'), 'ok');
+    else if (refreshed && refreshed.reason === 'watching') setStatus(L('اتحفظ ✓ — اعمل refresh لتاب الأرشيف بعد ما تخلص الفيديو.'), 'ok');
+    else setStatus(L('اتحفظ ✓ — هيظهر لما تعمل refresh لتاب الأرشيف.'), 'ok');
+    await loadLiveState();
     await loadTags();
+    await loadFolders();
+    await loadSections();
   }
 
   /* ===== الإقلاع ===== */
@@ -321,7 +499,7 @@
       };
     }
     if (pending && pending.error) setStatus(L('الإضافة واجهت مشكلة: ') + pending.error, 'bad');
-    state.item = { url: pending.url || '', title: pending.title || '', thumb: pending.thumb || '', thumbSource: pending.thumbSource || '' };
+    state.item = { url: pending.url || '', title: pending.title || '', desc: pending.desc || '', thumb: pending.thumb || '', thumbSource: pending.thumbSource || '' };
     $('url').value = state.item.url;
     $('title').value = state.item.title;
     if (!state.item.thumb) setStatus(L('الصفحة مفيهاش صورة — بنعمل مصغرة من الرابط'), '');
@@ -332,9 +510,11 @@
     renderThumb();
     await refreshWho();
     // v180: بنحمّل دايمًا — لو مش داخل، loadTags بتقول «مش داخل» بدل ما تسيب البانل فاضي بلا تفسير
+    await loadLiveState();
     await loadTags();
     await loadFolders();
     await loadSections();
+    await loadAi();
     void fixPoster();
     if (!state.item.url) setStatus(L('مفيش رابط — اقفل النافذة واعمل كليك يمين على الريل تاني.'), 'bad');
   }
@@ -348,6 +528,11 @@
     else setStatus(L('مفيش جلسة في الأرشيف — افتح الأرشيف وسجّل دخول فيه الأول.'), 'bad');
   });
   if ($('tagSearch')) $('tagSearch').addEventListener('input', () => { state.tagQuery = $('tagSearch').value; renderTags(); });
+  if ($('aiTest')) $('aiTest').addEventListener('click', testAiKey);
+  if ($('aiFill')) $('aiFill').addEventListener('click', aiAutofill);
+  if ($('aiProvider')) $('aiProvider').addEventListener('change', async () => { state.ai.provider = $('aiProvider').value; state.ai.model = ''; if ($('aiModel')) $('aiModel').innerHTML = ''; await saveAi(); aiStatus(L('غيّرت المزوّد — دوس «اختبر المفتاح».'), ''); });
+  if ($('aiKey')) $('aiKey').addEventListener('change', saveAi);
+  if ($('aiModel')) $('aiModel').addEventListener('change', saveAi);
   if ($('newFolderBtn')) $('newFolderBtn').addEventListener('click', () => { $('newFolderRow').hidden = !$('newFolderRow').hidden; });
   if ($('newFolderSave')) $('newFolderSave').addEventListener('click', makeFolder);
   if ($('newSectionBtn')) $('newSectionBtn').addEventListener('click', () => { $('newSectionRow').hidden = !$('newSectionRow').hidden; });
@@ -359,6 +544,6 @@
   $('url').addEventListener('input', () => { state.item.url = $('url').value.trim(); if (!state.item.thumb) renderThumb(); });
   $('title').addEventListener('input', () => { state.item.title = $('title').value; });
 
-  window.FRA_PANEL = { state, save, signIn, loadTags, loadFolders, loadSections, makeFolder, makeSection, addNewTag, renderTags, fixPoster, boot };
+  window.FRA_PANEL = { state, save, signIn, loadLiveState, loadTags, loadFolders, loadSections, makeFolder, makeSection, addNewTag, renderTags, fixPoster, boot, loadAi, testAiKey, aiAutofill, saveAi };
   boot();
 })();
