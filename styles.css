@@ -3025,3 +3025,57 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 }
 .tagbar-row #tagBar .chip[aria-pressed="true"] .count { background: rgba(0, 0, 0, .45); }
 .tagbar-row #tagBar .chip[aria-pressed="true"] .tag-dot { background: #fff; }
+
+/* ===== v171: شريط أدوات المشغل — مجموعات واضحة بدل صف مزنوق =====
+   صف ١: السرعة (مجموعة لوحدها، أزرار بحجم موحّد)
+   صف ٢: التحكم (تكرار/كتم/إعادة/سينما/ملء الشاشة) بحجم موحّد
+   صف ٣: الملاحظة سطر لوحدها
+   والمشغل نفسه محجوز له مكان فوق الشريط، فمفيش أي حاجة فوق الفيديو. */
+.stage-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "rate actions" "hint hint";
+  align-items: center; gap: 8px 14px;
+  padding: 10px 12px; border-radius: 14px;
+}
+.stage-tools .st-rate { grid-area: rate; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.stage-tools .st-actions { grid-area: actions; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; margin-inline-start: 0; }
+.stage-tools .st-hint {
+  grid-area: hint; margin: 0; padding-top: 7px; font-size: 11px; line-height: 1.7;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+/* حجم موحّد لكل الأزرار: نفس الارتفاع ونفس نصف القطر */
+.stage-tools .st-chip,
+.stage-tools .st-btn {
+  height: 30px; min-width: 42px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 600; line-height: 1; border-radius: 9px;
+  box-sizing: border-box;
+}
+.stage-tools .st-chip { min-width: 44px; font-variant-numeric: tabular-nums; }
+.stage-tools .st-btn { min-width: 0; }
+.stage-tools .st-label { font-size: 11px; opacity: .65; margin-inline-end: 3px; }
+.stage-tools .st-lock { font-size: 11px; opacity: .8; }
+/* المشغل مش بيدخل تحت الشريط: بنحجز له المكان */
+.watch-stage.is-own .stage-frame { bottom: 132px; }
+@media (max-width: 900px) {
+  .watch-stage.is-own .stage-frame { bottom: 150px; }
+}
+/* الموبايل: الشريط ٣ صفوف، كل مجموعة سطر، والأزرار بتلتف بدل ما تتزنق */
+@media (max-width: 620px) {
+  .stage-tools {
+    grid-template-columns: 1fr;
+    grid-template-areas: "rate" "actions" "hint";
+    gap: 7px; padding: 9px 10px;
+  }
+  .stage-tools .st-rate { justify-content: flex-start; row-gap: 6px; }
+  .stage-tools .st-actions { flex-wrap: wrap; justify-content: flex-start; row-gap: 6px; }
+  .stage-tools .st-chip, .stage-tools .st-btn { height: 32px; }
+  .stage-tools .st-hint { padding-top: 6px; font-size: 10.5px; }
+  .watch-stage.is-own .stage-frame { bottom: 196px; }
+}
+/* مشغل فيسبوك الرسمي (iframe): مفيش سرعة ولا تقديم من برّه — سطر واحد مرتب */
+.stage-tools.is-fb { grid-template-areas: "actions" "hint"; grid-template-columns: 1fr; }
+.stage-tools.is-fb .st-rate { display: none; }
+.stage-tools.is-fb .st-actions { flex-wrap: wrap; justify-content: flex-start; }
+.stage-tools.is-fb .st-hint { white-space: normal; overflow: visible; text-overflow: clip; }

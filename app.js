@@ -4559,12 +4559,21 @@
   function deleteEntry(id) {
     const entry = findEntry(id);
     if (!entry) return;
+    // v171: لو بتحذف من صفحة الريل، بنروح للريل اللي بعده في نفس القائمة مش لشاشة فاضية
+    const wasWatching = route.view === 'watch' && route.id === id;
+    let nextId = '';
+    if (wasWatching) {
+      const ids = navIds(entry);
+      const idx = ids.indexOf(id);
+      if (idx !== -1 && ids.length > 1) nextId = ids[idx + 1] || ids[idx - 1] || '';
+      if (nextId === id) nextId = '';
+    }
     F.moveToTrash(state, id, new Date().toISOString());
     // v139: الحذف لازم يتعلّم بتومبستون، وإلا المزامنة بتنزّل الريل تاني بعد دقيقة
     addTombstone(id);
     save();
     updateTrashBadge();
-    if (route.view === 'watch' && route.id === id) navigateTo('#/');
+    if (wasWatching) { if (nextId) navigateTo('#/watch/' + nextId); else navigateTo('#/'); }
     else if (route.view === 'trash') renderTrash();
     else renderGrid();
     toast(L('اتحذف: ' + (entry.title || 'ريل') + ' — في السلة', 'Deleted: ' + (entry.title || 'reel') + ' — in the trash'), 'warn', 8000).action(L('تراجع', 'Undo'), () => {
@@ -7011,7 +7020,11 @@
         const ae = document.activeElement;
         const tag = (ae && ae.tagName ? ae.tagName : '').toUpperCase();
         const inStage = !!(ae && ae.closest && ae.closest('#watchFrame'));
-        if (F.navKeyBlocked({ tag: tag, inStage: inStage, modal: !!document.querySelector('.swal2-container') })) return;
+        const modal = !!document.querySelector('.swal2-container');
+        // v171: في صفحة الريل الأسهم بتنقّل بين الريلز حتى لو التركيز على الفيديو أو جوه المشغل
+        // (قبل كده كانت بتتلغى لو الفيديو عليه focus، فكانت بتبان «مش شغالة»)
+        if (modal) return;
+        if (route.view !== 'watch' && F.navKeyBlocked({ tag: tag, inStage: inStage, modal: modal })) return;
         const delta = ev.key === 'ArrowLeft' ? 1 : -1; // RTL: شمال = التالي
         if (route.view === 'watch') { ev.preventDefault(); stepWatch(delta); }
         else if (state.entries.length) {
@@ -7025,6 +7038,8 @@
           cards[nextIndex].scrollIntoView({ block: 'nearest' });
         }
       }
+      if (route.view === 'watch' && (ev.key === 'PageDown' || ev.key === ']')) { ev.preventDefault(); stepWatch(1); return; }
+      if (route.view === 'watch' && (ev.key === 'PageUp' || ev.key === '[')) { ev.preventDefault(); stepWatch(-1); return; }
       if (route.view === 'grid' && (ev.key === 'PageDown' || ev.key === ']')) { ev.preventDefault(); gotoPage(filter.page + 1); return; }
       if (route.view === 'grid' && (ev.key === 'PageUp' || ev.key === '[')) { ev.preventDefault(); gotoPage(filter.page - 1); return; }
       if (ev.key === 'Enter' && route.view === 'grid' && document.activeElement && document.activeElement.classList.contains('vcard')) {

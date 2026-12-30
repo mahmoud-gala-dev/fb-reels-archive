@@ -1603,15 +1603,46 @@ test('v164: ArrowLeft = التالي وArrowRight = السابق في صفحة �
   assert.equal(app.route().id, 'n1', 'يمين = السابق');
 });
 
-test('v164: الأسهم مش بتنقّل لما التركيز جوه المسرح', async () => {
-  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'm1' }), entry({ id: 'm2' })], prefs: {} } });
+test('v171: الأسهم بتنقّل بين الريلز حتى لو التركيز جوه المسرح أو على الفيديو', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'm1' }), entry({ id: 'm2' }), entry({ id: 'm3' })], prefs: {} } });
   app.navigateTo('#/watch/m1');
   await new Promise((r) => setTimeout(r, 80));
   const frame = doc.getElementById('watchFrame');
   const btn = doc.createElement('button');
   frame.appendChild(btn);
   btn.focus();
+  // شمال = التالي في RTL
   doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 120));
+  assert.notEqual(app.route().id, 'm1', 'الشمال نقّل للريل التاني: ' + app.route().id);
+  // PageDown كمان = التالي
+  const before = app.route().id;
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 120));
+  assert.notEqual(app.route().id, before, 'PageDown نقّل كمان');
+});
+
+test('v171: لو التركيز على الفيديو نفسه، الأسهم لسه بتنقّل (مش بتتلغى)', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'v1' }), entry({ id: 'v2' }), entry({ id: 'v3' })], prefs: {} } });
+  app.navigateTo('#/watch/v2');
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(app.route().id, 'm1', 'فضل على نفس الريل');
+  const vid = doc.createElement('video');
+  vid.className = 'stage-video';
+  doc.getElementById('watchFrame').appendChild(vid);
+  vid.focus();
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(app.route().id, 'v1', 'اليمين = السابق نقّل: ' + app.route().id);
+});
+
+test('v171: الحذف من صفحة الريل بينقل للريل اللي بعده مش لشاشة فاضية', async () => {
+  const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'd1' }), entry({ id: 'd2' }), entry({ id: 'd3' })], prefs: {} } });
+  app.navigateTo('#/watch/d2');
+  await new Promise((r) => setTimeout(r, 100));
+  doc.getElementById('watchDelete').click();
+  await new Promise((r) => setTimeout(r, 200));
+  const r = app.route();
+  assert.equal(r.view, 'watch', 'لسه في المشغل');
+  assert.equal(r.id, 'd3', 'راح للريل اللي بعده');
+  assert.equal(app.state().entries.some((e) => e.id === 'd2'), false, 'الريل اتشال من القائمة');
 });
