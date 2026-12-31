@@ -64,6 +64,8 @@
       'commentList', 'commentCount', 'commentAdd', 'watchDescBlock', 'watchDesc', 'viewSearch', 'stageTools', 'stLockNote', 'stOpen', 'stHint', 'sqTagSelect', 'sqDates', 'sqDatesClear',
       'watchPrev', 'watchNext', 'watchPos', 'watchOpen', 'watchNote', 'watchDescHead', 'statusLeft', 'stSwipe', 'stSwipeTop', 'stSwipeHint', 'watchStage',
       'selBar', 'selCount', 'selFolder', 'selSection', 'selDelete', 'selClear', 'selToggle',
+      'selAll', 'orgBtn', 'playCollection', 'watchPlaylist', 'watchPlaylistKind', 'watchPlaylistName',
+      'watchPlaylistPos', 'watchPlaylistAuto', 'watchPlaylistStop',
       'watchFolder', 'watchSection', 'watchTagInput', 'tagChipsWatch', 'watchTagSuggest', 'related', 'relatedList',
       'txExtract', 'txSummarize', 'txCopy', 'txToNote', 'txStatus', 'txKeyBox', 'txProvider', 'txKey', 'txKeyTest', 'txKeyOut', 'txText', 'txDrop', 'txPick', 'txFile',
       'resBlock', 'resList', 'resForm', 'resUrl', 'resUrlRow', 'resLang', 'resCode', 'resCodeRow', 'resTitleIn', 'resSave', 'resCancel', 'resHint', 'resToggle', 'resAddLink', 'resAddCode', 'resCount',
@@ -123,7 +125,7 @@
     return /^https?:\/\//i.test(remote) ? remote : '';
   }
   const busy = new Set();
-  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '' };
+  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '', noSection: false, noFolder: false };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
@@ -1127,6 +1129,11 @@
     if (filter.untagged) list = list.filter((e) => !(e.tags || []).length);
     if (filter.folder) list = list.filter((e) => (e.folderId || '') === filter.folder);
     if (filter.section) list = list.filter((e) => (e.sectionId || '') === filter.section);
+    /* v216: فلترة التنظيم — «بدون قسم/فولدر بس» أو إخفاء اللي من غيرهم */
+    if (filter.noSection) list = list.filter((e) => !(e.sectionId || ''));
+    else if (state.prefs && state.prefs.hideNoSection) list = list.filter((e) => !!(e.sectionId || ''));
+    if (filter.noFolder) list = list.filter((e) => !(e.folderId || ''));
+    else if (state.prefs && state.prefs.hideNoFolder) list = list.filter((e) => !!(e.folderId || ''));
     if (useIdx && !parsed.sort) {
       const ranked = applyIndexToList(list, parsed.text);
       if (ranked) return ranked;
@@ -1783,6 +1790,11 @@
     els.selBar.hidden = !selectMode;
     if (els.selToggle) els.selToggle.setAttribute('aria-pressed', selectMode ? 'true' : 'false');
     if (els.selCount) els.selCount.textContent = selection.size + ' محدد';
+    if (els.selAll) {
+      const total = selectMode ? viewIds.length : 0;
+      els.selAll.disabled = total === 0;
+      els.selAll.textContent = total && selection.size >= total ? 'إلغاء تحديد الكل' : 'تحديد الكل';
+    }
     [els.selFolder, els.selSection, els.selDelete, els.selTag, els.selFav, els.selExport].forEach((b) => { if (b) b.disabled = selection.size === 0; });
   }
 
@@ -1819,20 +1831,26 @@
       b.addEventListener('click', () => { closeCtx(); fn(); });
       menu.appendChild(b);
     };
-    list.forEach((c) => item(c.name + ' · ' + collCount(kind, c.id), () => {
-      collAssign(kind, c.id, Array.from(selection));
-      toast((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + c.name, 'ok', 3000);
+    const apply = (cid, name) => {
+      const ids = Array.from(selection);
+      if (!ids.length) return;
+      const before = bulkAssign(kind, cid, ids);
       selection.clear(); renderSelBar(); refreshCurrentView();
-    }));
+      toastUndo((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + name + ' · ' + before.length + ' ريل', () => {
+        undoBulkAssign(kind, before);
+        refreshCurrentView();
+      });
+    };
+    item(kind === 'folder' ? 'بدون فولدر (شيلهم من الفولدر)' : 'بدون قسم (شيلهم من القسم)', () => apply('', kind === 'folder' ? 'بدون فولدر' : 'بدون قسم'));
     if (list.length) { const hr = document.createElement('hr'); menu.appendChild(hr); }
+    list.forEach((c) => item(c.name + ' · ' + collCount(kind, c.id), () => apply(c.id, c.name)));
+    if (list.length) { const hr2 = document.createElement('hr'); menu.appendChild(hr2); }
     item(kind === 'folder' ? '＋ فولدر جديد' : '＋ قسم جديد', async () => {
       const name = await swPrompt({ title: kind === 'folder' ? L('اسم الفولدر الجديد', 'New folder name') : L('اسم القسم الجديد', 'New section name') });
       if (!name) return;
       const made = collCreate(kind, name);
       if (!made) return;
-      collAssign(kind, made.id, Array.from(selection));
-      toast((kind === 'folder' ? 'اتحفظ في فولدر: ' : 'اتحفظ في قسم: ') + made.name, 'ok', 3000);
-      selection.clear(); renderSelBar(); refreshCurrentView();
+      apply(made.id, made.name);
     });
     menu.hidden = false;
     const r = menu.getBoundingClientRect();
@@ -1842,6 +1860,8 @@
 
   function renderGrid() {
     renderArchiveChip();
+    renderCollectionPlay();
+    renderOrgBtn();
     renderResumeRow();
     renderOnDayRow();
     renderMonths();
@@ -1875,7 +1895,7 @@
       $('.art-empty', els.empty).firstElementChild.setAttribute('href', '#art-reel');
     }
 
-    const active = filter.tags.length > 0 || !!filter.query || state.prefs.onlyFav || !!filter.source;
+    const active = filter.tags.length > 0 || !!filter.query || state.prefs.onlyFav || !!filter.source || orgFilterOn() || !!filter.folder || !!filter.section;
     els.clearFilters.hidden = !active;
     if (active && hasEntries) {
       els.filterNote.hidden = false;
@@ -1883,6 +1903,12 @@
       if (filter.query) bits.push('بحث: «' + filter.query + '»');
       if (filter.tags.length) bits.push('تاجات: ' + filter.tags.join('، '));
       if (state.prefs.onlyFav) bits.push('المفضلة بس');
+      if (filter.folder) bits.push('فولدر: ' + (collName('folder', filter.folder) || '—'));
+      if (filter.section) bits.push('قسم: ' + (collName('section', filter.section) || '—'));
+      if (filter.noSection) bits.push('بدون قسم بس');
+      if (filter.noFolder) bits.push('بدون فولدر بس');
+      if (state.prefs.hideNoSection && !filter.noSection) bits.push('مخفي: اللي من غير قسم');
+      if (state.prefs.hideNoFolder && !filter.noFolder) bits.push('مخفي: اللي من غير فولدر');
       if (filter.source) bits.push('المصدر: ' + ({ youtube: 'يوتيوب', facebook: 'فيسبوك', reels: 'ريلز' }[filter.source] || filter.source));
       els.filterNote.innerHTML = L('بتعرض ', 'Showing ') + bdi(paged.from + '–' + paged.to) + L(' من ', ' of ') + paged.total + L(' (من ' + state.entries.length + ')', ' (of ' + state.entries.length + ')') + ' — ' + esc(bits.join(' · '));
     } else {
@@ -1948,8 +1974,10 @@
   }
 
   function clearFilters() {
-    filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: filter.size || 12, source: '' };
+    filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: filter.size || 12, source: '', noSection: false, noFolder: false };
     state.prefs.onlyFav = false;
+    state.prefs.hideNoSection = false;
+    state.prefs.hideNoFolder = false;
     els.search.value = '';
     els.onlyFav.checked = false;
     save();
@@ -2466,11 +2494,12 @@
     els.watchNext.title = i === -1
       ? 'الريل ده مش جوه القائمة الحالية — ارجع للشبكة'
       : (i >= navs.length - 1 ? 'ده آخر ريل في القائمة' : 'الريل اللي بعده');
+    renderPlaylistBar();
     if (pendingEditId && pendingEditId === entry.id) {
       pendingEditId = '';
       openEdit(entry.id);
     }
-    setStatus(esc(entry.title || 'ريل') + (i >= 0 ? ' · ' + bdi((i + 1) + '/' + viewIds.length) : ''));
+    setStatus(esc(entry.title || 'ريل') + (i >= 0 ? ' · ' + bdi((i + 1) + '/' + navs.length) : ''));
   }
 
   /** قدرات المشغل للرابط الحالي: سرعة/تكرار/كتم + مصدر التشغيل */
@@ -5624,6 +5653,8 @@
   /** v156: قائمة التنقّل — لو الذاكرة فاضية أو الريل مش جواها (ريفريش/فلتر) بنحسبها من العرض الحالي */
   function navIds(entry) {
     const id = (entry && entry.id) || route.id;
+    /* v216: لو في فولدر/قسم شغّال، التنقّل بيفضل جواه لحد ما يتوقف */
+    if (playlistActive() && playlist.ids.indexOf(id) !== -1) return playlist.ids;
     if (viewIds.length && viewIds.indexOf(id) !== -1) return viewIds;
     const ids = currentView().map((e) => e.id);
     if (ids.indexOf(id) !== -1 || !viewIds.length) viewIds = ids;
@@ -5644,7 +5675,7 @@
     const entry = findEntry(route.id);
     let ids = navIds(entry);
     // v203: لو القائمة الحالية فيها ريل واحد (فتح من لينك أو من فلتر ضيّق) بنكمّل على كل الأرشيف
-    if (ids.length <= 1 && state.entries.length > 1) {
+    if (!playlistActive() && ids.length <= 1 && state.entries.length > 1) {
       const all = state.entries.map((e) => e.id);
       const at = all.indexOf(String(route.id));
       ids = at > -1 ? all : all;
@@ -8138,6 +8169,36 @@
       const r = ev.currentTarget.getBoundingClientRect();
       setTimeout(() => openCollMenu('section', r.left, r.top), 0);
     });
+    if (els.selAll) els.selAll.addEventListener('click', () => {
+      const ids = viewIds.slice();
+      if (!ids.length) return;
+      if (selection.size >= ids.length) selection.clear();
+      else ids.forEach((id) => selection.add(id));
+      if (route.view === 'search') renderSearch(); else renderGrid();
+    });
+    if (els.playCollection) els.playCollection.addEventListener('click', () => {
+      const kind = els.playCollection.dataset.kind;
+      const id = els.playCollection.dataset.id;
+      if (kind && id) playCollection(kind, id);
+    });
+    if (els.orgBtn) els.orgBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const r = ev.currentTarget.getBoundingClientRect();
+      setTimeout(() => openOrgMenu(r.left, r.bottom), 0);
+    });
+    if (els.watchPlaylistAuto) els.watchPlaylistAuto.addEventListener('click', togglePlaylistAuto);
+    if (els.watchPlaylistStop) els.watchPlaylistStop.addEventListener('click', stopPlaylist);
+    /* v216: التشغيل المتواصل — لما فيديو مباشر يخلص، نكمّل على اللي بعده في نفس الفولدر/القسم.
+       مشغل فيسبوك في iframe مبيعلّمش بالنهاية، فالسهم/زرار التالي هو اللي بيكمّل معاه. */
+    document.addEventListener('ended', (ev) => {
+      const v = ev.target;
+      if (!v || v.tagName !== 'VIDEO') return;
+      if (!playlistActive() || !playlist.auto) return;
+      if (route.view !== 'watch') return;
+      const i = playlist.ids.indexOf(route.id);
+      if (i === -1 || i >= playlist.ids.length - 1) return;
+      setTimeout(() => { if (route.view === 'watch') stepWatch(1); }, 700);
+    }, true);
     if (els.selDelete) els.selDelete.addEventListener('click', async () => {
       const ids = Array.from(selection);
       if (!ids.length) return;
@@ -8742,6 +8803,192 @@
     return state.entries.filter((e) => (e[field] || '') === id).length;
   }
 
+  /* ===== v216: تشغيل فولدر/قسم + فلترة التنظيم + إسناد جماعي بتراجع ===== */
+  let playlist = null;
+
+  function unassignedCount(kind) {
+    const field = collField(kind);
+    return state.entries.filter((e) => !(e[field] || '')).length;
+  }
+
+  function filterCollection(kind, id) {
+    if (kind === 'folder') {
+      filter.folder = filter.folder === id ? '' : id;
+      if (filter.folder) filter.noFolder = false;
+    } else {
+      filter.section = filter.section === id ? '' : id;
+      if (filter.section) filter.noSection = false;
+    }
+    filter.page = 1;
+    navigateTo('#/');
+    renderGrid();
+  }
+
+  function toggleUnassigned(kind) {
+    const key = kind === 'folder' ? 'noFolder' : 'noSection';
+    filter[key] = !filter[key];
+    if (filter[key]) {
+      if (kind === 'folder') { filter.folder = ''; filter.noSection = false; }
+      else { filter.section = ''; filter.noFolder = false; }
+    }
+    filter.page = 1;
+    navigateTo('#/');
+    renderGrid();
+    toast(filter[key]
+      ? (kind === 'folder' ? 'بتعرض اللي من غير فولدر بس' : 'بتعرض اللي من غير قسم بس')
+      : 'رجعت تعرض الكل', 'ok', 2400);
+  }
+
+  function toggleHide(kind) {
+    state.prefs = state.prefs || {};
+    const key = kind === 'folder' ? 'hideNoFolder' : 'hideNoSection';
+    state.prefs[key] = !state.prefs[key];
+    if (state.prefs[key]) {
+      if (kind === 'folder') filter.noFolder = false; else filter.noSection = false;
+    }
+    save();
+    filter.page = 1;
+    renderGrid();
+    toast((state.prefs[key] ? 'بخفي ' : 'برجّع ') + (kind === 'folder' ? 'اللي من غير فولدر' : 'اللي من غير قسم'), 'ok', 2400);
+  }
+
+  function clearOrgFilter() {
+    filter.noSection = false;
+    filter.noFolder = false;
+    if (state.prefs) { state.prefs.hideNoSection = false; state.prefs.hideNoFolder = false; }
+    save();
+    filter.page = 1;
+    renderGrid();
+  }
+
+  function orgFilterOn() {
+    return !!(filter.noSection || filter.noFolder ||
+      (state.prefs && (state.prefs.hideNoSection || state.prefs.hideNoFolder)));
+  }
+
+  function renderOrgBtn() {
+    if (!els.orgBtn) return;
+    const on = orgFilterOn();
+    els.orgBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    els.orgBtn.textContent = on ? 'تنظيم · مفعّل' : 'تنظيم';
+  }
+
+  function openOrgMenu(x, y) {
+    const menu = els.ctxMenu;
+    if (!menu) return;
+    menu.innerHTML = '';
+    const item = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitemcheckbox');
+      b.textContent = label;
+      b.addEventListener('click', () => { closeCtx(); fn(); });
+      menu.appendChild(b);
+    };
+    const hr = () => { const h = document.createElement('hr'); menu.appendChild(h); };
+    const hideS = !!(state.prefs && state.prefs.hideNoSection);
+    const hideF = !!(state.prefs && state.prefs.hideNoFolder);
+    item((filter.noSection ? '✓ ' : '') + 'اللي من غير قسم بس (' + unassignedCount('section') + ')', () => toggleUnassigned('section'));
+    item((filter.noFolder ? '✓ ' : '') + 'اللي من غير فولدر بس (' + unassignedCount('folder') + ')', () => toggleUnassigned('folder'));
+    hr();
+    item((hideS ? '✓ ' : '') + 'إخفاء اللي من غير قسم', () => toggleHide('section'));
+    item((hideF ? '✓ ' : '') + 'إخفاء اللي من غير فولدر', () => toggleHide('folder'));
+    hr();
+    item('مسح فلتر التنظيم', () => clearOrgFilter());
+    menu.hidden = false;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y + 8, window.innerHeight - r.height - 8)) + 'px';
+  }
+
+  function playlistActive() { return !!(playlist && playlist.ids && playlist.ids.length); }
+
+  function renderPlaylistBar() {
+    const box = els.watchPlaylist;
+    if (!box) return;
+    const on = playlistActive() && route.view === 'watch' && playlist.ids.indexOf(route.id) !== -1;
+    box.hidden = !on;
+    if (!on) return;
+    const i = playlist.ids.indexOf(route.id);
+    if (els.watchPlaylistKind) els.watchPlaylistKind.textContent = playlist.kind === 'folder' ? 'فولدر' : 'قسم';
+    if (els.watchPlaylistName) els.watchPlaylistName.textContent = playlist.name;
+    if (els.watchPlaylistPos) els.watchPlaylistPos.textContent = (i + 1) + ' من ' + playlist.ids.length;
+    if (els.watchPlaylistAuto) {
+      els.watchPlaylistAuto.setAttribute('aria-pressed', playlist.auto ? 'true' : 'false');
+      els.watchPlaylistAuto.textContent = playlist.auto ? 'التشغيل المتواصل: شغال' : 'التشغيل المتواصل: مقفول';
+    }
+  }
+
+  /** شغّل كل ريلز فولدر أو قسم بالترتيب، من الأول */
+  function playCollection(kind, id) {
+    const c = collFind(kind, id);
+    if (!c) return false;
+    filter.folder = kind === 'folder' ? id : '';
+    filter.section = kind === 'section' ? id : '';
+    filter.noSection = false;
+    filter.noFolder = false;
+    filter.page = 1;
+    const ids = currentView().map((e) => e.id);
+    if (!ids.length) {
+      toast(kind === 'folder' ? 'الفولدر ده مفيهوش ريلز لسه.' : 'القسم ده مفيهوش ريلز لسه.', 'warn', 3000);
+      renderGrid();
+      return false;
+    }
+    playlist = { kind: kind, id: id, name: c.name, ids: ids.slice(), auto: !(state.prefs && state.prefs.playlistAuto === false) };
+    renderGrid();
+    navigateTo('#/watch/' + ids[0]);
+    toast((kind === 'folder' ? 'شغّال الفولدر: ' : 'شغّال القسم: ') + c.name + ' · ' + ids.length + ' ريل', 'ok', 3000);
+    return true;
+  }
+
+  function stopPlaylist() {
+    playlist = null;
+    renderPlaylistBar();
+    toast('قفلت التشغيل المتواصل.', 'ok', 2200);
+  }
+
+  function togglePlaylistAuto() {
+    if (!playlist) return;
+    playlist.auto = !playlist.auto;
+    state.prefs = state.prefs || {};
+    state.prefs.playlistAuto = playlist.auto;
+    save();
+    renderPlaylistBar();
+  }
+
+  /** إسناد جماعي بتراجع: بيرجّع القيم القديمة لكل ريل */
+  function bulkAssign(kind, id, ids) {
+    const field = collField(kind);
+    const before = (ids || []).map((eid) => {
+      const e = findEntry(eid);
+      return e ? { id: e.id, was: e[field] || '' } : null;
+    }).filter(Boolean);
+    collAssign(kind, id, ids);
+    return before;
+  }
+
+  function undoBulkAssign(kind, before) {
+    const field = collField(kind);
+    (before || []).forEach((b) => { const e = findEntry(b.id); if (e) e[field] = b.was; });
+    save();
+  }
+
+  function renderCollectionPlay() {
+    const btn = els.playCollection;
+    if (!btn) return;
+    const kind = filter.folder ? 'folder' : (filter.section ? 'section' : '');
+    const id = kind === 'folder' ? filter.folder : filter.section;
+    const c = kind ? collFind(kind, id) : null;
+    if (!c) { btn.hidden = true; btn.textContent = ''; btn.dataset.kind = ''; btn.dataset.id = ''; return; }
+    const n = collCount(kind, id);
+    btn.hidden = false;
+    btn.disabled = n === 0;
+    btn.dataset.kind = kind;
+    btn.dataset.id = id;
+    btn.textContent = '▶ شغّل ' + (kind === 'folder' ? 'الفولدر' : 'القسم') + ' «' + c.name + '» · ' + n;
+    btn.title = 'تشغيل كل ريلز ' + (kind === 'folder' ? 'الفولدر' : 'القسم') + ' بالترتيب'; 
+  }
+
   function renderCollections() {
     [['folder', 'railFolders'], ['section', 'railSections']].forEach(([kind, boxId]) => {
       const box = document.getElementById(boxId);
@@ -8753,28 +9000,52 @@
         p.className = 'rail-hint';
         p.textContent = kind === 'folder' ? 'مفيش فولدرات لسه — اضغط ＋' : 'مفيش أقسام لسه — اضغط ＋';
         box.appendChild(p);
-        return;
       }
       list.forEach((c) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'rail-collect-row';
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'rail-item rail-collect-item';
         row.dataset.coll = kind + ':' + c.id;
         const active = (kind === 'folder' ? filter.folder : filter.section) === c.id;
         if (active) row.classList.add('is-active');
+        row.setAttribute('aria-pressed', active ? 'true' : 'false');
         row.innerHTML = '<span class="rail-ico" aria-hidden="true">' + (kind === 'folder' ? '▤' : '◆') + '</span>' +
           '<span class="rail-item-label"><span class="coll-name"></span></span>' +
           '<span class="rail-count">' + collCount(kind, c.id) + '</span>';
         row.querySelector('.coll-name').textContent = c.name;
-        row.addEventListener('click', () => {
-          if (kind === 'folder') { filter.folder = filter.folder === c.id ? '' : c.id; }
-          else { filter.section = filter.section === c.id ? '' : c.id; }
-          filter.page = 1;
-          navigateTo('#/');
-          renderGrid();
-        });
-        box.appendChild(row);
+        row.addEventListener('click', () => filterCollection(kind, c.id));
+        const play = document.createElement('button');
+        play.type = 'button';
+        play.className = 'rail-play';
+        play.dataset.play = kind + ':' + c.id;
+        play.textContent = '▶';
+        play.title = (kind === 'folder' ? 'شغّل الفولدر' : 'شغّل القسم') + ' · ' + collCount(kind, c.id) + ' ريل';
+        play.setAttribute('aria-label', play.title);
+        play.addEventListener('click', (ev) => { ev.stopPropagation(); playCollection(kind, c.id); });
+        wrap.appendChild(row);
+        wrap.appendChild(play);
+        box.appendChild(wrap);
       });
+      // v216: صف سريع لللي من غير قسم/فولدر — أسرع طريق للإسناد
+      const un = document.createElement('div');
+      un.className = 'rail-collect-row';
+      const urow = document.createElement('button');
+      urow.type = 'button';
+      urow.className = 'rail-item rail-collect-item rail-unassigned';
+      urow.dataset.unassigned = kind;
+      const on = kind === 'folder' ? !!filter.noFolder : !!filter.noSection;
+      if (on) urow.classList.add('is-active');
+      urow.setAttribute('aria-pressed', on ? 'true' : 'false');
+      urow.innerHTML = '<span class="rail-ico" aria-hidden="true">' + (kind === 'folder' ? '▢' : '◇') + '</span>' +
+        '<span class="rail-item-label"><span class="coll-name"></span></span>' +
+        '<span class="rail-count">' + unassignedCount(kind) + '</span>';
+      urow.querySelector('.coll-name').textContent = kind === 'folder' ? 'بدون فولدر' : 'بدون قسم';
+      urow.title = 'اعرض اللي لسه من غير ' + (kind === 'folder' ? 'فولدر' : 'قسم') + ' بس';
+      urow.addEventListener('click', () => toggleUnassigned(kind));
+      un.appendChild(urow);
+      box.appendChild(un);
     });
   }
 
@@ -10707,6 +10978,21 @@
     fbExtVersion: fbExtVersion,
     setSwipe: setSwipe,
     stepWatch: stepWatch,
+    playCollection: playCollection,
+    playlist: () => playlist,
+    stopPlaylist: stopPlaylist,
+    togglePlaylistAuto: togglePlaylistAuto,
+    collCreate: collCreate,
+    collAssign: collAssign,
+    bulkAssign: bulkAssign,
+    undoBulkAssign: undoBulkAssign,
+    unassignedCount: unassignedCount,
+    toggleUnassigned: toggleUnassigned,
+    toggleHide: toggleHide,
+    clearOrgFilter: clearOrgFilter,
+    renderCollections: renderCollections,
+    selection: () => selection,
+    toggleSelectMode: toggleSelectMode,
     state: () => state,
     route: () => route,
     filter: () => filter,

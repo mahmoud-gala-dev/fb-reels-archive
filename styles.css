@@ -3276,3 +3276,36 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   padding: 3px 9px; cursor: pointer;
 }
 .resume-hide:hover { color: var(--accent); border-color: var(--accent); }
+
+/* ===== v216: تشغيل فولدر/قسم + فلترة التنظيم (بدون قسم/فولدر) ===== */
+.rail-collect-row { display: flex; align-items: center; gap: 2px; }
+.rail-collect-row .rail-item { flex: 1 1 auto; min-width: 0; }
+.rail-play {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--muted);
+  font-family: inherit; font-size: 10px; line-height: 1; cursor: pointer;
+  opacity: 0; transition: opacity .12s ease, color .12s ease, border-color .12s ease;
+}
+.rail-collect-row:hover .rail-play,
+.rail-collect-row:focus-within .rail-play { opacity: 1; }
+.rail-play:hover { color: var(--accent-2); border-color: var(--accent); }
+.rail-play:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .rail-play { opacity: .9; } }
+.rail-unassigned .rail-item-label { color: var(--muted); }
+.rail-unassigned[aria-pressed="true"] .rail-item-label { color: inherit; }
+
+.watch-playlist {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; margin-bottom: 8px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--card-2));
+  font-size: 12px;
+}
+.watch-playlist[hidden] { display: none; }
+.watch-playlist .pl-kind {
+  font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent-2);
+}
+.watch-playlist .pl-name { font-weight: 600; }
+.watch-playlist .pl-pos { color: var(--muted); font-size: 11px; }
+.watch-playlist .pl-spacer { flex: 1 1 auto; }
