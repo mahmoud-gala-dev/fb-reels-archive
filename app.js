@@ -1468,15 +1468,42 @@
        وأي رقم مش ممكن يتحسب بيتكتب «مش متاح» بدل صفر كدّاب. */
     const folderIds = new Set(folders.map((f) => f && f.id).filter(Boolean));
     const sectionIds = new Set(sections.map((s) => s && s.id).filter(Boolean));
-    const inFolder = allEntries.filter((e) => e.folderId && folderIds.has(e.folderId)).length;
-    const inSection = allEntries.filter((e) => e.sectionId && sectionIds.has(e.sectionId)).length;
+    /* v217: أرقام الفولدرات بتتحسب جوّه القسم المختار، وأرقام الأقسام جوّه الفولدر المختار */
+    const folderScope = collScope('folder');
+    const sectionScope = collScope('section');
+    const inFolder = folderScope.filter((e) => e.folderId && folderIds.has(e.folderId)).length;
+    const inSection = sectionScope.filter((e) => e.sectionId && sectionIds.has(e.sectionId)).length;
+    const scopeBits = scopeDescBits();
+    const scopeEntries = orgScopeEntries();
+    const scopeSuffix = scopeBits.length ? L(' (' + scopeBits.join(' + ') + ')', ' (' + scopeBits.join(' + ') + ')') : '';
     const usedTags = new Set();
     allEntries.forEach((e) => (Array.isArray(e.tags) ? e.tags : []).forEach((t) => { const k = F.tagKey(t); if (k) usedTags.add(k); }));
     const definedTags = Object.keys(state.tagMeta || {}).length;
     let cacheText = 'مش متاح';
     try { cacheText = (thumbStats().bytes / (1024 * 1024)).toFixed(1) + ' م.ب'; } catch (e) { cacheText = 'مش متاح'; }
     const savedAt = (state.meta && state.meta.lastChangeAt) ? new Date(state.meta.lastChangeAt) : null;
-    const rows = [
+    /* v217: شريط بيقول الأرقام جوّه إيه، وزرار يرجع لكل الأرشيف */
+    if (scopeBits.length) {
+      const chip = document.createElement('div');
+      chip.className = 'rail-scope rail-scope-stats';
+      chip.id = 'railScopeChip';
+      const txt = document.createElement('span');
+      txt.className = 'rail-scope-text';
+      txt.textContent = L('الأرقام جوّه: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' ريل',
+        'Numbers inside: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' reels');
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'rail-scope-clear';
+      clear.textContent = L('كل الأرشيف', 'All');
+      clear.title = L('شيل فلتر القسم/الفولدر', 'Clear the section/folder filter');
+      clear.addEventListener('click', () => clearScopeFilters());
+      chip.appendChild(txt);
+      chip.appendChild(clear);
+      els.railStats.appendChild(chip);
+    }
+    const rows = [];
+    if (scopeBits.length) rows.push(['ريلز في النطاق', scopeEntries.length, 'عدد الريلز اللي فلتر القسم/الفولدر الحالي بيعرضهم']);
+    rows.push(
       ['ريلز محفوظة', allEntries.length, 'عدد الريلز في أرشيفك على الجهاز (بعد استبعاد المحذوف)'],
       ['تاجات مستخدمة', usedTags.size, 'تاجات مختلفة مستخدمة فعلاً على ريل واحد على الأقل'],
       ['تاجات معرّفة', definedTags, 'تاجات في قائمة التاجات، حتى لو مش مستخدمة على أي ريل'],
@@ -1484,13 +1511,13 @@
       ['مفضلة', stats.fav, 'ريلز معلّمة «مفضلة»'],
       ['بدون غلاف', Math.max(0, allEntries.length - stats.withPoster), 'ريلز مفيهاش صورة غلاف محفوظة'],
       ['فولدرات', folders.length, 'فولدرات معرّفة في الأرشيف'],
-      ['ريلز في فولدر', inFolder, 'ريلز مرتبطة بفولدر موجود فعلاً'],
-      ['بدون فولدر', allEntries.length - inFolder, 'ريلز مش مرتبطة بأي فولدر (أو فولدرها اتحذف)'],
+      ['ريلز في فولدر', inFolder, 'ريلز مرتبطة بفولدر موجود فعلاً' + scopeSuffix],
+      ['بدون فولدر', folderScope.length - inFolder, 'ريلز مش مرتبطة بأي فولدر (أو فولدرها اتحذف)' + scopeSuffix],
       ['أقسام', sections.length, 'أقسام معرّفة في الأرشيف'],
-      ['ريلز في قسم', inSection, sections.length ? 'ريلز مرتبطة بقسم موجود فعلاً' : 'مفيش أقسام معرّفة — الرقم ده لازم يبقى صفر'],
-      ['بدون قسم', allEntries.length - inSection, 'ريلز مش مرتبطة بأي قسم'],
+      ['ريلز في قسم', inSection, (sections.length ? 'ريلز مرتبطة بقسم موجود فعلاً' : 'مفيش أقسام معرّفة — الرقم ده لازم يبقى صفر') + scopeSuffix],
+      ['بدون قسم', sectionScope.length - inSection, 'ريلز مش مرتبطة بأي قسم' + scopeSuffix],
       ['كاش المصغرات', cacheText, 'حجم صور المصغرات المحفوظة في المتصفح']
-    ];
+    );
     rows.forEach((r) => {
       const row = document.createElement('div');
       row.className = 'rail-stat';
@@ -8798,9 +8825,74 @@
     save();
   }
 
+  /** العدد الكلي للفولدر/القسم من غير أي فلتر — ده اللي التشغيل بيشغّله فعلًا */
+  function collTotal(kind, id) {
+    const field = collField(kind);
+    return (state.entries || []).filter((e) => (e[field] || '') === id).length;
+  }
+
+  /* ===== v217: أرقام الشريط الجانبي بتتبع القسم/الفولدر المختار =====
+     الفولدرات بتتحسب جوّه القسم المختار، والأقسام بتتحسب جوّه الفولدر المختار،
+     و«بدون قسم / بدون فولدر» بيتحسبوا جوّه نفس النطاق — فكل رقم بيطابق اللي في الشبكة. */
+  function collScope(kind) {
+    const other = kind === 'folder'
+      ? { field: 'sectionId', id: filter.section || '', none: !!filter.noSection, hide: !!(state.prefs && state.prefs.hideNoSection) }
+      : { field: 'folderId', id: filter.folder || '', none: !!filter.noFolder, hide: !!(state.prefs && state.prefs.hideNoFolder) };
+    const list = state.entries || [];
+    if (other.id) return list.filter((e) => (e[other.field] || '') === other.id);
+    if (other.none) return list.filter((e) => !(e[other.field] || ''));
+    if (other.hide) return list.filter((e) => !!(e[other.field] || ''));
+    return list;
+  }
+
+  /** وصف فلتر القسم/الفولدر الشغّال — بيظهر فوق الأرقام عشان تعرف الأرقام جوّه إيه */
+  function scopeDescBits() {
+    const bits = [];
+    if (filter.section) bits.push(L('قسم «' + (collName('section', filter.section) || '—') + '»', 'section "' + (collName('section', filter.section) || '—') + '"'));
+    if (filter.folder) bits.push(L('فولدر «' + (collName('folder', filter.folder) || '—') + '»', 'folder "' + (collName('folder', filter.folder) || '—') + '"'));
+    if (filter.noSection) bits.push(L('بدون قسم', 'no section'));
+    if (filter.noFolder) bits.push(L('بدون فولدر', 'no folder'));
+    return bits;
+  }
+
+  /** النطاق اللي أرقام النوع ده بتتحسب جوّه (البُعد التاني) */
+  function collScopeLabel(kind) {
+    const isFolder = kind === 'folder';
+    const otherId = isFolder ? filter.section : filter.folder;
+    const otherNone = isFolder ? filter.noSection : filter.noFolder;
+    if (otherId) {
+      const name = collName(isFolder ? 'section' : 'folder', otherId) || '—';
+      return L('جوّه ' + (isFolder ? 'قسم' : 'فولدر') + ' «' + name + '»', 'inside ' + (isFolder ? 'section' : 'folder') + ' "' + name + '"');
+    }
+    if (otherNone) return isFolder ? L('جوّه اللي من غير قسم', 'inside reels with no section') : L('جوّه اللي من غير فولدر', 'inside reels with no folder');
+    return '';
+  }
+
+  /** الريلز اللي فلتر القسم/الفولدر بيعرضهم — نفس منطق currentView في التنظيم */
+  function orgScopeEntries() {
+    let list = state.entries || [];
+    if (filter.folder) list = list.filter((e) => (e.folderId || '') === filter.folder);
+    if (filter.section) list = list.filter((e) => (e.sectionId || '') === filter.section);
+    if (filter.noSection) list = list.filter((e) => !(e.sectionId || ''));
+    else if (state.prefs && state.prefs.hideNoSection) list = list.filter((e) => !!(e.sectionId || ''));
+    if (filter.noFolder) list = list.filter((e) => !(e.folderId || ''));
+    else if (state.prefs && state.prefs.hideNoFolder) list = list.filter((e) => !!(e.folderId || ''));
+    return list;
+  }
+
+  /** «كل الأرشيف» — بيمسح فلتر القسم/الفولدر بس، وسايب إخفاء اللي من غير قسم/فولدر زي ما هو */
+  function clearScopeFilters() {
+    filter.section = '';
+    filter.folder = '';
+    filter.noSection = false;
+    filter.noFolder = false;
+    filter.page = 1;
+    renderGrid();
+  }
+
   function collCount(kind, id) {
     const field = collField(kind);
-    return state.entries.filter((e) => (e[field] || '') === id).length;
+    return collScope(kind).filter((e) => (e[field] || '') === id).length;
   }
 
   /* ===== v216: تشغيل فولدر/قسم + فلترة التنظيم + إسناد جماعي بتراجع ===== */
@@ -8808,7 +8900,7 @@
 
   function unassignedCount(kind) {
     const field = collField(kind);
-    return state.entries.filter((e) => !(e[field] || '')).length;
+    return collScope(kind).filter((e) => !(e[field] || '')).length;
   }
 
   function filterCollection(kind, id) {
@@ -8980,7 +9072,7 @@
     const id = kind === 'folder' ? filter.folder : filter.section;
     const c = kind ? collFind(kind, id) : null;
     if (!c) { btn.hidden = true; btn.textContent = ''; btn.dataset.kind = ''; btn.dataset.id = ''; return; }
-    const n = collCount(kind, id);
+    const n = collTotal(kind, id);
     btn.hidden = false;
     btn.disabled = n === 0;
     btn.dataset.kind = kind;
@@ -8994,6 +9086,27 @@
       const box = document.getElementById(boxId);
       if (!box) return;
       box.innerHTML = '';
+      /* v217: شريط بيقول الأرقام جوّه إيه — بيظهر بس لما يكون في فلتر قسم/فولدر شغّال */
+      const scopeLabel = collScopeLabel(kind);
+      const scoped = !!scopeLabel;
+      box.classList.toggle('is-scoped', scoped);
+      if (scoped) {
+        const chip = document.createElement('div');
+        chip.className = 'rail-scope';
+        chip.dataset.scope = kind;
+        const txt = document.createElement('span');
+        txt.className = 'rail-scope-text';
+        txt.textContent = L('الأرقام ' + scopeLabel, 'Counts ' + scopeLabel);
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'rail-scope-clear';
+        clear.textContent = L('كل الأرشيف', 'All');
+        clear.title = L('شيل فلتر ' + (kind === 'folder' ? 'القسم' : 'الفولدر'), 'Clear the ' + (kind === 'folder' ? 'section' : 'folder') + ' filter');
+        clear.addEventListener('click', () => clearScopeFilters());
+        chip.appendChild(txt);
+        chip.appendChild(clear);
+        box.appendChild(chip);
+      }
       const list = collList(kind);
       if (!list.length) {
         const p = document.createElement('p');
@@ -9011,17 +9124,23 @@
         const active = (kind === 'folder' ? filter.folder : filter.section) === c.id;
         if (active) row.classList.add('is-active');
         row.setAttribute('aria-pressed', active ? 'true' : 'false');
+        const n = collCount(kind, c.id);
+        const total = collTotal(kind, c.id);
         row.innerHTML = '<span class="rail-ico" aria-hidden="true">' + (kind === 'folder' ? '▤' : '◆') + '</span>' +
           '<span class="rail-item-label"><span class="coll-name"></span></span>' +
-          '<span class="rail-count">' + collCount(kind, c.id) + '</span>';
+          '<span class="rail-count">' + n + '</span>';
         row.querySelector('.coll-name').textContent = c.name;
+        if (scoped) {
+          row.title = L(c.name + ' · ' + n + ' ' + scopeLabel + ' · ' + total + ' في الأرشيف كله',
+            c.name + ' · ' + n + ' ' + scopeLabel + ' · ' + total + ' in the whole archive');
+        }
         row.addEventListener('click', () => filterCollection(kind, c.id));
         const play = document.createElement('button');
         play.type = 'button';
         play.className = 'rail-play';
         play.dataset.play = kind + ':' + c.id;
         play.textContent = '▶';
-        play.title = (kind === 'folder' ? 'شغّل الفولدر' : 'شغّل القسم') + ' · ' + collCount(kind, c.id) + ' ريل';
+        play.title = (kind === 'folder' ? 'شغّل الفولدر' : 'شغّل القسم') + ' · ' + collTotal(kind, c.id) + ' ريل';
         play.setAttribute('aria-label', play.title);
         play.addEventListener('click', (ev) => { ev.stopPropagation(); playCollection(kind, c.id); });
         wrap.appendChild(row);
@@ -9042,7 +9161,7 @@
         '<span class="rail-item-label"><span class="coll-name"></span></span>' +
         '<span class="rail-count">' + unassignedCount(kind) + '</span>';
       urow.querySelector('.coll-name').textContent = kind === 'folder' ? 'بدون فولدر' : 'بدون قسم';
-      urow.title = 'اعرض اللي لسه من غير ' + (kind === 'folder' ? 'فولدر' : 'قسم') + ' بس';
+      urow.title = 'اعرض اللي لسه من غير ' + (kind === 'folder' ? 'فولدر' : 'قسم') + ' بس' + (scoped ? ' — ' + collScopeLabel(kind) : '');
       urow.addEventListener('click', () => toggleUnassigned(kind));
       un.appendChild(urow);
       box.appendChild(un);
@@ -10987,6 +11106,12 @@
     bulkAssign: bulkAssign,
     undoBulkAssign: undoBulkAssign,
     unassignedCount: unassignedCount,
+    collCount: collCount,
+    collTotal: collTotal,
+    collScope: collScope,
+    orgScopeEntries: orgScopeEntries,
+    clearScopeFilters: clearScopeFilters,
+    scopeDescBits: scopeDescBits,
     toggleUnassigned: toggleUnassigned,
     toggleHide: toggleHide,
     clearOrgFilter: clearOrgFilter,

@@ -195,3 +195,124 @@ test('«تحديد الكل» بيحدد كل نتايج العرض الحالي
   all.dispatchEvent(new (doc.defaultView.MouseEvent)('click', { bubbles: true }));
   assert.equal(app.selection().size, 0);
 });
+
+/* ===== v217: أرقام القائمة الجانبية بتتبع القسم/الفولدر المختار ===== */
+function railCount(doc, kind, id) {
+  return doc.querySelector('#rail' + (kind === 'folder' ? 'Folders' : 'Sections') + ' [data-coll="' + kind + ':' + id + '"] .rail-count').textContent;
+}
+
+test('اختيار قسم: عدّادات الفولدرات بتتحسب جوّه القسم بس', async () => {
+  const { app, doc } = await bootApp({ storage: board() });
+  assert.equal(app.collCount('folder', 'f1'), 1);
+  assert.equal(app.collTotal('folder', 'f1'), 1);
+
+  app.filter().section = 's1';
+  app.renderGrid();
+  // a1 (s1 + f1) و a2 (s1 من غير فولدر) — الاتنين في القسم
+  assert.equal(app.collCount('folder', 'f1'), 1);
+  assert.equal(app.unassignedCount('folder'), 1);
+  assert.equal(railCount(doc, 'folder', 'f1'), '1');
+  assert.equal(doc.querySelector('#railFolders [data-unassigned="folder"] .rail-count').textContent, '1');
+
+  app.filter().section = 's2';
+  app.renderGrid();
+  // a3 في s2 ومن غير فولدر — فولدر f1 مالوش حاجة هنا
+  assert.equal(app.collCount('folder', 'f1'), 0);
+  assert.equal(app.unassignedCount('folder'), 1);
+  assert.equal(railCount(doc, 'folder', 'f1'), '0');
+});
+
+test('اختيار فولدر: عدّادات الأقسام بتتحسب جوّه الفولدر بس', async () => {
+  const { app, doc } = await bootApp({ storage: board() });
+  app.filter().folder = 'f1';
+  app.renderGrid();
+  assert.equal(app.collCount('section', 's1'), 1);
+  assert.equal(app.collCount('section', 's2'), 0);
+  assert.equal(app.unassignedCount('section'), 0);
+  assert.equal(railCount(doc, 'section', 's1'), '1');
+  assert.equal(railCount(doc, 'section', 's2'), '0');
+  assert.equal(doc.querySelector('#railSections [data-unassigned="section"] .rail-count').textContent, '0');
+});
+
+test('مجموع عدّادات الفولدرات + «بدون فولدر» = عدد اللي الشبكة بتعرضه', async () => {
+  const { app } = await bootApp({ storage: board() });
+  const check = (label) => {
+    const folders = app.state().folders.map((f) => app.collCount('folder', f.id));
+    const sum = folders.reduce((a, b) => a + b, 0) + app.unassignedCount('folder');
+    assert.equal(sum, app.currentView().length, label);
+  };
+  check('من غير فلتر');
+  app.filter().section = 's1';
+  app.renderGrid();
+  check('جوّه قسم s1');
+  app.filter().section = 's2';
+  app.renderGrid();
+  check('جوّه قسم s2');
+  app.filter().section = '';
+  app.toggleUnassigned('section');
+  check('بدون قسم بس');
+  assert.equal(app.unassignedCount('folder'), 1);
+});
+
+test('«بدون قسم» و«بدون فولدر» بيتحسبوا جوّه النطاق المختار', async () => {
+  const { app } = await bootApp({ storage: board() });
+  app.filter().section = 's1';
+  app.renderGrid();
+  // جوّه s1: a1 عنده فولدر، a2 من غير فولدر
+  assert.equal(app.unassignedCount('folder'), 1);
+  // الأقسام بتتحسب من غير فلتر الفولدر، فـ s1 نفسه فيه 2
+  assert.equal(app.collCount('section', 's1'), 2);
+  app.filter().section = '';
+  app.renderGrid();
+  assert.equal(app.unassignedCount('folder'), 3);
+  assert.equal(app.unassignedCount('section'), 1);
+});
+
+test('شريط النطاق بيظهر فوق الفولدرات ويشيله زرار «كل الأرشيف»', async () => {
+  const { app, doc } = await bootApp({ storage: board() });
+  assert.equal(doc.querySelector('#railFolders .rail-scope'), null);
+  app.filter().section = 's1';
+  app.renderGrid();
+  const chip = doc.querySelector('#railFolders .rail-scope');
+  assert.ok(chip, 'شريط النطاق ظهر');
+  assert.match(chip.textContent, /قسم «طبخ»/);
+  const statsChip = doc.getElementById('railScopeChip');
+  assert.ok(statsChip, 'شريط نطاق الإحصائيات ظهر');
+  assert.match(statsChip.textContent, /2 ريل/);
+  chip.querySelector('.rail-scope-clear').dispatchEvent(new (doc.defaultView.MouseEvent)('click', { bubbles: true }));
+  await wait(30);
+  assert.equal(app.filter().section, '');
+  assert.equal(doc.querySelector('#railFolders .rail-scope'), null);
+  assert.equal(app.collCount('folder', 'f1'), 1);
+});
+
+test('زرار «شغّل» بيفضل بيقول العدد الكلي مش عدد النطاق', async () => {
+  const { app, doc } = await bootApp({ storage: board() });
+  app.filter().section = 's2';
+  app.filter().folder = 'f1';
+  app.renderGrid();
+  assert.equal(app.collCount('folder', 'f1'), 0);
+  assert.equal(app.collTotal('folder', 'f1'), 1);
+  const btn = doc.getElementById('playCollection');
+  assert.equal(btn.hidden, false);
+  assert.match(btn.textContent, /1$/);
+});
+
+test('إحصائيات الجنب: «ريلز في النطاق» بيطابق الشبكة', async () => {
+  const { app, doc } = await bootApp({ storage: board() });
+  app.filter().section = 's1';
+  app.renderGrid();
+  const rows = Array.from(doc.querySelectorAll('#railStats .rail-stat'));
+  const scopeRow = rows.find((r) => /ريلز في النطاق/.test(r.textContent));
+  assert.ok(scopeRow, 'صف النطاق موجود');
+  assert.match(scopeRow.textContent, /2/);
+  const inFolderRow = rows.find((r) => /^ريلز في فولدر/.test(r.textContent));
+  assert.match(inFolderRow.textContent, /1/);
+  const noFolderRow = rows.find((r) => /^بدون فولدر/.test(r.textContent));
+  assert.match(noFolderRow.textContent, /1/);
+  // من غير فلتر مفيش صف نطاق
+  app.filter().section = '';
+  app.renderGrid();
+  const rows2 = Array.from(doc.querySelectorAll('#railStats .rail-stat'));
+  assert.equal(rows2.some((r) => /ريلز في النطاق/.test(r.textContent)), false);
+});
