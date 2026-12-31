@@ -830,6 +830,9 @@
     els.viewGrid.hidden = route.view !== 'grid';
     els.viewWatch.hidden = route.view !== 'watch';
     syncSwipeLayer();
+    /* v219: خرجت من صفحة الريل → الفيديو يقف (كان بيفضل شغال وهو مخفي) */
+    if (route.view !== 'watch') pausePlayer({ silent: true });
+    else watchStageObserver();
     if (els.viewTrash) els.viewTrash.hidden = route.view !== 'trash';
     if (els.viewReview) els.viewReview.hidden = route.view !== 'review';
     if (els.viewArticles) els.viewArticles.hidden = route.view !== 'articles';
@@ -2339,6 +2342,7 @@
       els.watchFrame.hidden = false;
       els.watchPlay.hidden = true;
     }
+    renderPlayToggle();
     els.watchSkeleton.hidden = !!poster || busy.has(entry.id);
     els.watchSideSkeleton.hidden = true;
     if (poster) {
@@ -2601,6 +2605,7 @@
           : L('افتح في تاب جديد ↗', 'Open in a new tab ↗');
       }
     }
+    renderPlayToggle();
   }
 
   function setRateChips(rate) {
@@ -5610,6 +5615,130 @@
     Array.prototype.forEach.call(vids, (v) => { if (v !== keep && !v.paused) { try { v.pause(); } catch (e) { /* تجاهل */ } } });
   }
 
+  /* ===== v219: إيقاف/تشغيل حقيقي للفيديو — وضع التمرير كان بيقفل كل طرق الإيقاف =====
+     في وضع التمرير الطبقة الشفافة #swipeLayer بتغطي المشغل عشان تستقبل السكرول، وبكده
+     شريط أدوات المتصفح (play/pause/seek) بقى تحتها ومينفعش يتداس عليه، ومفيش زرار إيقاف
+     ولا مسافة — الفيديو كان بيفضل شغال ومفيش طريقة توقفه.
+     الحل: زرار إيقاف/تشغيل ظاهر في أدوات المشغل + دوسة على الفيديو نفسه (زي إنستجرام)
+     + مسافة + إيقاف تلقائي عند الخروج من الريل أو سكرول بعيد عن المشغل. */
+  const PLAYCTL = { ytPaused: false, fbStopped: '' };
+
+  function playerParts() {
+    const frame = els.watchFrame;
+    if (!frame || frame.hidden) return { vid: null, ifr: null };
+    return { vid: frame.querySelector('video'), ifr: frame.querySelector('iframe') };
+  }
+
+  function playerActive() {
+    const p = playerParts();
+    return !!(p.vid || p.ifr);
+  }
+
+  function playerPlaying() {
+    const p = playerParts();
+    if (p.vid) return !p.vid.paused && !p.vid.ended;
+    if (p.ifr) {
+      const src = p.ifr.getAttribute('src') || '';
+      if (/youtube(-nocookie)?\.com/.test(src)) return !PLAYCTL.ytPaused;
+      return true; // مشغل فيسبوك: مفيش طريقة نسأله، وبيفضل شغال طول ما هو موجود
+    }
+    return false;
+  }
+
+  function renderPlayToggle() {
+    const btn = document.getElementById('stPause');
+    const big = document.getElementById('stageBigPlay');
+    const active = playerActive();
+    const playing = active && playerPlaying();
+    if (btn) {
+      btn.hidden = !active;
+      btn.setAttribute('aria-pressed', playing ? 'false' : 'true');
+      btn.textContent = playing ? L('⏸ إيقاف', '⏸ Pause') : L('▶ تشغيل', '▶ Play');
+      btn.title = playing ? L('إيقاف الفيديو (مسافة)', 'Pause (Space)') : L('تشغيل الفيديو (مسافة)', 'Play (Space)');
+    }
+    if (big) big.hidden = !(active && !playing);
+    return playing;
+  }
+
+  function pausePlayer(opts) {
+    const o = opts || {};
+    const p = playerParts();
+    if (!p.vid && !p.ifr) return false;
+    if (p.vid) {
+      if (!p.vid.paused) { try { p.vid.pause(); } catch (e) { /* تجاهل */ } }
+      const aud = els.watchFrame.querySelector('audio#fbAudioTrack');
+      if (aud) { try { aud.pause(); } catch (e) { /* تجاهل */ } }
+    } else {
+      const src = p.ifr.getAttribute('src') || '';
+      if (/youtube(-nocookie)?\.com/.test(src)) {
+        ytCmd('pauseVideo', []);
+        PLAYCTL.ytPaused = true;
+      } else {
+        /* iframe فيسبوك cross-origin: مفيش أمر إيقاف من برّه. الحل المتاح: نشيل الـiframe
+           نفسه — ده اللي بيوقف الصورة والصوت فعلًا — والمشغل يترجع من زرار التشغيل. */
+        PLAYCTL.fbStopped = src;
+        els.watchFrame.innerHTML = '';
+        els.watchFrame.hidden = true;
+        playingId = '';
+        if (els.stageTools) els.stageTools.hidden = true;
+        if (els.watchPoster && els.watchPoster.getAttribute('src')) els.watchPoster.hidden = false;
+        if (els.watchPlay) els.watchPlay.hidden = false;
+        if (!o.silent) toast(L('مشغل فيسبوك اتوقف — «تشغيل» بيرجّعه من الأول.', 'Facebook player stopped — Play reloads it.'), 'ok', 4500);
+      }
+    }
+    renderPlayToggle();
+    return true;
+  }
+
+  function resumePlayer() {
+    const p = playerParts();
+    if (p.vid) {
+      const pr = p.vid.play();
+      if (pr && pr.catch) pr.catch(() => { renderPlayToggle(); });
+      renderPlayToggle();
+      return true;
+    }
+    if (p.ifr) {
+      const src = p.ifr.getAttribute('src') || '';
+      if (/youtube(-nocookie)?\.com/.test(src)) {
+        ytCmd('playVideo', []);
+        PLAYCTL.ytPaused = false;
+        renderPlayToggle();
+        return true;
+      }
+      return false;
+    }
+    if (PLAYCTL.fbStopped) {
+      PLAYCTL.fbStopped = '';
+      try { watchPlay(); } catch (e) { /* تجاهل */ }
+      return true;
+    }
+    return false;
+  }
+
+  /** زرار/دوسة/مسافة: إيقاف لو شغال، تشغيل لو واقف، وفتح المشغل لو لسه مقفول */
+  function togglePlayer() {
+    if (!route || route.view !== 'watch') return false;
+    if (!playerActive()) { try { watchPlay(); } catch (e) { /* تجاهل */ } return true; }
+    if (playerPlaying()) return pausePlayer();
+    return resumePlayer();
+  }
+
+  /* إيقاف تلقائي لما المشغل يخرج من الشاشة (سكرول بعيد عنه) */
+  let stageWatchIO = null;
+  function watchStageObserver() {
+    if (typeof IntersectionObserver === 'undefined' || !els.watchStage) return;
+    if (!stageWatchIO) {
+      stageWatchIO = new IntersectionObserver((rows) => {
+        rows.forEach((row) => {
+          if (!route || route.view !== 'watch') return;
+          if (row.intersectionRatio < 0.35 && playerPlaying()) pausePlayer({ silent: true });
+        });
+      }, { threshold: [0, 0.35, 1] });
+    }
+    try { stageWatchIO.observe(els.watchStage); } catch (e) { /* تجاهل */ }
+  }
+
   function watchPlay() {
     const entry = findEntry(route.id);
     if (!entry) return;
@@ -5825,6 +5954,13 @@
     if (!layer.dataset.wired) {
       layer.dataset.wired = '1';
       layer.addEventListener('wheel', onLayerWheel, { passive: false });
+      /* v219: كليك بالماوس على الطبقة = تشغيل/إيقاف (الماوس مكانش بيعمل حاجة غير السكرول) */
+      layer.addEventListener('click', () => {
+        if (!swipeOn() || !route || route.view !== 'watch') return;
+        const play = document.getElementById('watchPlay');
+        if (play && !play.hidden) { play.click(); return; }
+        togglePlayer();
+      });
       layer.addEventListener('touchstart', swipeTouchStart, { passive: true });
       layer.addEventListener('touchmove', swipeTouchMove, { passive: false });
       layer.addEventListener('touchend', swipeTouchEnd, { passive: true });
@@ -5918,6 +6054,10 @@
 
   function swipeTouchStart(ev) {
     if (!swipeOn() || !route || route.view !== 'watch') return;
+    /* v219: نفس اللمسة بتوصل من الطبقة ومن document — بنعالجها مرة واحدة،
+       وإلا دوسة واحدة بتقلب التشغيل مرتين (تشغيل ثم إيقاف) ومابانش حاجة */
+    if (ev.__fraTouchHandled) return;
+    ev.__fraTouchHandled = true;
     if (swipeSkipped(ev)) { SWIPE.skip = true; return; }
     SWIPE.skip = false;
     const t = (ev.touches || [])[0];
@@ -5927,6 +6067,8 @@
 
   function swipeTouchMove(ev) {
     if (!swipeOn() || !route || route.view !== 'watch') return;
+    if (ev.__fraTouchMoveHandled) return;
+    ev.__fraTouchMoveHandled = true;
     if (SWIPE.skip || swipeSkipped(ev)) return;
     if (ev.cancelable) ev.preventDefault(); // المود شغال: الصفحة ما تتسكرولش
     const t = (ev.touches || [])[0];
@@ -5946,6 +6088,8 @@
 
   function swipeTouchEnd(ev) {
     if (!swipeOn()) return;
+    if (ev.__fraTouchHandled) return;
+    ev.__fraTouchHandled = true;
     if (SWIPE.skip) { SWIPE.skip = false; return; }
     if (swipeSkipped(ev)) return;
     const t = (ev.changedTouches || [])[0];
@@ -5955,9 +6099,10 @@
     SWIPE_DIAG.touch += 1;
     swipeDiagPaint();
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) {
-      /* دوسة من غير سحب = زرار التشغيل زي الأول (الطبقة فوق الزرار) */
+      /* دوسة من غير سحب = تشغيل/إيقاف (زي إنستجرام)، ولو المشغل لسه مقفول = زرار التشغيل */
       const play = document.getElementById('watchPlay');
-      if (play && !play.hidden) play.click();
+      if (play && !play.hidden) { play.click(); return; }
+      togglePlayer();
       return;
     }
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
@@ -8522,6 +8667,16 @@
     });
     const stReload = document.getElementById('stReload');
     if (stReload) stReload.addEventListener('click', () => watchPlay());
+    /* v219: إيقاف/تشغيل — الزرار + الزرار الكبير فوق الفيديو + حالة الأزرار مع أحداث الفيديو */
+    const stPauseBtn = document.getElementById('stPause');
+    if (stPauseBtn) stPauseBtn.addEventListener('click', () => { togglePlayer(); });
+    const stageBigPlay = document.getElementById('stageBigPlay');
+    if (stageBigPlay) stageBigPlay.addEventListener('click', () => { togglePlayer(); });
+    if (els.watchFrame) {
+      ['play', 'pause', 'ended', 'loadedmetadata'].forEach((name) => {
+        els.watchFrame.addEventListener(name, () => { renderPlayToggle(); }, true);
+      });
+    }
     const sSave = document.getElementById('setServerSave');
     if (sSave) sSave.addEventListener('click', () => {
       state.prefs.helperUrl = String(($('setServerUrl') || {}).value || '').trim().replace(/\/+$/, '');
@@ -8754,6 +8909,15 @@
       if (ev.key === 'Escape' && els.rail.classList.contains('is-open')) { closeRailDrawer(); return; }
       if (ev.key === 'Escape' && route.view === 'watch') { navigateTo('#/'); return; }
       if (typing) return;
+      /* v219: مسافة = إيقاف/تشغيل في صفحة الريل (كان مفيش أي طريقة توقف الفيديو) */
+      if (route.view === 'watch' && (ev.key === ' ' || ev.code === 'Space') && !document.querySelector('.swal2-container')) {
+        const ae0 = document.activeElement;
+        const tag0 = (ae0 && ae0.tagName ? ae0.tagName : '').toUpperCase();
+        if (tag0 === 'BUTTON' || tag0 === 'A') return; // سيبها للزرار نفسه
+        ev.preventDefault();
+        togglePlayer();
+        return;
+      }
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         // v164: الأسهم مينفعش تسحب الصفحة وانت جوه مشغل/فيديو شغال أو مودال مفتوح
         const ae = document.activeElement;
@@ -11065,6 +11229,12 @@
     syncSwipeLayer: syncSwipeLayer,
     applyCloudAuxForTest: applyCloudAux,
     swipeDiag: function () { return { wheel: SWIPE_DIAG.wheel, touch: SWIPE_DIAG.touch, last: SWIPE_DIAG.last, top: swipeTopAtCentre(), armed: !!(swipeOn() && route && route.view === 'watch') }; },
+    togglePlayer: togglePlayer,
+    pausePlayer: pausePlayer,
+    resumePlayer: resumePlayer,
+    renderPlayToggle: renderPlayToggle,
+    playerPlaying: playerPlaying,
+    watchStageObserver: watchStageObserver,
     swipeTopAtCentre: swipeTopAtCentre,
     swipeWheelCore: swipeWheelCore,
     txExtract: txExtract,

@@ -2472,3 +2472,140 @@ test('v215: تفضيلات الواجهة من السحابة بتتحسب بس 
   app.mergePrefsFromCloud({ prefs: { ui: { resumeHidden: false } }, meta: { prefsUpdatedAt: '2026-12-30T14:00:00.000Z' } });
   assert.equal(app.uiPrefs().resumeHidden, false, 'الأحدث في السحابة كسب');
 });
+
+/* ===== v219: إيقاف/تشغيل حقيقي للفيديو في صفحة الريل (وضع التمرير) ===== */
+
+function mountFakeVideo(doc, opts) {
+  const o = opts || {};
+  const frame = doc.getElementById('watchFrame');
+  frame.hidden = false;
+  frame.innerHTML = '<video class="stage-video" controls></video>';
+  const wp = doc.getElementById('watchPlay');
+  if (wp) wp.hidden = true; // المشغل مفتوح → زرار «تشغيل» الكبير مخفي زي الحقيقة
+  const vid = frame.querySelector('video');
+  const st = { paused: o.paused !== false, plays: 0 };
+  Object.defineProperty(vid, 'paused', { configurable: true, get: () => st.paused });
+  Object.defineProperty(vid, 'ended', { configurable: true, get: () => false });
+  vid.play = () => { st.paused = false; st.plays += 1; return Promise.resolve(); };
+  vid.pause = () => { st.paused = true; };
+  return { vid, st, frame };
+}
+
+test('v219: زرار إيقاف/تشغيل ظاهر في المشغل، وبيقلب الحالة صح', async () => {
+  const entries = [entry({ id: 'pz1' }), entry({ id: 'pz2' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/pz1');
+  await new Promise((r) => setTimeout(r, 80));
+  const { st } = mountFakeVideo(doc);
+  app.renderPlayToggle();
+
+  const btn = doc.getElementById('stPause');
+  const big = doc.getElementById('stageBigPlay');
+  assert.ok(btn, 'زرار الإيقاف موجود في أدوات المشغل');
+  assert.ok(big, 'الزرار الكبير فوق الفيديو موجود');
+  assert.equal(btn.hidden, false, 'الزرار ظاهر مع وجود مشغل');
+  assert.match(btn.textContent, /تشغيل/, 'واقف → بيقول تشغيل');
+  assert.equal(big.hidden, false, 'والكبير ظاهر عشان تشغّل');
+
+  btn.click();
+  assert.equal(st.paused, false, 'الزرار شغّل الفيديو');
+  assert.match(btn.textContent, /إيقاف/, 'وبقى بيقول إيقاف');
+  assert.equal(big.hidden, true, 'والكبير اختفى وهو شغال');
+
+  btn.click();
+  assert.equal(st.paused, true, 'والضغطة التانية وقّفته');
+  assert.match(btn.textContent, /تشغيل/, 'ورجّع النص لتشغيل');
+});
+
+test('v219: دوسة على الفيديو في وضع التمرير توقف/تشغّل (زي إنستجرام)', async () => {
+  const entries = [entry({ id: 'pd1' }), entry({ id: 'pd2' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/pd1');
+  await new Promise((r) => setTimeout(r, 80));
+  const { st } = mountFakeVideo(doc, { paused: false });
+  app.renderPlayToggle();
+  const layer = doc.getElementById('swipeLayer');
+  assert.equal(layer.hidden, false, 'الطبقة شغالة مع وضع التمرير');
+
+  // دوسة قصيرة (من غير سحب) = إيقاف
+  const start = new w.Event('touchstart', { bubbles: true, cancelable: true });
+  start.touches = [{ clientX: 60, clientY: 60 }];
+  layer.dispatchEvent(start);
+  const end = new w.Event('touchend', { bubbles: true, cancelable: true });
+  end.changedTouches = [{ clientX: 62, clientY: 61 }];
+  layer.dispatchEvent(end);
+  assert.equal(st.paused, true, 'الدوسة وقّفت الفيديو الشغال');
+
+  // كليك بالماوس على الطبقة = تشغيل
+  layer.dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(st.paused, false, 'الكليك رجّع التشغيل');
+});
+
+test('v219: مسافة توقف/تشغّل الفيديو في صفحة الريل', async () => {
+  const entries = [entry({ id: 'pk1' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/pk1');
+  await new Promise((r) => setTimeout(r, 80));
+  const { st } = mountFakeVideo(doc, { paused: false });
+  app.renderPlayToggle();
+
+  const space = new w.KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+  doc.dispatchEvent(space);
+  assert.equal(st.paused, true, 'المسافة وقّفت');
+  assert.equal(space.defaultPrevented, true, 'ومنعت سكرول الصفحة');
+
+  doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+  assert.equal(st.paused, false, 'والمسافة التانية شغّلت');
+});
+
+test('v219: الخروج من صفحة الريل يوقف الفيديو (كان بيفضل شغال وهو مخفي)', async () => {
+  const entries = [entry({ id: 'px1' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: {} } });
+  app.navigateTo('#/watch/px1');
+  await new Promise((r) => setTimeout(r, 80));
+  const { st } = mountFakeVideo(doc, { paused: false });
+  app.renderPlayToggle();
+  assert.equal(st.paused, false, 'شغال قبل الخروج');
+  app.navigateTo('#/');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(st.paused, true, 'اتوقف أول ما خرجنا من الريل');
+});
+
+test('v219: سكرول بعيد عن المشغل يوقف الفيديو (IntersectionObserver)', async () => {
+  const entries = [entry({ id: 'pi1' })];
+  const { app, doc, window: w } = await bootApp({ storage: { entries, prefs: {} } });
+  const cbs = [];
+  w.IntersectionObserver = class {
+    constructor(cb) { cbs.push(cb); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  app.navigateTo('#/watch/pi1');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(cbs.length, 'المراقب اتعمل مع فتح الريل');
+  const { st } = mountFakeVideo(doc, { paused: false });
+  app.renderPlayToggle();
+  cbs[cbs.length - 1]([{ intersectionRatio: 0.1, isIntersecting: true }]);
+  assert.equal(st.paused, true, 'المشغل خرج من الشاشة → الفيديو وقف');
+});
+
+test('v219: مشغل فيسبوك في iframe مينفعش يتوقف برمجيًا — بنشيل الـiframe ونرجّعه بالتشغيل', async () => {
+  const entries = [entry({ id: 'pf1', url: 'https://www.facebook.com/reel/1317783976746051' })];
+  const { app, doc } = await bootApp({ storage: { entries, prefs: { swipeNav: true } } });
+  app.navigateTo('#/watch/pf1');
+  await new Promise((r) => setTimeout(r, 80));
+  const frame = doc.getElementById('watchFrame');
+  frame.hidden = false;
+  frame.innerHTML = '<iframe src="https://www.facebook.com/plugins/video.php?href=x"></iframe>';
+  const tools = doc.getElementById('stageTools');
+  tools.hidden = false;
+  assert.equal(app.playerPlaying(), true, 'الـiframe محسوب شغال');
+
+  app.pausePlayer();
+  assert.equal(frame.innerHTML, '', 'الـiframe اتشال — ده اللي بيوقف الصوت والصورة');
+  assert.equal(frame.hidden, true, 'والمشغل اتخبى');
+  assert.equal(doc.getElementById('watchPlay').hidden, false, 'وزرار التشغيل رجع ظاهر');
+  assert.equal(tools.hidden, true, 'وأدوات المشغل اختفت');
+  assert.equal(app.playerPlaying(), false, 'ومبقى في حاجة شغالة');
+});
