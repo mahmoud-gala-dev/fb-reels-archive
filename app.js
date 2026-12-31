@@ -1698,6 +1698,25 @@
           : L('النتيجة في الموارد', 'match in the resources');
       body.appendChild(hit);
     }
+    const _cueLists = [transcriptRec(entry), entry.transcript].filter((r) => r && Array.isArray(r.cueList) && r.cueList.length);
+    if (activeQuery && _cueLists.length) {
+      const qn = F.normArabic(activeQuery);
+      const cues = _cueLists.reduce((all, r) => all.concat(r.cueList), []).filter((c) => c && F.normArabic(c.text).indexOf(qn) !== -1).slice(0, 3);
+      if (cues.length) {
+        const row = document.createElement('div');
+        row.className = 'chips small tr-jumps';
+        cues.forEach((c) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'chip tr-jump';
+          b.textContent = '▶ ' + F.timeLabel(c.t);
+          b.title = 'افتح الريل عند ' + F.timeLabel(c.t);
+          b.addEventListener('click', (ev) => { ev.stopPropagation(); jumpToMoment(entry, c.t); });
+          row.appendChild(b);
+        });
+        body.appendChild(row);
+      }
+    }
     const snip = activeQuery ? lastSearchSnippets.get(entry.id) : '';
     if (snip) {
       const s2 = document.createElement('p');
@@ -11427,6 +11446,22 @@
     });
   }
 
+  /* ===== القفز للحظة من نتيجة بحث ===== */
+  let pendingSeekMs = 0;
+  function applyPendingSeek() {
+    if (!pendingSeekMs) return;
+    const ms = pendingSeekMs;
+    pendingSeekMs = 0;
+    if (!nativeVideo()) watchPlay();
+    setTimeout(() => { seekWatch(ms / 1000); }, 1400);
+  }
+  function jumpToMoment(entry, sec) {
+    if (!entry) return;
+    pendingSeekMs = Math.max(0, Math.round((Number(sec) || 0) * 1000));
+    if (route.view === 'watch' && route.id === entry.id) { applyPendingSeek(); return; }
+    navigateTo('#/watch/' + entry.id);
+  }
+
   /* ===== رسم الإضافات على صفحة الريل ===== */
   function renderWatchExtras(entry) {
     if (!entry) return;
@@ -11593,6 +11628,7 @@
       if (r.lastOpenAt) parts.push('آخر مرة ' + F.relativeTime(r.lastOpenAt));
       if (parts.length) { els.watchStats.textContent = parts.join(' · '); els.watchStats.hidden = false; } else els.watchStats.hidden = true;
     }
+    applyPendingSeek();
   }
 
   /* ===== تشغيل نتايج الفلتر كقايمة ===== */

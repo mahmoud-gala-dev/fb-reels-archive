@@ -3438,3 +3438,5 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
   .watch-tabs { gap: 4px; }
   .wt-tab { font-size: 11.5px; padding: 4px 10px; }
 }
+.tr-jumps { margin-top: 2px; }
+.tr-jump { font-size: 11.5px; border-color: var(--accent); color: var(--text); }

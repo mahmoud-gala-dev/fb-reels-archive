@@ -129,3 +129,21 @@ test('v219: أدوات المشغل مقفولة افتراضيًا وبتفتح
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(app.state().prefs.ui.toolsOpen, true);
 });
+
+test('v219: نتيجة البحث في الترانكسكريبت بتدي زر يقفز للثانية', async () => {
+  const st = storage();
+  st.entries = st.entries.map((e) => (e.id === 'a2'
+    ? Object.assign({}, e, { title: 'auto-fit و auto-fill في CSS', transcriptText: 'كلام عن الشبكة auto-fit بيتمدد', transcript: { text: 'كلام عن الشبكة auto-fit بيتمدد', cueList: [{ t: 42, text: 'auto-fit بيتمدد' }, { t: 90, text: 'حاجة تانية' }] } })
+    : e));
+  const { app, doc } = await bootApp({ storage: st });
+  app.filter().query = 'auto-fit';
+  app.renderGrid();
+  await new Promise((r) => setTimeout(r, 80));
+  const chip = doc.querySelector('#list .vcard[data-id="a2"] .tr-jump');
+  assert.ok(chip, 'لازم يبقى في زر وقت');
+  assert.match(chip.textContent, /0:42/);
+  chip.click();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(app.route().view, 'watch');
+  assert.equal(app.route().id, 'a2');
+});
