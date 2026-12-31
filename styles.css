@@ -3440,3 +3440,15 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 }
 .tr-jumps { margin-top: 2px; }
 .tr-jump { font-size: 11.5px; border-color: var(--accent); color: var(--text); }
+
+/* ===== v221: مساعد التنضيف ===== */
+.clean-block { margin: 18px 0 8px; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 14px 16px; }
+.clean-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.clean-head h2 { font-size: 16px; }
+.clean-list { display: flex; flex-direction: column; gap: 10px; }
+.clean-row { border-top: 1px dashed var(--line); padding-top: 10px; }
+.clean-row:first-child { border-top: 0; padding-top: 0; }
+.clean-row-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.clean-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; }
+.clean-title { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; text-align: start; cursor: pointer; flex: 1 1 180px; }
+.clean-title:hover { color: var(--accent-2); }

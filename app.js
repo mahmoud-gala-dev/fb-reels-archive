@@ -91,7 +91,7 @@
       'updateBar', 'updateText', 'updateGo', 'updateLater', 'pasteUrl',
       'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear',
       'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip',
-      'watchInfo', 'watchProgress', 'watchRating', 'watchTake', 'watchStats', 'stageToolsToggle', 'watchTabs', 'playFiltered', 'prioBtn',
+      'watchInfo', 'watchProgress', 'watchRating', 'watchTake', 'watchStats', 'stageToolsToggle', 'watchTabs', 'playFiltered', 'prioBtn', 'watchCard', 'stQuote', 'cleanBlock', 'cleanList', 'cleanNote',
       'artSmaller', 'artBigger', 'artWidth', 'artFocus', 'artSpeak', 'artMark', 'artToc',
       'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
       'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
@@ -7313,6 +7313,7 @@
   /* ===== v87: المراجعة الأسبوعية (50) ===== */
   function renderReview() {
     if (!els.reviewList) return;
+    renderClean();
     const q = F.reviewQueue(state.entries, { days: 7, nowIso: new Date().toISOString() });
     const digest = F.weekDigest(state.entries, new Date().toISOString());
     if (els.reviewNote) {
@@ -11659,7 +11660,272 @@
   }
 
 
+
+  /* ===== v221: بطاقة مشاركة (PNG/HTML) ===== */
+  function cardLines(entry) {
+    const r = rx(entry);
+    const lines = [entry.title || 'ريل'];
+    if (r.takeaway) lines.push('الخلاصة: ' + r.takeaway);
+    const c = (entry.comments || []).slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+    if (c && c.text) lines.push('ملاحظة: ' + c.text);
+    if ((entry.tags || []).length) lines.push('#' + entry.tags.join(' #'));
+    const dur = rxDurMs(entry);
+    if (dur) lines.push('المدة ' + fbClock(dur / 1000));
+    lines.push(entry.url);
+    return lines;
+  }
+  function downloadBlob(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const out = [];
+    let line = '';
+    words.forEach((w) => {
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width > maxWidth && line) { out.push(line); line = w; } else line = test;
+    });
+    if (line) out.push(line);
+    if (out.length > maxLines) { out.length = maxLines; out[maxLines - 1] = out[maxLines - 1].slice(0, Math.max(4, out[maxLines - 1].length - 1)) + '…'; }
+    return out;
+  }
+  async function drawShareCard(entry) {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#0f1117');
+    grad.addColorStop(1, '#1b2440');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    const pad = 64;
+    const imgH = 560;
+    const poster = posterFor(entry);
+    if (poster) {
+      const img = await new Promise((res) => {
+        const im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = () => res(im);
+        im.onerror = () => res(null);
+        im.src = poster;
+      });
+      if (img) {
+        try {
+          const scale = Math.max((W - pad * 2) / img.width, imgH / img.height);
+          const dw = img.width * scale;
+          const dh = img.height * scale;
+          ctx.save();
+          if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(pad, pad, W - pad * 2, imgH, 26); ctx.clip(); }
+          ctx.drawImage(img, pad + (W - pad * 2 - dw) / 2, pad + (imgH - dh) / 2, dw, dh);
+          ctx.restore();
+        } catch (e) { /* صورة مش مسموحة للـcanvas — بنكمل من غيرها */ }
+      }
+    }
+    const r = rx(entry);
+    let y = pad + imgH + 78;
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#e8ecf4';
+    ctx.font = '600 50px Alexandria, "Segoe UI", sans-serif';
+    wrapCanvasText(ctx, entry.title || 'ريل', W - pad * 2, 3).forEach((line) => { ctx.fillText(line, W - pad, y); y += 62; });
+    if (r.takeaway) {
+      y += 12;
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '400 32px Alexandria, "Segoe UI", sans-serif';
+      wrapCanvasText(ctx, 'الخلاصة: ' + r.takeaway, W - pad * 2, 3).forEach((line) => { ctx.fillText(line, W - pad, y); y += 46; });
+    }
+    const c = (entry.comments || [])[0];
+    if (c && c.text) {
+      y += 8;
+      ctx.fillStyle = '#98a2b8';
+      ctx.font = '400 28px Alexandria, "Segoe UI", sans-serif';
+      wrapCanvasText(ctx, c.text, W - pad * 2, 2).forEach((line) => { ctx.fillText(line, W - pad, y); y += 40; });
+    }
+    if ((entry.tags || []).length) {
+      ctx.fillStyle = '#60a5fa';
+      ctx.font = '400 28px Alexandria, "Segoe UI", sans-serif';
+      ctx.fillText('#' + entry.tags.join('  #'), W - pad, H - 150);
+    }
+    ctx.fillStyle = '#98a2b8';
+    ctx.font = '400 26px Alexandria, "Segoe UI", sans-serif';
+    const dur = rxDurMs(entry);
+    ctx.fillText('أرشيف ريلز · ' + F.formatDate(entry.createdAt) + (dur ? ' · ' + fbClock(dur / 1000) : ''), W - pad, H - 92);
+    return canvas;
+  }
+  async function shareCard(entry) {
+    if (!entry) return;
+    const canvas = await drawShareCard(entry);
+    if (!canvas) { toast('مش قادر أجهّز البطاقة على المتصفح ده.', 'warn'); return; }
+    const text = cardLines(entry).join('\n');
+    const html = '<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><title>' + esc(entry.title || 'ريل') + '</title>' +
+      '<style>body{font-family:Alexandria,system-ui,sans-serif;background:#0f1117;color:#e8ecf4;margin:0;padding:32px}main{max-width:720px;margin:auto;background:#191d29;border:1px solid #2a3040;border-radius:18px;padding:24px}img{width:100%;border-radius:12px;margin-bottom:16px}h1{font-size:22px;margin:0 0 10px}.take{color:#93c5fd;font-size:15px;margin:0 0 10px}.note{color:#98a2b8;font-size:14px}.tags{color:#60a5fa;font-size:13px;margin-top:12px}a{color:#93c5fd;word-break:break-all;font-size:12px}</style>' +
+      '<main>' + (posterFor(entry) ? '<img src="' + esc(posterFor(entry)) + '" alt="">' : '') +
+      '<h1>' + esc(entry.title || 'ريل') + '</h1>' +
+      (rx(entry).takeaway ? '<p class="take">الخلاصة: ' + esc(rx(entry).takeaway) + '</p>' : '') +
+      ((entry.comments || [])[0] ? '<p class="note">' + esc((entry.comments || [])[0].text) + '</p>' : '') +
+      ((entry.tags || []).length ? '<p class="tags">#' + esc(entry.tags.join(' #')) + '</p>' : '') +
+      '<p><a href="' + esc(entry.url) + '">' + esc(entry.url) + '</a></p></main></html>';
+    const swal = window.Swal;
+    if (swal && swal.fire) {
+      const res = await swal.fire({
+        title: 'بطاقة الريل',
+        html: '<p class="muted small">صورة جاهزة ١٠٨٠×١٣٥٠ فيها الغلاف وعنوانك وخلاصتك وملاحظاتك وتاجاتك.</p>',
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: 'نزّل PNG',
+        denyButtonText: 'نزّل HTML',
+        cancelButtonText: 'انسخ النص'
+      });
+      if (res.isConfirmed) {
+        canvas.toBlob((blob) => { if (blob) downloadBlob(blob, 'reel-card.png'); }, 'image/png');
+        return;
+      }
+      if (res.isDenied) {
+        downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), 'reel-card.html');
+        return;
+      }
+    }
+    try { await navigator.clipboard.writeText(text); toast('اتنسخ نص البطاقة.', 'ok'); } catch (e) { toast('المتصفح منع النسخ.', 'warn'); }
+  }
+
+  /* ===== v221: اقتباس من ثانية ===== */
+  function cueAt(entry, sec) {
+    const recs = [transcriptRec(entry), entry.transcript].filter((r) => r && Array.isArray(r.cueList) && r.cueList.length);
+    const all = recs.reduce((a, r) => a.concat(r.cueList), []);
+    if (!all.length) return '';
+    let best = null;
+    all.forEach((c) => { if (Number(c.t) <= sec + 0.5 && (!best || Number(c.t) > Number(best.t))) best = c; });
+    return best ? String(best.text || '') : '';
+  }
+  async function quoteMoment(entry) {
+    if (!entry) return;
+    const vid = nativeVideo();
+    if (!vid) { toast('شغّل الريل الأول وبعدين اضغط «اقتبس».', 'warn', 4000); return; }
+    const sec = Math.round(Number(vid.currentTime) || 0);
+    const line = cueAt(entry, sec);
+    const stamp = fbClock(sec);
+    let shot = null;
+    try { shot = await captureShot(entry.id); } catch (e) { /* اللقطة اختيارية */ }
+    const text = 'اقتباس ' + stamp + (line ? ': ' + line : '');
+    const c = { id: 'c_' + Date.now().toString(36), text: text.slice(0, 1000), createdAt: new Date().toISOString(), author: me(), t: sec };
+    if (!Array.isArray(entry.comments)) entry.comments = [];
+    entry.comments.push(c);
+    entry.updatedAt = c.createdAt;
+    save();
+    renderWatch(entry);
+    try { await navigator.clipboard.writeText(text); } catch (e) { /* النسخ اختياري */ }
+    toast('اتحفظ الاقتباس في الملاحظات' + (shot ? ' ومعاه لقطة' : '') + ' — واتنسخ.', 'ok', 4000);
+  }
+
+  /* ===== v221: مساعد التنضيف ===== */
+  function cleanGroups() {
+    const now = Date.now();
+    const norm = (v) => F.normArabic(String(v || '')).trim();
+    const byTitle = new Map();
+    const byText = new Map();
+    state.entries.forEach((e) => {
+      const t = norm(e.title);
+      if (t && t.length >= 6) byTitle.set(t, (byTitle.get(t) || []).concat([e]));
+      const tx = norm(e.transcriptText || (e.transcript && e.transcript.text) || '');
+      if (tx.length > 40) {
+        const key = tx.split(/\s+/).slice(0, 20).join(' ');
+        byText.set(key, (byText.get(key) || []).concat([e]));
+      }
+    });
+    const dupes = [];
+    const seen = new Set();
+    const pushDup = (list, why) => {
+      if (list.length < 2) return;
+      const key = list.map((e) => e.id).sort().join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      dupes.push({ list: list, why: why });
+    };
+    byTitle.forEach((list) => pushDup(list, 'نفس العنوان'));
+    byText.forEach((list) => pushDup(list, 'نفس أول الكلام في النص'));
+    const stale = state.entries.filter((e) => !e.watched && e.createdAt && (now - Date.parse(e.createdAt)) > 180 * 86400000);
+    return { dupes: dupes, stale: stale };
+  }
+  function renderClean() {
+    const box = els.cleanList;
+    if (!box) return;
+    const g = cleanGroups();
+    box.innerHTML = '';
+    if (els.cleanNote) {
+      els.cleanNote.textContent = g.dupes.length + ' مجموعة مكررة · ' + g.stale.length + ' ريل مشفتوش من ٦ شهور';
+    }
+    if (!g.dupes.length && !g.stale.length) {
+      const p = document.createElement('p');
+      p.className = 'muted small';
+      p.textContent = 'نضيف — مفيش تكرار ولا ريلز مهملة.';
+      box.appendChild(p);
+      return;
+    }
+    const row = (label, list, why) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'clean-row';
+      const head = document.createElement('div');
+      head.className = 'clean-row-head';
+      head.innerHTML = '<b>' + esc(label) + '</b><span class="muted small">' + esc(why || '') + '</span>';
+      wrap.appendChild(head);
+      list.slice(0, 6).forEach((e) => {
+        const line = document.createElement('div');
+        line.className = 'clean-item';
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'clean-title';
+        open.textContent = e.title || 'ريل';
+        open.addEventListener('click', () => navigateTo('#/watch/' + e.id));
+        const meta = document.createElement('span');
+        meta.className = 'muted small';
+        meta.textContent = F.formatDate(e.createdAt) + (e.watched ? ' · اتشاف' : '');
+        const arc = document.createElement('button');
+        arc.type = 'button';
+        arc.className = 'btn ghost small';
+        arc.textContent = 'أرشفة';
+        arc.title = 'يتعلّم كمشاهد ويروح الأرشيف القديم';
+        arc.addEventListener('click', () => { e.watched = true; e.watchedAt = new Date().toISOString(); save(); renderClean(); renderReview(); toast('اتأرشف.', 'ok', 2000); });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn ghost small danger';
+        del.textContent = 'حذف';
+        del.addEventListener('click', () => {
+          const id = e.id;
+          deleteEntry(id);
+          renderClean();
+          renderReview();
+          toastUndo('اتحذف — تقدر ترجّعه.', () => { restoreEntry(id); renderClean(); renderReview(); });
+        });
+        line.appendChild(open);
+        line.appendChild(meta);
+        line.appendChild(arc);
+        line.appendChild(del);
+        wrap.appendChild(line);
+      });
+      box.appendChild(wrap);
+    };
+    g.dupes.forEach((d, i) => row('تكرار #' + (i + 1), d.list, d.why));
+    if (g.stale.length) row('مشفتوش من ٦ شهور', g.stale, 'أرشفة سريعة أو حذف');
+  }
+
   function bindV219() {
+    if (els.watchCard && !els.watchCard.dataset.bound) {
+      els.watchCard.dataset.bound = '1';
+      els.watchCard.addEventListener('click', () => { void shareCard(findEntry(route.id)); });
+    }
+    if (els.stQuote && !els.stQuote.dataset.bound) {
+      els.stQuote.dataset.bound = '1';
+      els.stQuote.addEventListener('click', () => { void quoteMoment(findEntry(route.id)); });
+    }
     if (els.playFiltered && !els.playFiltered.dataset.bound) {
       els.playFiltered.dataset.bound = '1';
       els.playFiltered.addEventListener('click', () => playFiltered());
@@ -11729,6 +11995,13 @@
     setSwipe: setSwipe,
     stepWatch: stepWatch,
     playCollection: playCollection,
+    shareCard: shareCard,
+    cardLines: cardLines,
+    cueAt: cueAt,
+    quoteMoment: quoteMoment,
+    cleanGroups: cleanGroups,
+    renderClean: renderClean,
+    jumpToMoment: jumpToMoment,
     playlist: () => playlist,
     stopPlaylist: stopPlaylist,
     togglePlaylistAuto: togglePlaylistAuto,

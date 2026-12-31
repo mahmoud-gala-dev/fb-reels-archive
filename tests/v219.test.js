@@ -147,3 +147,59 @@ test('v219: نتيجة البحث في الترانكسكريبت بتدي زر 
   assert.equal(app.route().view, 'watch');
   assert.equal(app.route().id, 'a2');
 });
+
+test('v221: نص البطاقة فيه العنوان والخلاصة والتاجات والرابط', async () => {
+  const { app } = await bootApp({ storage: storage() });
+  const e = app.state().entries.find((x) => x.id === 'a1');
+  const lines = app.cardLines(e);
+  assert.equal(lines[0], 'ريل أول');
+  assert.match(lines.join(' | '), /أقلل السكر/);
+  assert.match(lines.join(' | '), /#وصفات/);
+  assert.match(lines.join(' | '), /facebook\.com\/reel/);
+});
+
+test('v221: الاقتباس بياخد نص الترانكسكريبت عند الثانية الصح', async () => {
+  const st = storage();
+  st.entries = st.entries.map((e) => (e.id === 'a2'
+    ? Object.assign({}, e, { transcript: { cueList: [{ t: 5, text: 'أول جملة' }, { t: 40, text: 'الجملة اللي عند الأربعين' }, { t: 90, text: 'الجملة الأخيرة' }] } })
+    : e));
+  const { app } = await bootApp({ storage: st });
+  const e = app.state().entries.find((x) => x.id === 'a2');
+  assert.equal(app.cueAt(e, 45), 'الجملة اللي عند الأربعين');
+  assert.equal(app.cueAt(e, 3), '');
+});
+
+test('v221: مساعد التنضيف بيلاقي التكرار والمهمل', async () => {
+  const old = new Date(Date.now() - 240 * 86400000).toISOString();
+  const st = {
+    entries: [
+      entry({ id: 'd1', title: 'وصفة كيكة التمر' }),
+      entry({ id: 'd2', title: 'وصفة كيكة التمر' }),
+      entry({ id: 's1', title: 'ريل قديم', createdAt: old }),
+      entry({ id: 'w1', title: 'ريل قديم مشاهَد', createdAt: old, watched: true })
+    ],
+    prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }
+  };
+  const { app } = await bootApp({ storage: st });
+  const g = app.cleanGroups();
+  assert.equal(g.dupes.length, 1);
+  assert.equal(g.dupes[0].list.length, 2);
+  assert.equal(g.stale.map((e) => e.id).join(','), 's1');
+});
+
+test('v221: صفحة المراجعة بترسم صفوف التنضيف والأرشفة بتشتغل', async () => {
+  const old = new Date(Date.now() - 240 * 86400000).toISOString();
+  const st = {
+    entries: [entry({ id: 'd1', title: 'ريل مكرر' }), entry({ id: 'd2', title: 'ريل مكرر' }), entry({ id: 's1', title: 'قديم', createdAt: old })],
+    prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {} }
+  };
+  const { app, doc } = await bootApp({ storage: st });
+  app.navigateTo('#/review');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(doc.getElementById('cleanBlock').hidden, false);
+  assert.match(doc.getElementById('cleanNote').textContent, /1 مجموعة مكررة/);
+  const arc = Array.from(doc.querySelectorAll('#cleanList .clean-item')).find((r) => r.textContent.includes('قديم')).querySelector('button.btn.ghost.small');
+  arc.click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(app.state().entries.find((e) => e.id === 's1').watched, true);
+});
