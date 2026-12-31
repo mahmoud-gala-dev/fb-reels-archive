@@ -3328,3 +3328,5 @@ html.fra-gate .signin-card { box-shadow: 0 24px 60px -30px rgba(0, 0, 0, .55); }
 .rail-scope-stats { margin: 0 0 6px; border-radius: 10px; }
 .rail-scope-stats .rail-scope-text { font-size: 10.5px; }
 .rail-collect.is-scoped .rail-count { color: var(--accent-2); }
+.rail-stat.is-scope-total span { color: var(--accent-2); font-weight: 600; }
+.rail-stat.is-scope-total { background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 6px; }

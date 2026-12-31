@@ -1489,8 +1489,8 @@
       chip.id = 'railScopeChip';
       const txt = document.createElement('span');
       txt.className = 'rail-scope-text';
-      txt.textContent = L('الأرقام جوّه: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' ريل',
-        'Numbers inside: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' reels');
+      txt.textContent = L('جوّه: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' ريل',
+        'Inside: ' + scopeBits.join(' + ') + ' · ' + scopeEntries.length + ' reels');
       const clear = document.createElement('button');
       clear.type = 'button';
       clear.className = 'rail-scope-clear';
@@ -1520,7 +1520,7 @@
     );
     rows.forEach((r) => {
       const row = document.createElement('div');
-      row.className = 'rail-stat';
+      row.className = 'rail-stat' + (r[0] === 'ريلز في النطاق' ? ' is-scope-total' : '');
       row.title = r[2];
       row.innerHTML = '<span>' + esc(r[0]) + '</span><b>' + esc(String(r[1])) + '</b>';
       els.railStats.appendChild(row);
@@ -8862,9 +8862,9 @@
     const otherNone = isFolder ? filter.noSection : filter.noFolder;
     if (otherId) {
       const name = collName(isFolder ? 'section' : 'folder', otherId) || '—';
-      return L('جوّه ' + (isFolder ? 'قسم' : 'فولدر') + ' «' + name + '»', 'inside ' + (isFolder ? 'section' : 'folder') + ' "' + name + '"');
+      return L('جوّه ' + (isFolder ? 'قسم' : 'فولدر') + ' «' + name + '»', 'Inside ' + (isFolder ? 'section' : 'folder') + ' "' + name + '"');
     }
-    if (otherNone) return isFolder ? L('جوّه اللي من غير قسم', 'inside reels with no section') : L('جوّه اللي من غير فولدر', 'inside reels with no folder');
+    if (otherNone) return isFolder ? L('جوّه اللي من غير قسم', 'Inside reels with no section') : L('جوّه اللي من غير فولدر', 'Inside reels with no folder');
     return '';
   }
 
@@ -9096,7 +9096,7 @@
         chip.dataset.scope = kind;
         const txt = document.createElement('span');
         txt.className = 'rail-scope-text';
-        txt.textContent = L('الأرقام ' + scopeLabel, 'Counts ' + scopeLabel);
+        txt.textContent = collScopeLabel(kind);
         const clear = document.createElement('button');
         clear.type = 'button';
         clear.className = 'rail-scope-clear';
