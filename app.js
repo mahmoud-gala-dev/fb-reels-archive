@@ -91,6 +91,7 @@
       'updateBar', 'updateText', 'updateGo', 'updateLater', 'pasteUrl',
       'setSpaceFill', 'setSpaceText', 'setSpaceRefresh', 'setVersion', 'setErrs', 'setErrCopy', 'setErrClear',
       'watchApplied', 'reviewCopy', 'setArchiveDays', 'setArchiveOut', 'archiveChip',
+      'watchInfo', 'watchProgress', 'watchRating', 'watchTake', 'watchStats', 'stageToolsToggle', 'watchTabs', 'playFiltered', 'prioBtn',
       'artSmaller', 'artBigger', 'artWidth', 'artFocus', 'artSpeak', 'artMark', 'artToc',
       'trFindRow', 'trFind', 'trFindOut', 'trHits', 'trQuote',
       'resumeRow', 'resumeList', 'onDayRow', 'onDayList', 'railMonths',
@@ -125,7 +126,7 @@
     return /^https?:\/\//i.test(remote) ? remote : '';
   }
   const busy = new Set();
-  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '', noSection: false, noFolder: false };
+  let filter = { query: '', tags: [], untagged: false, tagMode: 'or', cover: '', after: '', before: '', page: 1, size: 12, source: '', folder: '', section: '', archived: '', noSection: false, noFolder: false, priority: '' };
   let viewIds = [];
   let route = { view: 'grid', id: '' };
   let editState = { id: null, poster: null, clear: false, file: '' };
@@ -844,6 +845,7 @@
     const vShots = document.getElementById('view-shots');
     if (vShots) vShots.hidden = route.view !== 'shots';
     if (route.view === 'watch') {
+      recordOpen(entry);
       renderWatch(entry);
       /* v210: تشغيل تلقائي مرة واحدة لكل ريل عند فتحه — مش مع كل إعادة رسم */
       const rid = entry && entry.id;
@@ -1137,11 +1139,23 @@
     else if (state.prefs && state.prefs.hideNoSection) list = list.filter((e) => !!(e.sectionId || ''));
     if (filter.noFolder) list = list.filter((e) => !(e.folderId || ''));
     else if (state.prefs && state.prefs.hideNoFolder) list = list.filter((e) => !!(e.folderId || ''));
+    if (filter.priority) list = list.filter((e) => rx(e).priority === filter.priority);
     if (useIdx && !parsed.sort) {
       const ranked = applyIndexToList(list, parsed.text);
       if (ranked) return ranked;
     }
-    return F.sortAdvanced(list, parsed.sort || state.prefs.sort);
+    const sortKey = parsed.sort || state.prefs.sort;
+    if (sortKey === 'rating') {
+      return F.sortAdvanced(list, 'new').slice().sort((a, b) => (Number(rx(b).rating) || 0) - (Number(rx(a).rating) || 0) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    }
+    if (sortKey === 'priority') {
+      const w = (e) => (rx(e).priority === 'soon' ? 0 : rx(e).priority === 'later' ? 2 : 1);
+      return F.sortAdvanced(list, 'new').slice().sort((a, b) => w(a) - w(b));
+    }
+    if (sortKey === 'longest') {
+      return F.sortAdvanced(list, 'new').slice().sort((a, b) => rxDurMs(b) - rxDurMs(a));
+    }
+    return F.sortAdvanced(list, sortKey);
   }
 
   /* ===== الصفحة في الراوت ===== */
@@ -1592,6 +1606,10 @@
     const activeQuery = (route.view === 'search' ? sState.q : filter.query) || '';
     const where = activeQuery ? F.matchSource(entry, activeQuery) : '';
     const loading = busy.has(entry.id);
+    const _r = rx(entry);
+    const _durMs = rxDurMs(entry);
+    const _pct = rxProgress(entry);
+    const _rating = Number(_r.rating) || 0;
     const art = document.createElement('article');
     art.className = 'vcard' + (entry.fav ? ' is-fav' : '') + (loading ? ' is-loading' : '');
     art.dataset.id = entry.id;
@@ -1626,7 +1644,9 @@
       (entry.fav ? '<span class="fav-badge" aria-hidden="true">★</span>' : '') +
       (entry.watched ? '<span class="seen-badge" aria-hidden="true">✓</span>' : '') +
       (entry.applied ? '<span class="seen-badge is-applied" aria-hidden="true">✓✓</span>' : '') +
-      '<span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>';
+      '<span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span>' +
+      (_durMs ? '<span class="dur-badge">' + fbClock(_durMs / 1000) + '</span>' : '') +
+      (_pct ? '<span class="card-progress" aria-hidden="true"><i style="width:' + _pct + '%"></i></span>' : '');
     art.appendChild(thumb);
 
     const body = document.createElement('div');
@@ -1641,6 +1661,14 @@
     titleBtn.setAttribute('data-raw', '1');
     title.appendChild(titleBtn);
     body.appendChild(title);
+
+    if (_r.takeaway) {
+      const tk = document.createElement('p');
+      tk.className = 'vcard-take';
+      tk.textContent = _r.takeaway;
+      tk.setAttribute('data-raw', '1');
+      body.appendChild(tk);
+    }
 
     if ((entry.tags || []).length) {
       const chips = document.createElement('div');
@@ -1693,6 +1721,19 @@
     date.className = 'vcard-date';
     date.textContent = F.formatDate(entry.createdAt) + (entry.watched ? ' · ' + L('اتشاف', 'watched') : '');
     foot.appendChild(date);
+    if (_rating) {
+      const st = document.createElement('span');
+      st.className = 'card-rating';
+      st.textContent = '★'.repeat(_rating);
+      st.title = 'تقييمك: ' + _rating + ' من ٥';
+      foot.appendChild(st);
+    }
+    if (_r.priority) {
+      const pb = document.createElement('span');
+      pb.className = 'prio-badge ' + (_r.priority === 'soon' ? 'is-soon' : 'is-later');
+      pb.textContent = _r.priority === 'soon' ? 'شوفه قريب' : 'مؤجل';
+      foot.appendChild(pb);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'vcard-actions';
@@ -1889,6 +1930,7 @@
   }
 
   function renderGrid() {
+    if (typeof renderFilterPlayBtn === 'function') setTimeout(() => renderFilterPlayBtn(), 0);
     renderArchiveChip();
     renderCollectionPlay();
     renderOrgBtn();
@@ -2330,8 +2372,12 @@
     const isPlaying = playingId === entry.id && !!(els.watchFrame.querySelector('iframe') || els.watchFrame.querySelector('video.stage-video'));
     if (isPlaying && els.watchFrame.querySelector('video.stage-video') && els.watchStage) els.watchStage.classList.add('is-own');
     if (els.stageTools) {
-      els.stageTools.hidden = !isPlaying;
+      els.stageTools.hidden = !isPlaying || !uiPrefs().toolsOpen;
       if (isPlaying) applyTools(capsNow);
+    }
+    if (els.stageToolsToggle) {
+      els.stageToolsToggle.hidden = !isPlaying;
+      els.stageToolsToggle.setAttribute('aria-pressed', uiPrefs().toolsOpen ? 'true' : 'false');
     }
     if (!isPlaying) {
       els.watchFrame.hidden = true;
@@ -2531,6 +2577,7 @@
       openEdit(entry.id);
     }
     setStatus(esc(entry.title || 'ريل') + (i >= 0 ? ' · ' + bdi((i + 1) + '/' + navs.length) : ''));
+    renderWatchExtras(entry);
   }
 
   /** قدرات المشغل للرابط الحالي: سرعة/تكرار/كتم + مصدر التشغيل */
@@ -4942,7 +4989,7 @@
       const pos = vid.ended ? 0 : Number(vid.currentTime) || 0;
       fbStateSet(key, { pos: pos, dur: Number(vid.duration) || 0 }, !!force);
     };
-    vid.addEventListener('timeupdate', () => savePos(false));
+    vid.addEventListener('timeupdate', () => { savePos(false); trackWatch(entry, vid); });
     vid.addEventListener('seeked', () => savePos(true));
     vid.addEventListener('pause', () => savePos(true));
     vid.addEventListener('ended', () => { savePos(true); });
@@ -5752,7 +5799,8 @@
     const src = caps.src || F.embedUrl(entry, { width, height, autoplay: true });
     if (!src && caps.kind !== 'facebook') { toast('الرابط ده مش فيديو مدعوم جوه المشغل — افتحه على ' + (sourceInfo(entry).key === 'youtube' ? 'يوتيوب' : 'فيسبوك') + '.', 'warn', 6000); return; }
     playingId = entry.id;
-    if (els.stageTools) els.stageTools.hidden = false;
+    if (els.stageTools) els.stageTools.hidden = !uiPrefs().toolsOpen;
+    if (els.stageToolsToggle) { els.stageToolsToggle.hidden = false; els.stageToolsToggle.setAttribute('aria-pressed', uiPrefs().toolsOpen ? 'true' : 'false'); }
     els.watchFrame.hidden = false;
     applyTools(caps);
     // فيسبوك + الإضافة موجودة: مشغلنا الكامل بشريط تقديم وصوت
@@ -9166,7 +9214,7 @@
     box.hidden = !on;
     if (!on) return;
     const i = playlist.ids.indexOf(route.id);
-    if (els.watchPlaylistKind) els.watchPlaylistKind.textContent = playlist.kind === 'folder' ? 'فولدر' : 'قسم';
+    if (els.watchPlaylistKind) els.watchPlaylistKind.textContent = playlist.kind === 'folder' ? 'فولدر' : playlist.kind === 'section' ? 'قسم' : 'قايمة';
     if (els.watchPlaylistName) els.watchPlaylistName.textContent = playlist.name;
     if (els.watchPlaylistPos) els.watchPlaylistPos.textContent = (i + 1) + ' من ' + playlist.ids.length;
     if (els.watchPlaylistAuto) {
@@ -11040,6 +11088,7 @@
     bindV98();
     bindV99();
     bindV100();
+    bindV219();
     bindOffline();
     void flushPendingEnrich();
     initFilterLibs();
@@ -11216,6 +11265,382 @@
   }
 
   /* واجهة للاختبارات الآلية بس (مش مستخدمة في الواجهة ولا بتظهر للمستخدم) */
+
+  /* ===== v219: معلومات الريل + التقييم + الخلاصة + التقدّم + الإحصاء + التبويبات ===== */
+  function reelx() {
+    state.prefs = state.prefs || {};
+    if (!state.prefs.reelx || typeof state.prefs.reelx !== 'object') state.prefs.reelx = {};
+    return state.prefs.reelx;
+  }
+  function rx(entry) {
+    if (!entry || !entry.id) return {};
+    const row = reelx()[entry.id];
+    return row && typeof row === 'object' ? row : {};
+  }
+  function setRx(entry, patch, quiet) {
+    if (!entry || !entry.id) return;
+    const all = reelx();
+    all[entry.id] = Object.assign({}, all[entry.id] || {}, patch || {}, { at: new Date().toISOString() });
+    if (!quiet) save();
+  }
+  function fbKeyOf(entry) {
+    const info = entry ? F.normalizeUrl(entry.url) : null;
+    return (info && info.ok && info.url) || String((entry && entry.url) || '');
+  }
+  function rxDurMs(entry) {
+    const d = Number(rx(entry).durMs) || 0;
+    if (d) return d;
+    const st = fbStateGet(fbKeyOf(entry)) || {};
+    return Math.round((Number(st.dur) || 0) * 1000);
+  }
+  function rxPosMs(entry) {
+    const p = Number(rx(entry).posMs) || 0;
+    if (p) return p;
+    const st = fbStateGet(fbKeyOf(entry)) || {};
+    return Math.round((Number(st.pos) || 0) * 1000);
+  }
+  function rxProgress(entry) {
+    const p = rxPosMs(entry);
+    const d = rxDurMs(entry);
+    if (!d || p < 3000 || p > d - 3000) return 0;
+    return Math.max(1, Math.min(99, Math.round((p / d) * 100)));
+  }
+  function jsonUnesc(v) {
+    try { return JSON.parse('"' + String(v).replace(/"/g, '\\"') + '"'); } catch (e) { return String(v); }
+  }
+
+  /** سجّل فتحة للريل (مرة واحدة كل ٣٠ ثانية عشان الريفريش ما يعدّش) */
+  function recordOpen(entry) {
+    if (!entry) return;
+    const r = rx(entry);
+    const now = Date.now();
+    if (r.lastOpenAt && now - Date.parse(r.lastOpenAt) < 30000) return;
+    setRx(entry, { opens: (Number(r.opens) || 0) + 1, lastOpenAt: new Date(now).toISOString() }, true);
+  }
+
+  /* ثواني المشاهدة الفعلية من مشغلنا (فيسبوك MP4) */
+  const watchTrack = { id: '', sec: 0, last: 0 };
+  function trackWatch(entry, vid) {
+    if (!entry || !vid) return;
+    const now = Date.now();
+    if (watchTrack.id !== entry.id) { watchTrack.id = entry.id; watchTrack.sec = 0; watchTrack.last = now; return; }
+    if (!vid.paused && watchTrack.last) watchTrack.sec += Math.min(5, Math.max(0, (now - watchTrack.last) / 1000));
+    watchTrack.last = now;
+    if (watchTrack.sec >= 20) {
+      const add = Math.round(watchTrack.sec);
+      watchTrack.sec = 0;
+      const r = rx(entry);
+      setRx(entry, {
+        watchSec: (Number(r.watchSec) || 0) + add,
+        posMs: Math.round((Number(vid.currentTime) || 0) * 1000),
+        durMs: Math.round((Number(vid.duration) || 0) * 1000)
+      }, true);
+    }
+  }
+
+  /* ===== جلب معلومات الريل من صفحته (مشاهدات/تفاعلات/تاريخ/مدة/ملخص) ===== */
+  async function fetchReelInfo(entry, btn) {
+    if (!entry) return;
+    const info = F.normalizeUrl(entry.url);
+    if (btn) { btn.disabled = true; btn.textContent = 'بجيب…'; }
+    try {
+      const patch = { info: Object.assign({}, rx(entry).info || {}) };
+      if (info && info.isYouTube) {
+        const res = await fetchWithTimeout('https://www.youtube.com/oembed?url=' + encodeURIComponent(entry.url) + '&format=json', { mode: 'cors' });
+        if (res.ok) {
+          const j = await res.json();
+          if (j.author_name) patch.info.author = String(j.author_name);
+          if (j.title && !entry.titleTyped) patch.info.seoTitle = String(j.title);
+        }
+      } else {
+        const res = await fetchWithTimeout('https://r.jina.ai/' + entry.url, { headers: { 'X-Return-Format': 'html' } });
+        if (!res.ok) throw new Error('jina HTTP ' + res.status);
+        const html = await res.text();
+        const og = F.parseMetaTags(html);
+        const m = String((og && og.title) || '').match(/([\d.,]+\s*[KM]?)\s*views\s*·\s*([\d.,]+\s*[KM]?)\s*reactions/i);
+        if (m) { patch.info.views = m[1].trim(); patch.info.reactions = m[2].trim(); }
+        const dur = html.match(/(?:playable_duration_in_ms|duration_in_ms)\\?":(\d{2,9})/);
+        if (dur) patch.durMs = Number(dur[1]);
+        const pub = html.match(/(?:publish_time|creation_time)\\?":(\d{10})/);
+        if (pub) patch.info.publishedAt = new Date(Number(pub[1]) * 1000).toISOString();
+        const seo = html.match(/"seo_llm_content":\{"title":"((?:[^"\\]|\\.)*)","summary":"((?:[^"\\]|\\.)*)"/);
+        if (seo) {
+          patch.info.seoTitle = jsonUnesc(seo[1]);
+          patch.info.summary = jsonUnesc(seo[2]).slice(0, 1200);
+        }
+      }
+      patch.infoAt = new Date().toISOString();
+      setRx(entry, patch);
+      renderWatchExtras(entry);
+      toast('اتجابت معلومات الريل ✓', 'ok', 2500);
+    } catch (e) {
+      toast(L('مش قادر أجيب المعلومات دلوقتي — جرّب تاني بعد شوية.', 'Could not fetch the reel info right now — try again.'), 'warn', 4500);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'تحديث المعلومات'; }
+    }
+  }
+
+  /* ===== تبويبات صفحة الريل (الكل/التعليقات/النص/الموارد/اللقطات) ===== */
+  const WTAB_SECTIONS = { all: ['shotsBlock', 'comments', 'artCard', 'trBlock', 'resBlock', 'related'], notes: ['comments', 'artCard'], text: ['trBlock'], res: ['resBlock'], shots: ['shotsBlock'] };
+  function renderWatchTabs() {
+    const nav = els.watchTabs;
+    if (!nav) return;
+    const cur = uiPrefs().watchTab || 'all';
+    Array.prototype.forEach.call(nav.querySelectorAll('.wt-tab'), (b) => {
+      b.setAttribute('aria-pressed', b.dataset.wtab === cur ? 'true' : 'false');
+    });
+    if (!nav.dataset.bound) {
+      nav.dataset.bound = '1';
+      nav.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.wt-tab');
+        if (!b) return;
+        setUiPref('watchTab', b.dataset.wtab || 'all');
+        renderWatchTabs();
+      });
+    }
+    const keep = WTAB_SECTIONS[cur] || WTAB_SECTIONS.all;
+    Object.keys(WTAB_SECTIONS).forEach((k) => {
+      (WTAB_SECTIONS[k] || []).forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('wtab-off', keep.indexOf(id) === -1);
+      });
+    });
+  }
+
+  /* ===== أدوات المشغل: مصغّرة وتفتح عند الطلب ===== */
+  function setToolsOpen(open) {
+    setUiPref('toolsOpen', !!open);
+    if (els.stageTools) els.stageTools.hidden = !open || !playingId;
+    if (els.stageToolsToggle) {
+      els.stageToolsToggle.hidden = !playingId;
+      els.stageToolsToggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+      els.stageToolsToggle.textContent = open ? '× أدوات' : '⚙ أدوات';
+    }
+  }
+  function bindToolsToggle() {
+    const b = els.stageToolsToggle;
+    if (!b || b.dataset.bound) return;
+    b.dataset.bound = '1';
+    b.addEventListener('click', () => {
+      const open = b.getAttribute('aria-pressed') === 'true';
+      setToolsOpen(!open);
+    });
+  }
+
+  /* ===== رسم الإضافات على صفحة الريل ===== */
+  function renderWatchExtras(entry) {
+    if (!entry) return;
+    bindToolsToggle();
+    renderWatchTabs();
+    const r = rx(entry);
+    const info = r.info || {};
+    const durMs = rxDurMs(entry);
+    const posMs = rxPosMs(entry);
+    const pct = rxProgress(entry);
+
+    if (els.watchInfo) {
+      const box = els.watchInfo;
+      box.innerHTML = '';
+      const chip = (k, v) => {
+        const sp = document.createElement('span');
+        sp.className = 'wi-chip';
+        sp.innerHTML = esc(k) + ' <b data-raw="1">' + esc(v) + '</b>';
+        box.appendChild(sp);
+      };
+      if (info.views) chip('مشاهدات', info.views);
+      if (info.reactions) chip('تفاعلات', info.reactions);
+      if (info.author) chip('من', info.author);
+      if (info.publishedAt) chip('اتنشر', F.formatDate(info.publishedAt));
+      if (durMs) chip('المدة', fbClock(durMs / 1000));
+      if (!box.children.length) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn ghost small wi-btn';
+        b.textContent = 'جيب معلومات الريل';
+        b.title = 'مشاهدات وتفاعلات وتاريخ نشر ومدة وملخص من صفحة الريل';
+        b.addEventListener('click', () => { void fetchReelInfo(entry, b); });
+        box.appendChild(b);
+      } else {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn ghost small wi-btn';
+        b.textContent = 'تحديث';
+        b.title = 'حدّث المعلومات من فيسبوك';
+        b.addEventListener('click', () => { void fetchReelInfo(entry, b); });
+        box.appendChild(b);
+      }
+      if (info.summary) {
+        const d = document.createElement('details');
+        d.className = 'wi-summary';
+        const sm = document.createElement('summary');
+        sm.textContent = 'ملخص الريل من فيسبوك';
+        const p = document.createElement('p');
+        p.textContent = info.summary;
+        p.setAttribute('data-raw', '1');
+        d.appendChild(sm);
+        d.appendChild(p);
+        box.appendChild(d);
+      }
+      box.hidden = false;
+    }
+
+    if (els.watchProgress) {
+      const box = els.watchProgress;
+      box.innerHTML = '';
+      if (pct) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'resume-chip';
+        b.textContent = '▶ كمّل من ' + fbClock(posMs / 1000) + (durMs ? ' · من ' + fbClock(durMs / 1000) : '');
+        b.addEventListener('click', () => {
+          if (!nativeVideo()) watchPlay();
+          setTimeout(() => { seekWatch(posMs / 1000); }, 1200);
+        });
+        const track = document.createElement('span');
+        track.className = 'wp-track';
+        const fill = document.createElement('i');
+        fill.className = 'wp-fill';
+        fill.style.width = pct + '%';
+        track.appendChild(fill);
+        box.appendChild(b);
+        box.appendChild(track);
+        box.hidden = false;
+      } else box.hidden = true;
+    }
+
+    if (els.watchRating) {
+      const box = els.watchRating;
+      box.innerHTML = '';
+      const cur = Number(r.rating) || 0;
+      const lab = document.createElement('span');
+      lab.className = 'wr-label';
+      lab.textContent = 'تقييمك';
+      const stars = document.createElement('span');
+      stars.className = 'wr-stars';
+      for (let i = 1; i <= 5; i += 1) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'wr-star' + (i <= cur ? ' on' : '');
+        b.textContent = '★';
+        b.title = i + ' من ٥';
+        b.setAttribute('aria-label', 'تقييم ' + i + ' من ٥');
+        b.setAttribute('aria-pressed', i <= cur ? 'true' : 'false');
+        b.addEventListener('click', () => {
+          setRx(entry, { rating: cur === i ? 0 : i });
+          renderWatchExtras(entry);
+          refreshCurrentView();
+        });
+        stars.appendChild(b);
+      }
+      const prio = document.createElement('span');
+      prio.className = 'wr-prio';
+      [['soon', 'شوفه قريب'], ['later', 'مؤجل']].forEach(([k, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.setAttribute('aria-pressed', r.priority === k ? 'true' : 'false');
+        b.addEventListener('click', () => {
+          setRx(entry, { priority: r.priority === k ? '' : k });
+          renderWatchExtras(entry);
+          refreshCurrentView();
+        });
+        prio.appendChild(b);
+      });
+      box.appendChild(lab);
+      box.appendChild(stars);
+      box.appendChild(prio);
+      box.hidden = false;
+    }
+
+    if (els.watchTake) {
+      const box = els.watchTake;
+      if (!box.dataset.built) {
+        box.dataset.built = '1';
+        const label = document.createElement('label');
+        label.setAttribute('for', 'watchTakeText');
+        label.textContent = 'الخلاصة / اللي هطبقه';
+        const ta = document.createElement('textarea');
+        ta.id = 'watchTakeText';
+        ta.rows = 2;
+        ta.placeholder = 'سطر واحد بس: أهم حاجة في الريل…';
+        let timer = 0;
+        ta.addEventListener('input', () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            const cur2 = findEntry(entry.id) || entry;
+            setRx(cur2, { takeaway: ta.value.trim().slice(0, 300) });
+          }, 800);
+        });
+        ta.addEventListener('blur', () => {
+          clearTimeout(timer);
+          const cur2 = findEntry(entry.id) || entry;
+          setRx(cur2, { takeaway: ta.value.trim().slice(0, 300) });
+        });
+        box.appendChild(label);
+        box.appendChild(ta);
+      }
+      const ta = box.querySelector('#watchTakeText');
+      if (ta) ta.value = String(r.takeaway || '');
+      box.hidden = false;
+    }
+
+    if (els.watchStats) {
+      const parts = [];
+      const opens = Number(r.opens) || 0;
+      const sec = Number(r.watchSec) || 0;
+      if (opens) parts.push('فتحته ' + opens + (opens === 1 ? ' مرة' : ' مرات'));
+      if (sec >= 30) parts.push('شفت ' + Math.max(1, Math.round(sec / 60)) + ' دقيقة');
+      if (r.lastOpenAt) parts.push('آخر مرة ' + F.relativeTime(r.lastOpenAt));
+      if (parts.length) { els.watchStats.textContent = parts.join(' · '); els.watchStats.hidden = false; } else els.watchStats.hidden = true;
+    }
+  }
+
+  /* ===== تشغيل نتايج الفلتر كقايمة ===== */
+  function filterLabel() {
+    if (filter.query) return 'بحث: ' + filter.query;
+    if (filter.tags.length) return 'تاج: ' + filter.tags.join(' + ');
+    if (filter.folder) { const c = collFind('folder', filter.folder); return c ? 'فولدر ' + c.name : 'فولدر'; }
+    if (filter.section) { const c = collFind('section', filter.section); return c ? 'قسم ' + c.name : 'قسم'; }
+    if (filter.priority) return filter.priority === 'soon' ? 'المهم' : 'المؤجل';
+    if (state.prefs.onlyFav) return 'المفضلة';
+    return 'الأرشيف';
+  }
+  function playFiltered() {
+    const list = currentView();
+    if (!list.length) { toast('مفيش ريلز تشتغل في الفلتر ده.', 'warn', 3000); return false; }
+    playlist = { kind: 'filter', id: '', name: filterLabel(), ids: list.map((e) => e.id), auto: !(state.prefs && state.prefs.playlistAuto === false) };
+    navigateTo('#/watch/' + playlist.ids[0]);
+    toast('شغّال ' + list.length + ' ريل بالترتيب.', 'ok', 3000);
+    return true;
+  }
+  function renderFilterPlayBtn() {
+    const btn = els.playFiltered;
+    if (!btn) return;
+    const n = currentView().length;
+    const active = !!(filter.query || filter.tags.length || filter.folder || filter.section || filter.source || filter.priority || filter.untagged || state.prefs.onlyFav);
+    btn.hidden = !active || n < 2;
+    if (!btn.hidden) btn.textContent = '▶ شغّل النتايج · ' + n;
+  }
+
+
+  function bindV219() {
+    if (els.playFiltered && !els.playFiltered.dataset.bound) {
+      els.playFiltered.dataset.bound = '1';
+      els.playFiltered.addEventListener('click', () => playFiltered());
+    }
+    if (els.prioBtn && !els.prioBtn.dataset.bound) {
+      els.prioBtn.dataset.bound = '1';
+      els.prioBtn.addEventListener('click', () => {
+        filter.priority = filter.priority === '' ? 'soon' : filter.priority === 'soon' ? 'later' : '';
+        filter.page = 1;
+        els.prioBtn.textContent = filter.priority === 'soon' ? 'المهم ✓' : filter.priority === 'later' ? 'المؤجل ✓' : 'المهم';
+        els.prioBtn.setAttribute('aria-pressed', filter.priority ? 'true' : 'false');
+        renderGrid();
+      });
+    }
+    bindToolsToggle();
+  }
+
   window.FRA_APP = {
     booted: () => !!bootedOnce,
     swipeOn: swipeOn,

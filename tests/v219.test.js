@@ -1,0 +1,131 @@
+/* v219: معلومات الريل، التقييم/الأولوية، الخلاصة، التقدّم، الإحصاء، التبويبات، تشغيل النتايج */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { bootApp, entry } = require('./helpers/dom.js');
+
+const RX = {
+  a1: {
+    rating: 4, priority: 'soon', takeaway: 'أقلل السكر لنص كوباية',
+    opens: 3, watchSec: 240, lastOpenAt: '2026-12-30T21:00:00.000Z',
+    durMs: 46000, posMs: 21000,
+    info: { views: '346K', reactions: '3.2K', publishedAt: '2026-10-20T10:00:00.000Z', summary: 'ملخص تجريبي للريل.' }
+  },
+  a2: { rating: 2, priority: 'later', durMs: 90000 }
+};
+
+function storage() {
+  return {
+    entries: [
+      entry({ id: 'a1', title: 'ريل أول', tags: ['وصفات'], comments: [{ id: 'c1', text: 'ملاحظة', createdAt: '2026-12-29T10:00:00.000Z' }] }),
+      entry({ id: 'a2', title: 'ريل تاني', tags: ['برمجة'] }),
+      entry({ id: 'a3', title: 'ريل تالت' })
+    ],
+    prefs: { theme: '', sort: 'new', onlyFav: false, sidebar: {}, reelx: RX }
+  };
+}
+
+test('v219: صفحة الريل بتعرض المشاهدات والتفاعلات والتاريخ والمدة والملخص', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const info = doc.getElementById('watchInfo');
+  assert.equal(info.hidden, false);
+  assert.match(info.textContent, /346K/);
+  assert.match(info.textContent, /3.2K/);
+  assert.match(info.textContent, /0:46/);
+  assert.match(info.textContent, /ملخص تجريبي للريل/);
+});
+
+test('v219: شريط «كمّل من» والتقييم والخلاصة والإحصاء ظاهرين', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const prog = doc.getElementById('watchProgress');
+  assert.equal(prog.hidden, false);
+  assert.match(prog.textContent, /كمّل من 0:21/);
+  assert.match(prog.querySelector('.wp-fill').style.width, /46%/);
+  assert.equal(doc.getElementById('watchRating').hidden, false);
+  assert.equal(doc.querySelectorAll('#watchRating .wr-star.on').length, 4);
+  assert.equal(doc.querySelector('#watchRating .wr-prio button[aria-pressed="true"]').textContent, 'شوفه قريب');
+  assert.equal(doc.getElementById('watchTake').hidden, false);
+  assert.equal(doc.querySelector('#watchTakeText').value, 'أقلل السكر لنص كوباية');
+  assert.match(doc.getElementById('watchStats').textContent, /فتحته [34]/);
+});
+
+test('v219: تقييم من صفحة الريل بيتحفظ وبيظهر نجوم على الكارت', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.navigateTo('#/watch/a2');
+  await new Promise((r) => setTimeout(r, 60));
+  const stars = doc.querySelectorAll('#watchRating .wr-star');
+  stars[4].click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(app.state().prefs.reelx.a2.rating, 5);
+  app.navigateTo('#/');
+  await new Promise((r) => setTimeout(r, 60));
+  const card = doc.querySelector('#list .vcard[data-id="a2"]');
+  assert.equal(card.querySelector('.card-rating').textContent, '★★★★★');
+});
+
+test('v219: فلتر «المهم» بيعرض الريلز اللي أولويتها شوفه قريب بس', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.filter().priority = 'soon';
+  app.renderGrid();
+  await new Promise((r) => setTimeout(r, 30));
+  const ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.deepEqual(ids, ['a1']);
+  app.filter().priority = '';
+});
+
+test('v219: الترتيب بالأعلى تقييمًا والأطول مدة', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.state().prefs.sort = 'rating';
+  app.renderGrid();
+  await new Promise((r) => setTimeout(r, 30));
+  let ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.equal(ids[0], 'a1');
+  app.state().prefs.sort = 'longest';
+  app.renderGrid();
+  await new Promise((r) => setTimeout(r, 30));
+  ids = Array.from(doc.querySelectorAll('#list .vcard')).map((c) => c.dataset.id);
+  assert.equal(ids[0], 'a2');
+  app.state().prefs.sort = 'new';
+});
+
+test('v219: الكارت بيعرض المدة وشريط التقدم والخلاصة', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.renderGrid();
+  await new Promise((r) => setTimeout(r, 30));
+  const card = doc.querySelector('#list .vcard[data-id="a1"]');
+  assert.equal(card.querySelector('.dur-badge').textContent, '0:46');
+  assert.match(card.querySelector('.card-progress i').style.width, /46%/);
+  assert.match(card.querySelector('.vcard-take').textContent, /أقلل السكر/);
+});
+
+test('v219: تبويبات صفحة الريل بتخفي وتظهر الأقسام', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  const tab = (k) => doc.querySelector('#watchTabs .wt-tab[data-wtab="' + k + '"]');
+  tab('notes').click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(doc.getElementById('comments').classList.contains('wtab-off'), false);
+  assert.equal(doc.getElementById('trBlock').classList.contains('wtab-off'), true);
+  assert.equal(doc.getElementById('shotsBlock').classList.contains('wtab-off'), true);
+  tab('all').click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(doc.getElementById('trBlock').classList.contains('wtab-off'), false);
+  assert.equal(doc.getElementById('shotsBlock').classList.contains('wtab-off'), false);
+});
+
+test('v219: أدوات المشغل مقفولة افتراضيًا وبتفتح بالزرار', async () => {
+  const { app, doc } = await bootApp({ storage: storage() });
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(doc.getElementById('stageTools').hidden, true);
+  assert.equal(app.state().prefs.ui.toolsOpen, undefined);
+  app.state().prefs.ui.toolsOpen = true;
+  app.renderGrid();
+  app.navigateTo('#/watch/a1');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(app.state().prefs.ui.toolsOpen, true);
+});

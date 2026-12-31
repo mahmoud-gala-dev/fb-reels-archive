@@ -291,11 +291,16 @@
                 <option value="title">حسب العنوان</option>
                 <option value="comments">الأكتر تعليقات</option>
                 <option value="tags">الأكتر تاجات</option>
+                <option value="rating">الأعلى تقييمًا</option>
+                <option value="priority">المهم الأول</option>
+                <option value="longest">الأطول مدة</option>
               </select>
             </label>
             <button type="button" id="selToggle" class="btn ghost small" aria-pressed="false" title="تحديد متعدد">تحديد</button>
             <button type="button" id="playCollection" class="btn primary small" hidden></button>
+            <button type="button" id="playFiltered" class="btn primary small" hidden></button>
             <button type="button" id="orgBtn" class="btn ghost small" aria-pressed="false" title="بدون قسم/فولدر · إخفاء اللي من غير قسم أو فولدر">تنظيم</button>
+            <button type="button" id="prioBtn" class="btn ghost small" aria-pressed="false" title="فلترة بالأولوية: المهم / المؤجل">المهم</button>
             <button type="button" id="archiveChip" class="btn ghost small" hidden></button>
             <button type="button" id="clearFilters" class="btn ghost small" hidden>إلغاء الفلتر</button>
           </div>
@@ -692,6 +697,7 @@
               </button>
               <button type="button" class="swipe-arrow swipe-prev" id="swipePrev" aria-label="الريل السابق" title="الريل السابق">›</button>
               <button type="button" class="swipe-arrow swipe-next" id="swipeNext" aria-label="الريل التالي" title="الريل التالي">‹</button>
+              <button type="button" class="stage-tools-toggle" id="stageToolsToggle" aria-pressed="false" title="أدوات المشغل (سرعة، تكرار، تنزيل…)">⚙ أدوات</button>
               <div class="stage-tools" id="stageTools" hidden>
                 <div class="st-rate" role="group" aria-label="سرعة التشغيل">
                   <span class="st-label">السرعة</span>
@@ -736,6 +742,11 @@
               </div>
               <h2 id="watchTitle">—</h2>
               <p class="side-meta" id="watchMeta"></p>
+              <div id="watchInfo" class="watch-info" hidden></div>
+              <div id="watchProgress" class="watch-progress" hidden></div>
+              <div id="watchRating" class="watch-rating" hidden></div>
+              <div id="watchTake" class="watch-take" hidden></div>
+              <div id="watchStats" class="watch-stats" hidden></div>
               <a id="watchLink" class="side-link" target="_blank" rel="noopener noreferrer"></a>
               <div id="watchTags" class="chips small"></div>
               <div class="watch-tag-edit">
@@ -878,6 +889,13 @@
             </aside>
           </div>
 
+          <nav class="watch-tabs" id="watchTabs" aria-label="أقسام صفحة الريل">
+            <button type="button" class="wt-tab" data-wtab="all" aria-pressed="true">كل حاجة</button>
+            <button type="button" class="wt-tab" data-wtab="notes" aria-pressed="false">التعليقات</button>
+            <button type="button" class="wt-tab" data-wtab="text" aria-pressed="false">النص</button>
+            <button type="button" class="wt-tab" data-wtab="res" aria-pressed="false">الموارد</button>
+            <button type="button" class="wt-tab" data-wtab="shots" aria-pressed="false">اللقطات</button>
+          </nav>
           <section class="shots-block" id="shotsBlock" aria-labelledby="shotsTitle">
             <div class="shots-head">
               <h3 id="shotsTitle">لقطات الريل</h3>
@@ -893,7 +911,7 @@
             <div class="shots-grid" id="shotsGrid"></div>
           </section>
 
-          <section class="comments" aria-labelledby="commentsTitle">
+          <section class="comments" id="comments" aria-labelledby="commentsTitle">
             <header class="cmt-header">
               <h3 id="commentsTitle">التعليقات</h3>
               <div class="cmt-head-tools">
