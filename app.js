@@ -112,6 +112,17 @@
     els.viewTopics = document.getElementById('view-topics');
     els.viewSignin = document.getElementById('view-signin');
     els.stageTools = document.getElementById('stageTools');
+    /* v222: زرار التشغيل القديم اتشال — بقى زرار واحد (#stageBigPlay).
+       بنحتفظ بعنصر منفصل مش متحط في الصفحة عشان مسارات قديمة بتقرا .hidden / .querySelector ما تقعش. */
+    if (!els.watchPlay) {
+      const ghost = document.createElement('button');
+      ghost.type = 'button';
+      ghost.hidden = true;
+      const lbl = document.createElement('span');
+      lbl.className = 'stage-play-label';
+      ghost.appendChild(lbl);
+      els.watchPlay = ghost;
+    }
   }
 
   /* ===== الحالة ===== */
@@ -5722,7 +5733,9 @@
       btn.textContent = playing ? L('⏸ إيقاف', '⏸ Pause') : L('▶ تشغيل', '▶ Play');
       btn.title = playing ? L('إيقاف الفيديو (مسافة)', 'Pause (Space)') : L('تشغيل الفيديو (مسافة)', 'Play (Space)');
     }
-    if (big) big.hidden = !(active && !playing);
+    /* v222: زرار واحد كبير — بيظهر على صفحة الريل طول ما الفيديو واقف (قبل التشغيل أو بعد الإيقاف) */
+    const onWatch = !!(route && route.view === 'watch' && findEntry(route.id));
+    if (big) big.hidden = !(onWatch && !playing);
     return playing;
   }
 
@@ -6024,7 +6037,7 @@
       /* v219: كليك بالماوس على الطبقة = تشغيل/إيقاف (الماوس مكانش بيعمل حاجة غير السكرول) */
       layer.addEventListener('click', () => {
         if (!swipeOn() || !route || route.view !== 'watch') return;
-        const play = document.getElementById('watchPlay');
+        const play = document.getElementById('stageBigPlay');
         if (play && !play.hidden) { play.click(); return; }
         togglePlayer();
       });
@@ -6167,7 +6180,7 @@
     swipeDiagPaint();
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) {
       /* دوسة من غير سحب = تشغيل/إيقاف (زي إنستجرام)، ولو المشغل لسه مقفول = زرار التشغيل */
-      const play = document.getElementById('watchPlay');
+      const play = document.getElementById('stageBigPlay');
       if (play && !play.hidden) { play.click(); return; }
       togglePlayer();
       return;
@@ -11957,6 +11970,7 @@
     applyCloudAuxForTest: applyCloudAux,
     swipeDiag: function () { return { wheel: SWIPE_DIAG.wheel, touch: SWIPE_DIAG.touch, last: SWIPE_DIAG.last, top: swipeTopAtCentre(), armed: !!(swipeOn() && route && route.view === 'watch') }; },
     togglePlayer: togglePlayer,
+    watchPlay: watchPlay,
     pausePlayer: pausePlayer,
     resumePlayer: resumePlayer,
     renderPlayToggle: renderPlayToggle,

@@ -1167,7 +1167,7 @@ test('مشغل فيسبوك من غير الإضافة: إطار عادي + رس
   const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'f1', url: 'https://www.facebook.com/reel/1891917628490989' })], prefs: {} } });
   app.navigateTo('#/watch/f1');
   await new Promise((r) => setTimeout(r, 80));
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   // v167: المشغل الرسمي بقى احتياطي — بنوصله من زرار «المشغل الرسمي» في لوحة الفشل
   await new Promise((r) => setTimeout(r, 200));
   const official = doc.getElementById('fbPanelEmbed');
@@ -1209,7 +1209,7 @@ test('مشغل فيسبوك مع الإضافة: بيطلب الميديا وي�
       window.postMessage({ type: 'fra-media-ready', reqId: ev.data.reqId, blobUrl: 'blob:test-reel', mime: 'video/mp4', size: 10485760, hasAudio: true }, '*');
     }
   });
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await new Promise((r) => setTimeout(r, 400));
   assert.ok(asked, 'الطلب اتبعت للإضافة');
   assert.match(asked.url, /facebook\.com\/reel\/1891917628490989/);
@@ -1234,7 +1234,7 @@ test('مشغل فيسبوك مع الإضافة: فشل الجلب بيقول ا
       window.postMessage({ type: 'fra-media-error', reqId: ev.data.reqId, reason: 'no-source', message: '' }, '*');
     }
   });
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await new Promise((r) => setTimeout(r, 500));
   const box = doc.querySelector('#watchFrame .media-prep');
   assert.ok(box, 'رسالة الفشل ظاهرة');
@@ -1247,7 +1247,7 @@ test('يوتيوب: زرار الكتم بيبعت أوامر للمشغل عب�
   const { app, doc, window } = await bootApp({ storage: { entries: [entry({ id: 'y1', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })], prefs: {} } });
   app.navigateTo('#/watch/y1');
   await new Promise((r) => setTimeout(r, 80));
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   const iframe = doc.querySelector('#watchFrame iframe');
   const sent = [];
   // بنراقب postMessage اللي بيتكلم مع مشغل يوتيوب
@@ -1382,7 +1382,7 @@ test('v154: لو الإضافة متسطّبة بس مش بترد، الرسال
   doc.documentElement.setAttribute('data-fra-ext', '1'); // الإضافة «موجودة» في الـDOM
   app.navigateTo('#/watch/f9');
   await new Promise((r) => setTimeout(r, 80));
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   // مفيش أي رد على الـping — لازم تظهر رسالة «مش متصلة» بعد ~1.2 ثانية
   await new Promise((r) => setTimeout(r, 1700));
   const prep = doc.querySelector('#watchFrame .media-prep');
@@ -1419,7 +1419,7 @@ test('v167: مفيش فيديو في أي صيغة → رسالة واضحة + �
   Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
   app.navigateTo('#/watch/u1');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   const panel = doc.querySelector('#watchFrame .fb-panel');
   assert.ok(panel, 'لوحة الفشل ظهرت');
@@ -1458,7 +1458,7 @@ test('v167: لو الشبكة فشلت منقولش «الريل مش متاح»
   window.fetch = async () => { throw new Error('offline'); };
   app.navigateTo('#/watch/u3');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   const panel = doc.querySelector('#watchFrame .fb-panel');
   assert.ok(panel, 'فيه رسالة بتشرح الحالة');
@@ -1480,7 +1480,7 @@ test('v167: التشغيل المباشر — رابط MP4 من صفحة الر�
   window.fetch = async (u) => { asked.push(String(u)); return { ok: true, text: async () => HTML_MEDIA }; };
   app.navigateTo('#/watch/d1');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   const vid = doc.querySelector('#watchFrame video');
   assert.ok(vid, 'فيديو أصلي في المشغل');
@@ -1499,11 +1499,11 @@ test('v167: رابط MP4 المتشغّل بيتكاش — التشغيل الت
   window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
   app.navigateTo('#/watch/d2');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   const first = doc.querySelector('#watchFrame video').getAttribute('src');
   const afterFirst = calls;
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(200);
   assert.equal(calls, afterFirst, 'التشغيل التاني مجابش الشبكة تاني');
   assert.equal(doc.querySelector('#watchFrame video').getAttribute('src'), first);
@@ -1514,7 +1514,7 @@ test('v167: لو الـHD فشل، بنجرّب الـSD قبل ما نرجع ل
   window.fetch = async () => ({ ok: true, text: async () => HTML_MEDIA });
   app.navigateTo('#/watch/d3');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   // v177: أول فشل = إعادة نفس الرابط بدون crossorigin (عشان التشغيل يكمل)،
   // والفشل التاني = التحويل للـSD
@@ -1537,7 +1537,7 @@ test('v169: إعادة فتح نفس الريل بتستخدم الحالة ال
   window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
   app.navigateTo('#/watch/r1');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   assert.ok(doc.querySelector('#watchFrame video'), 'اتشغّل أول مرة');
   const firstCalls = calls;
@@ -1553,7 +1553,7 @@ test('v169: إعادة فتح نفس الريل بتستخدم الحالة ال
   await wait(200);
   app.navigateTo('#/watch/r1');
   await wait(200);
-  doc.getElementById('watchPlay').click();
+  app.watchPlay();
   await wait(300);
   assert.equal(calls, firstCalls, 'إعادة الفتح ما عملتش أي طلب شبكة');
   const vid = doc.querySelector('#watchFrame video');
@@ -1575,7 +1575,7 @@ test('v169: لو صلاحية الرابط خلصت بنجيب رابط جديد
   window.fetch = async () => { calls += 1; return { ok: true, text: async () => HTML_MEDIA }; };
   app.navigateTo('#/watch/r2');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(400);
   assert.ok(calls >= 1, 'جاب رابط جديد لأن القديم خلص');
   const vid = doc.querySelector('#watchFrame video');
@@ -1590,7 +1590,7 @@ test('v158: ريل من غير رابط — رسالة صريحة بدل الر�
   app.state().entries[0].url = '';
   app.navigateTo('#/watch/u4');
   await wait(80);
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await wait(60);
   const panel = doc.querySelector('#watchFrame .fb-panel');
   assert.ok(panel, 'لوحة «مفيش رابط» ظهرت');
@@ -1804,7 +1804,7 @@ test('v186: لو الإضافة مش ظاهرة، المشغل ما بيعرضش
   const { app, doc } = await bootApp({ storage: { entries: [entry({ id: 'nf1', url: 'https://www.facebook.com/reel/999' })], prefs: {} } });
   app.navigateTo('#/watch/nf1');
   await new Promise((r) => setTimeout(r, 60));
-  doc.getElementById('watchPlay').click();
+  doc.getElementById('stageBigPlay').click();
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(doc.querySelectorAll('#watchFrame iframe').length, 0, 'مفيش iframe فيسبوك');
   const t = doc.getElementById('watchFrame').textContent;
@@ -2252,7 +2252,7 @@ test('v198: الطبقة فوق كل حاجة في المشغل (مش تحت ا�
   assert.match(diagBlock, /z-index:\s*7/, 'وشريط التشخيص فوق الكل');
   // دوسة قصيرة = تشغيل
   let played = 0;
-  const play = doc.getElementById('watchPlay');
+  const play = doc.getElementById('stageBigPlay');
   play.hidden = false;
   play.addEventListener('click', () => { played += 1; });
   const start = new w.Event('touchstart', { bubbles: true, cancelable: true });
@@ -2605,7 +2605,7 @@ test('v219: مشغل فيسبوك في iframe مينفعش يتوقف برمجي
   app.pausePlayer();
   assert.equal(frame.innerHTML, '', 'الـiframe اتشال — ده اللي بيوقف الصوت والصورة');
   assert.equal(frame.hidden, true, 'والمشغل اتخبى');
-  assert.equal(doc.getElementById('watchPlay').hidden, false, 'وزرار التشغيل رجع ظاهر');
+  assert.equal(doc.getElementById('stageBigPlay').hidden, false, 'وزرار التشغيل رجع ظاهر');
   assert.equal(tools.hidden, true, 'وأدوات المشغل اختفت');
   assert.equal(app.playerPlaying(), false, 'ومبقى في حاجة شغالة');
 });
